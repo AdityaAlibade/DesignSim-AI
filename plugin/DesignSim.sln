@@ -1,0 +1,34 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DesignSim.Core", "DesignSim.Core\DesignSim.Core.csproj", "{866A0357-9C36-42CC-90C8-274C4B02AE6A}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DesignSim.CadEngine", "DesignSim.CadEngine\DesignSim.CadEngine.csproj", "{8262C7F8-7140-405F-96BD-5B4803171BA4}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DesignSim.Plugin", "DesignSim.Plugin\DesignSim.Plugin.csproj", "{6B760B34-3829-46B4-9BD0-A87966066075}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{866A0357-9C36-42CC-90C8-274C4B02AE6A}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{866A0357-9C36-42CC-90C8-274C4B02AE6A}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{866A0357-9C36-42CC-90C8-274C4B02AE6A}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{866A0357-9C36-42CC-90C8-274C4B02AE6A}.Release|Any CPU.Build.0 = Release|Any CPU
+		{8262C7F8-7140-405F-96BD-5B4803171BA4}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{8262C7F8-7140-405F-96BD-5B4803171BA4}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{8262C7F8-7140-405F-96BD-5B4803171BA4}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{8262C7F8-7140-405F-96BD-5B4803171BA4}.Release|Any CPU.Build.0 = Release|Any CPU
+		{6B760B34-3829-46B4-9BD0-A87966066075}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{6B760B34-3829-46B4-9BD0-A87966066075}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{6B760B34-3829-46B4-9BD0-A87966066075}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{6B760B34-3829-46B4-9BD0-A87966066075}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal

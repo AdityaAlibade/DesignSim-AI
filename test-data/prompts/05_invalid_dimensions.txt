@@ -1,0 +1,2 @@
+Create an aluminium mounting plate -100 mm long, 60 mm wide, 0 mm thick, with 50 mm holes at 10 mm edge offset.
+

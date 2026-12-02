@@ -1,0 +1,2 @@
+Create a stainless steel circular flange with 120 mm outer diameter, 40 mm bore diameter, 12 mm thickness, and 6 bolt holes of 10 mm diameter on a 90 mm pitch circle.
+

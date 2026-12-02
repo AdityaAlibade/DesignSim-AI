@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://designsim.local/contracts/design_schema.json",
+  "title": "DesignSim AI CAD Specification",
+  "description": "Shared JSON contract between AutoCAD Plugin, FastAPI Backend, and Gemini AI interpreter.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "status",
+    "model_type",
+    "units",
+    "parameters",
+    "material",
+    "missing_parameters",
+    "clarification_questions"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "status": {
+      "type": "string",
+      "enum": ["ready", "needs_clarification", "invalid", "unsupported"]
+    },
+    "model_type": {
+      "type": "string",
+      "enum": ["mounting_plate", "l_bracket", "circular_flange", "box", "unsupported"]
+    },
+    "units": {
+      "type": "string",
+      "enum": ["mm", "cm", "m", "in"]
+    },
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "length": { "type": ["number", "null"], "exclusiveMinimum": 0 },
+        "width": { "type": ["number", "null"], "exclusiveMinimum": 0 },
+        "thickness": { "type": ["number", "null"], "exclusiveMinimum": 0 },
+        "hole_diameter": { "type": ["number", "null"], "exclusiveMinimum": 0 },
+        "hole_count": { "type": ["integer", "null"], "minimum": 0 },
+        "edge_offset": { "type": ["number", "null"], "minimum": 0 }
+      },
+      "additionalProperties": {
+        "type": ["number", "integer", "string", "boolean", "null"]
+      }
+    },
+    "material": {
+      "type": "string",
+      "minLength": 1
+    },
+    "missing_parameters": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "clarification_questions": {
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  }
+}
+

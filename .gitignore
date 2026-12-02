@@ -1,0 +1,74 @@
+# ================================
+# Visual Studio / .NET / AutoCAD
+# ================================
+.vs/
+bin/
+obj/
+x64/
+x86/
+Debug/
+Release/
+*.user
+*.suo
+*.sln.docstates
+*.cache
+*.pdb
+*.dll
+*.exe
+*.nupkg
+*.snupkg
+TestResults/
+
+# Explicit Autodesk proprietary assemblies
+AcMgd.dll
+AcDbMgd.dll
+AcCoreMgd.dll
+Ac*.dll
+AdWindows.dll
+
+# ================================
+# Python / FastAPI / Tests
+# ================================
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+dist/
+build/
+
+# Virtual environments
+venv/
+.venv/
+env/
+ENV/
+
+# ================================
+# Secrets, Keys & Environment
+# ================================
+.env
+.env.local
+.env.*.local
+*.key
+*.pem
+*credentials*.json
+*secret*
+
+# ================================
+# Databases & Temporary Files
+# ================================
+*.db
+*.sqlite
+*.sqlite3
+*.log
+*.tmp
+*.bak
+*.swp
+*~
+.DS_Store
+Thumbs.db
+

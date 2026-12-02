@@ -1,0 +1,2 @@
+Design a complete 4-cylinder internal combustion engine assembly with moving pistons and helical gears.
+
