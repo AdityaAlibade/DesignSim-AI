@@ -1,0 +1,84 @@
+{
+  "negative_cases": {
+    "negative_thickness": {
+      "schema_version": "1.0",
+      "status": "invalid",
+      "model_type": "rectangular_plate",
+      "units": "mm",
+      "parameters": { "length": 100, "width": 60, "thickness": -5 },
+      "material": "aluminium",
+      "missing_parameters": [],
+      "clarification_questions": []
+    },
+    "invalid_hole_diameter": {
+      "schema_version": "1.0",
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "units": "mm",
+      "parameters": {
+        "length": 100,
+        "width": 60,
+        "thickness": 5,
+        "hole_count": 4,
+        "hole_diameter": 0,
+        "edge_offset": 10
+      },
+      "material": "aluminium",
+      "missing_parameters": [],
+      "clarification_questions": []
+    },
+    "hole_outside_plate": {
+      "schema_version": "1.0",
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "units": "mm",
+      "parameters": {
+        "length": 100,
+        "width": 60,
+        "thickness": 5,
+        "hole_count": 4,
+        "hole_diameter": 12,
+        "edge_offset": 4
+      },
+      "material": "aluminium",
+      "missing_parameters": [],
+      "clarification_questions": []
+    },
+    "overlapping_holes": {
+      "schema_version": "1.0",
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "units": "mm",
+      "parameters": {
+        "length": 100,
+        "width": 60,
+        "thickness": 5,
+        "hole_count": 2,
+        "hole_diameter": 10,
+        "hole_positions": [
+          { "x": 30, "y": 30 },
+          { "x": 35, "y": 30 }
+        ]
+      },
+      "material": "aluminium",
+      "missing_parameters": [],
+      "clarification_questions": []
+    },
+    "unsupported_geometry": {
+      "schema_version": "1.0",
+      "status": "unsupported",
+      "model_type": "unsupported",
+      "units": "mm",
+      "parameters": {},
+      "material": "unspecified",
+      "missing_parameters": [],
+      "clarification_questions": []
+    }
+  },
+  "provider_error_response": {
+    "status": "error",
+    "error_code": "AI_PROVIDER_UNAVAILABLE",
+    "message": "Configured AI provider is unavailable or failed to respond.",
+    "details": ["Ollama service is unavailable at http://127.0.0.1:11434."]
+  }
+}
