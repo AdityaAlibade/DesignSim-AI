@@ -1,0 +1,230 @@
+<UserControl x:Class="DesignSim.Plugin.Views.MainPalette"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="#FF1B212C"
+             Foreground="#FFF3F4F6"
+             FontFamily="Segoe UI">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+    </UserControl.Resources>
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto"
+                  HorizontalScrollBarVisibility="Disabled"
+                  Padding="16">
+        <StackPanel>
+            <!-- Heading -->
+            <TextBlock Text="DesignSim AI"
+                       FontSize="22"
+                       FontWeight="Bold"
+                       Foreground="#FFFFFFFF"
+                       Margin="0,0,0,2" />
+            <TextBlock Text="Intelligent CAD Assistant"
+                       FontSize="12"
+                       Foreground="#FF94A3B8"
+                       Margin="0,0,0,16" />
+
+            <!-- Text Prompt Input -->
+            <TextBlock Text="Describe your design"
+                       FontSize="12"
+                       FontWeight="SemiBold"
+                       Foreground="#FFE2E8F0"
+                       Margin="0,0,0,6" />
+            <Grid>
+                <TextBox x:Name="PromptTextBox"
+                         MinHeight="92"
+                         MaxHeight="160"
+                         TextWrapping="Wrap"
+                         AcceptsReturn="True"
+                         VerticalScrollBarVisibility="Auto"
+                         Padding="10"
+                         Background="#FF11161F"
+                         Foreground="#FFF8FAFC"
+                         BorderBrush="#FF334155"
+                         BorderThickness="1"
+                         CaretBrush="#FFF8FAFC"
+                         Text="{Binding PromptText, UpdateSourceTrigger=PropertyChanged}" />
+                <TextBlock Text="Enter your design prompt..."
+                           Margin="12,11,12,0"
+                           Foreground="#FF64748B"
+                           IsHitTestVisible="False">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Text, ElementName=PromptTextBox}" Value="">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </Grid>
+
+            <!-- Stacked Primary Buttons -->
+            <Button x:Name="UploadSketchButton"
+                    Content="Upload Sketch"
+                    Height="36"
+                    Margin="0,12,0,0"
+                    Background="#FF3B4659"
+                    Foreground="#FFF8FAFC"
+                    FontWeight="SemiBold"
+                    BorderThickness="0"
+                    Cursor="Hand"
+                    Click="UploadSketchButton_Click" />
+
+            <Button x:Name="GenerateCadButton"
+                    Content="Generate CAD"
+                    Height="38"
+                    Margin="0,8,0,0"
+                    Background="#FF1D63F3"
+                    Foreground="#FFFFFFFF"
+                    FontWeight="SemiBold"
+                    BorderThickness="0"
+                    Cursor="Hand"
+                    Click="GenerateCadButton_Click" />
+
+            <!-- Selected Sketch Filename & Preview -->
+            <Border Background="#FF141A24"
+                    BorderBrush="#FF293548"
+                    BorderThickness="1"
+                    CornerRadius="4"
+                    Padding="8"
+                    Margin="0,10,0,0"
+                    Visibility="{Binding HasSketch, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel>
+                    <TextBlock Text="{Binding SelectedSketchFileName}"
+                               FontSize="11"
+                               Foreground="#FFCBD5E1"
+                               TextTrimming="CharacterEllipsis" />
+                    <Image Source="{Binding SketchPreviewImage}"
+                           MaxHeight="140"
+                           Stretch="Uniform"
+                           Margin="0,8,0,0" />
+                </StackPanel>
+            </Border>
+
+            <!-- Design Parameters Section -->
+            <TextBlock Text="Design Parameters"
+                       FontSize="13"
+                       FontWeight="Bold"
+                       Foreground="#FFF8FAFC"
+                       Margin="0,16,0,4" />
+            <TextBlock Text="No design generated yet."
+                       FontSize="11"
+                       Foreground="#FF94A3B8"
+                       Margin="0,0,0,8" />
+
+            <Border Background="#FF141A24"
+                    BorderBrush="#FF293548"
+                    BorderThickness="1"
+                    CornerRadius="4"
+                    Padding="10"
+                    Margin="0,0,0,12">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="110" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="26" />
+                        <RowDefinition Height="26" />
+                        <RowDefinition Height="26" />
+                        <RowDefinition Height="26" />
+                        <RowDefinition Height="26" />
+                        <RowDefinition Height="26" />
+                        <RowDefinition Height="26" />
+                    </Grid.RowDefinitions>
+
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Length (mm):" VerticalAlignment="Center" Foreground="#FFCBD5E1" FontSize="11" />
+                    <TextBox Grid.Row="0" Grid.Column="1" Margin="0,2" Padding="4,1" Background="#FF0F141D" Foreground="#FFF8FAFC" BorderBrush="#FF334155" Text="{Binding LengthText, UpdateSourceTrigger=PropertyChanged}" />
+
+                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Width (mm):" VerticalAlignment="Center" Foreground="#FFCBD5E1" FontSize="11" />
+                    <TextBox Grid.Row="1" Grid.Column="1" Margin="0,2" Padding="4,1" Background="#FF0F141D" Foreground="#FFF8FAFC" BorderBrush="#FF334155" Text="{Binding WidthText, UpdateSourceTrigger=PropertyChanged}" />
+
+                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Thickness (mm):" VerticalAlignment="Center" Foreground="#FFCBD5E1" FontSize="11" />
+                    <TextBox Grid.Row="2" Grid.Column="1" Margin="0,2" Padding="4,1" Background="#FF0F141D" Foreground="#FFF8FAFC" BorderBrush="#FF334155" Text="{Binding ThicknessText, UpdateSourceTrigger=PropertyChanged}" />
+
+                    <TextBlock Grid.Row="3" Grid.Column="0" Text="Hole Dia (mm):" VerticalAlignment="Center" Foreground="#FFCBD5E1" FontSize="11" />
+                    <TextBox Grid.Row="3" Grid.Column="1" Margin="0,2" Padding="4,1" Background="#FF0F141D" Foreground="#FFF8FAFC" BorderBrush="#FF334155" Text="{Binding HoleDiameterText, UpdateSourceTrigger=PropertyChanged}" />
+
+                    <TextBlock Grid.Row="4" Grid.Column="0" Text="Hole Count:" VerticalAlignment="Center" Foreground="#FFCBD5E1" FontSize="11" />
+                    <TextBox Grid.Row="4" Grid.Column="1" Margin="0,2" Padding="4,1" Background="#FF0F141D" Foreground="#FFF8FAFC" BorderBrush="#FF334155" Text="{Binding HoleCountText, UpdateSourceTrigger=PropertyChanged}" />
+
+                    <TextBlock Grid.Row="5" Grid.Column="0" Text="Edge Offset (mm):" VerticalAlignment="Center" Foreground="#FFCBD5E1" FontSize="11" />
+                    <TextBox Grid.Row="5" Grid.Column="1" Margin="0,2" Padding="4,1" Background="#FF0F141D" Foreground="#FFF8FAFC" BorderBrush="#FF334155" Text="{Binding EdgeOffsetText, UpdateSourceTrigger=PropertyChanged}" />
+
+                    <TextBlock Grid.Row="6" Grid.Column="0" Text="Material:" VerticalAlignment="Center" Foreground="#FFCBD5E1" FontSize="11" />
+                    <TextBox Grid.Row="6" Grid.Column="1" Margin="0,2" Padding="4,1" Background="#FF0F141D" Foreground="#FFF8FAFC" BorderBrush="#FF334155" Text="{Binding MaterialText, UpdateSourceTrigger=PropertyChanged}" />
+                </Grid>
+            </Border>
+
+            <!-- Status Pill -->
+            <Border Background="#FF11161F"
+                    BorderBrush="#FF293548"
+                    BorderThickness="1"
+                    CornerRadius="4"
+                    Padding="10,8"
+                    Margin="0,0,0,8">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Ellipse Grid.Column="0"
+                             Width="8"
+                             Height="8"
+                             VerticalAlignment="Top"
+                             Margin="0,4,8,0">
+                        <Ellipse.Style>
+                            <Style TargetType="Ellipse">
+                                <Setter Property="Fill" Value="#FF22C55E" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsBackendConnected}" Value="False">
+                                        <Setter Property="Fill" Value="#FFF59E0B" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Ellipse.Style>
+                    </Ellipse>
+                    <TextBlock x:Name="StatusTextBlock"
+                               Grid.Column="1"
+                               Text="{Binding StatusMessage}"
+                               TextWrapping="Wrap"
+                               FontSize="12"
+                               Foreground="#FFE2E8F0" />
+                </Grid>
+            </Border>
+
+            <!-- Backend Connection Status + Retry -->
+            <Border Background="#FF141A24"
+                    BorderBrush="#FF293548"
+                    BorderThickness="1"
+                    CornerRadius="4"
+                    Padding="10,6">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0"
+                               Text="{Binding BackendStatusText, StringFormat='Backend: {0}'}"
+                               FontSize="11"
+                               Foreground="#FF94A3B8"
+                               VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" />
+                    <Button x:Name="RetryHealthButton"
+                            Grid.Column="1"
+                            Content="Retry"
+                            Padding="8,3"
+                            Margin="8,0,0,0"
+                            FontSize="11"
+                            Background="#FF293548"
+                            Foreground="#FFE2E8F0"
+                            BorderThickness="0"
+                            Cursor="Hand"
+                            Click="RetryHealthButton_Click" />
+                </Grid>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>
