@@ -1,0 +1,14 @@
+{
+  "schema_version": "1.0",
+  "status": "needs_clarification",
+  "model_type": "rectangular_plate",
+  "units": "mm",
+  "parameters": {
+    "length": 100,
+    "width": 60,
+    "thickness": null
+  },
+  "material": "unspecified",
+  "missing_parameters": ["thickness"],
+  "clarification_questions": ["What should be the thickness (in mm)?"]
+}

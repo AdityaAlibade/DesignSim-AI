@@ -1,7 +1,30 @@
-"""Shared Pydantic schemas matching contracts/design_schema.json."""
+"""Shared Pydantic CAD specification schemas aligned with contracts/design_schema.json."""
 
+import math
 from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+DesignStatus = Literal["ready", "needs_clarification", "invalid", "unsupported", "error"]
+SupportedModelType = Literal[
+    "mounting_plate",
+    "rectangular_plate",
+    "box",
+    "cylinder",
+    "l_bracket",
+    "circular_flange",
+    "unsupported",
+]
+SupportedUnit = Literal["mm", "cm", "m", "in", "inch"]
+
+
+def _ensure_finite_number(value: float | int | None, field_name: str) -> float | int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        raise ValueError(f"Parameter '{field_name}' must be a number, not a boolean.")
+    if math.isnan(float(value)) or math.isinf(float(value)):
+        raise ValueError(f"Parameter '{field_name}' must be a finite number.")
+    return value
 
 
 class DesignParameters(BaseModel):
@@ -12,45 +35,49 @@ class DesignParameters(BaseModel):
     length: float | None = None
     width: float | None = None
     thickness: float | None = None
+    height: float | None = None
+    radius: float | None = None
+    diameter: float | None = None
     hole_diameter: float | None = None
     hole_count: int | None = None
     edge_offset: float | None = None
+    hole_positions: list[dict[str, float]] | None = None
+
+    @field_validator(
+        "length",
+        "width",
+        "thickness",
+        "height",
+        "radius",
+        "diameter",
+        "hole_diameter",
+        "edge_offset",
+        mode="after",
+    )
+    @classmethod
+    def _validate_finite_float(cls, value: float | None, info) -> float | None:
+        return _ensure_finite_number(value, info.field_name)  # type: ignore[return-value]
+
+    @field_validator("hole_count", mode="before")
+    @classmethod
+    def _validate_hole_count_type(cls, value: object) -> object:
+        if isinstance(value, bool):
+            raise ValueError("Parameter 'hole_count' must be an integer, not a boolean.")
+        if isinstance(value, float) and (math.isnan(value) or math.isinf(value) or not value.is_integer()):
+            raise ValueError("Parameter 'hole_count' must be a finite integer.")
+        return value
 
 
 class DesignSpecification(BaseModel):
     """Structured CAD contract returned by AI and consumed by the AutoCAD plugin."""
 
-    schema_version: str = Field(default="1.0")
-    status: Literal["ready", "needs_clarification", "invalid", "unsupported"] = "ready"
-    model_type: str = Field(default="mounting_plate")
-    units: Literal["mm", "cm", "m", "in"] = "mm"
+    model_config = ConfigDict(extra="forbid")
+
+    schema_version: Literal["1.0"] = Field(default="1.0")
+    status: DesignStatus = "ready"
+    model_type: SupportedModelType = Field(default="mounting_plate")
+    units: SupportedUnit = "mm"
     parameters: DesignParameters = Field(default_factory=DesignParameters)
-    material: str = Field(default="aluminium")
+    material: str = Field(default="unspecified", min_length=1)
     missing_parameters: list[str] = Field(default_factory=list)
     clarification_questions: list[str] = Field(default_factory=list)
-
-
-class TextGenerateRequest(BaseModel):
-    """Request payload for natural-language CAD generation."""
-
-    prompt: str = Field(..., min_length=1, description="Natural-language CAD prompt.")
-
-
-class HealthResponse(BaseModel):
-    """Health check response payload."""
-
-    status: str
-    service: str
-    version: str
-    gemini_configured: bool
-    gemini_model_configured: bool
-
-
-class ValidationResponse(BaseModel):
-    """Result of deterministic CAD specification validation."""
-
-    valid: bool
-    errors: list[str] = Field(default_factory=list)
-    warnings: list[str] = Field(default_factory=list)
-    specification: DesignSpecification
-

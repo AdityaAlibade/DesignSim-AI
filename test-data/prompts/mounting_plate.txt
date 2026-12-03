@@ -1,0 +1,1 @@
+Create an aluminium mounting plate of length 100 mm, width 60 mm and thickness 5 mm with four holes of diameter 8 mm, with hole centres 10 mm from the adjacent edges.

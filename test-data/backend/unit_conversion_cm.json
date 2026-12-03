@@ -1,0 +1,14 @@
+{
+  "schema_version": "1.0",
+  "status": "ready",
+  "model_type": "rectangular_plate",
+  "units": "cm",
+  "parameters": {
+    "length": 10,
+    "width": 6,
+    "thickness": 0.5
+  },
+  "material": "aluminium",
+  "missing_parameters": [],
+  "clarification_questions": []
+}

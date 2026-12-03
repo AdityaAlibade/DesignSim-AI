@@ -1,9 +1,12 @@
 fastapi
 uvicorn[standard]
 pydantic
+pydantic-settings
 python-multipart
 python-dotenv
+jsonschema
 google-genai
+ollama
 opencv-python
 numpy
 pillow
