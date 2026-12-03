@@ -81,5 +81,11 @@ double holePlateVol = GeometryVolumeCalculator.PlateWithThroughHoleVolume(100, 6
 double expectedHolePlateVol = 30000.0 - Math.PI * 25.0 * 5.0;
 AssertTrue("Expected plate-with-hole volume ~= 29607.30 mm^3", Math.Abs(holePlateVol - expectedHolePlateVol) < 1e-6);
 
+var mp = new MountingPlateParameters(new Point3D(0, 0, 0), 100, 60, 5, 4, 8, 10);
+var corners = GeometryValidator.ResolveSymmetricCornerHoles(mp);
+AssertTrue("4-corner mounting plate resolves 4 symmetric holes", corners.Count == 4);
+double mpVol = GeometryVolumeCalculator.MountingPlateVolume(100, 60, 5, 4, 8);
+AssertTrue("Expected 4-hole mounting plate volume ~= 28994.690 mm^3", Math.Abs(mpVol - 28994.690351) < 1e-3);
+
 Console.WriteLine($"\nSummary: {passed} passed, {failed} failed.");
 return failed == 0 ? 0 : 1;

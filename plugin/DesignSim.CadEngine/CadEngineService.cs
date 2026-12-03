@@ -47,6 +47,9 @@ public sealed class CadEngineService
     public CadOperationResult CreatePlateWithHole(Document document, PlateWithHoleParameters parameters) =>
         _booleanService.CreatePlateWithHole(document, parameters);
 
+    public CadOperationResult CreateMountingPlate(Document document, MountingPlateParameters parameters) =>
+        _booleanService.CreateMountingPlate(document, parameters);
+
     /// <summary>
     /// Day 1 specification bridge: creates the base envelope solid from validated parameters.
     /// Day 2 expands this into multi-hole mounting plates, brackets, and flanges.

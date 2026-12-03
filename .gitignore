@@ -59,7 +59,7 @@ ENV/
 *secret*
 
 # ================================
-# Databases & Temporary Files
+# Databases, Models & Temp Files
 # ================================
 *.db
 *.sqlite
@@ -71,4 +71,11 @@ ENV/
 *~
 .DS_Store
 Thumbs.db
+temp/
+tmp/
+processed_sketches/
+*.gguf
+*.safetensors
+*.onnx
+*.ckpt
 

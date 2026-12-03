@@ -1,7 +1,6 @@
 using System.Drawing;
 using Autodesk.AutoCAD.Runtime;
 using Autodesk.AutoCAD.Windows;
-using DesignSim.CadEngine;
 using DesignSim.Plugin.Views;
 using AcApp = Autodesk.AutoCAD.ApplicationServices.Application;
 
@@ -10,7 +9,8 @@ using AcApp = Autodesk.AutoCAD.ApplicationServices.Application;
 namespace DesignSim.Plugin.Commands;
 
 /// <summary>
-/// AutoCAD commands exposed by the DesignSim AI plugin.
+/// AutoCAD commands exposed by the DesignSim AI plugin UI assembly.
+/// CAD test commands (CREATEBOX, DSLINE, etc.) live in DesignSim.CadEngine.
 /// </summary>
 public sealed class PluginCommands
 {
@@ -49,30 +49,6 @@ public sealed class PluginCommands
         catch (System.Exception ex)
         {
             doc?.Editor.WriteMessage($"\n[DesignSim AI] Failed to open sidebar: {ex.Message}\n");
-        }
-    }
-
-    /// <summary>
-    /// Creates a native AutoCAD 3D solid box measuring 100 x 60 x 5 mm.
-    /// </summary>
-    [CommandMethod("CREATEBOX")]
-    public void CreateDefaultBox()
-    {
-        var doc = AcApp.DocumentManager.MdiActiveDocument;
-        if (doc is null)
-        {
-            return;
-        }
-
-        try
-        {
-            var cadEngine = new CadEngineService();
-            var solidId = cadEngine.CreateBox(doc, length: 100.0, width: 60.0, height: 5.0);
-            doc.Editor.WriteMessage($"\n[DesignSim AI] Created 100 x 60 x 5 mm Solid3d box (ObjectId: {solidId}).\n");
-        }
-        catch (System.Exception ex)
-        {
-            doc.Editor.WriteMessage($"\n[DesignSim AI] CREATEBOX failed: {ex.Message}\n");
         }
     }
 }

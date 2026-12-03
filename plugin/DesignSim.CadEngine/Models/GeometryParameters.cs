@@ -24,6 +24,15 @@ public sealed record PlateWithHoleParameters(
     double HoleCenterX,
     double HoleCenterY);
 
+public sealed record MountingPlateParameters(
+    Point3D Origin,
+    double Length,
+    double Width,
+    double Thickness,
+    int HoleCount,
+    double HoleDiameter,
+    double EdgeOffset);
+
 /// <summary>
 /// Deterministic analytical volume formulas (in cubic millimetres) for Day 1 fixtures.
 /// </summary>
@@ -43,5 +52,16 @@ public static class GeometryVolumeCalculator
     {
         double radius = holeDiameter / 2.0;
         return BoxVolume(length, width, thickness) - CylinderVolume(radius, thickness);
+    }
+
+    public static double MountingPlateVolume(
+        double length,
+        double width,
+        double thickness,
+        int holeCount,
+        double holeDiameter)
+    {
+        double radius = holeDiameter / 2.0;
+        return BoxVolume(length, width, thickness) - (holeCount * CylinderVolume(radius, thickness));
     }
 }

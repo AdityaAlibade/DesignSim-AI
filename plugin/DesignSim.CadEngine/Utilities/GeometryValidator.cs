@@ -120,4 +120,53 @@ public static class GeometryValidator
                 nameof(parameters));
         }
     }
+
+    public static IReadOnlyList<(double X, double Y)> ResolveSymmetricCornerHoles(
+        MountingPlateParameters parameters)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
+        ValidatePoint(parameters.Origin, nameof(parameters.Origin));
+        ValidatePositive(parameters.Length, nameof(parameters.Length));
+        ValidatePositive(parameters.Width, nameof(parameters.Width));
+        ValidatePositive(parameters.Thickness, nameof(parameters.Thickness));
+
+        if (parameters.HoleCount < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(parameters.HoleCount), "HoleCount cannot be negative.");
+        }
+
+        if (parameters.HoleCount == 0)
+        {
+            return Array.Empty<(double, double)>();
+        }
+
+        if (parameters.HoleCount != 4)
+        {
+            throw new ArgumentException(
+                $"Symmetric corner placement supports only 4 holes (got {parameters.HoleCount}).",
+                nameof(parameters));
+        }
+
+        ValidatePositive(parameters.HoleDiameter, nameof(parameters.HoleDiameter));
+        ValidatePositive(parameters.EdgeOffset, nameof(parameters.EdgeOffset));
+
+        double r = parameters.HoleDiameter / 2.0;
+        if (parameters.EdgeOffset - r <= 0.0 ||
+            parameters.EdgeOffset * 2.0 + parameters.HoleDiameter >= parameters.Length ||
+            parameters.EdgeOffset * 2.0 + parameters.HoleDiameter >= parameters.Width)
+        {
+            throw new ArgumentException(
+                "4-corner mounting plate holes exceed boundary or overlap.",
+                nameof(parameters));
+        }
+
+        double offset = parameters.EdgeOffset;
+        return new (double, double)[]
+        {
+            (offset, offset),
+            (parameters.Length - offset, offset),
+            (parameters.Length - offset, parameters.Width - offset),
+            (offset, parameters.Width - offset),
+        };
+    }
 }
