@@ -1,0 +1,1 @@
+Create a plate of length 10 cm, width 6 cm and thickness 0.5 cm.

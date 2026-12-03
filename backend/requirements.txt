@@ -4,6 +4,7 @@ pydantic
 python-multipart
 python-dotenv
 google-genai
+ollama
 opencv-python
 numpy
 pillow
