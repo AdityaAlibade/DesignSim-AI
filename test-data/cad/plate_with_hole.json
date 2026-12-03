@@ -1,0 +1,14 @@
+{
+  "operation": "create_plate_with_hole",
+  "units": "mm",
+  "origin": { "x": 0, "y": 0, "z": 0 },
+  "length": 100,
+  "width": 60,
+  "thickness": 5,
+  "hole_diameter": 10,
+  "hole_center": { "x": 50, "y": 30 },
+  "expected": {
+    "entity_type": "Solid3d",
+    "volume_mm3": 29607.300918301275
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "operation": "create_cylinder",
+  "units": "mm",
+  "base_center": { "x": 0, "y": 0, "z": 0 },
+  "radius": 20,
+  "height": 50,
+  "expected": {
+    "entity_type": "Solid3d",
+    "volume_mm3": 62831.85307179586
+  }
+}
