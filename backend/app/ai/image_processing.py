@@ -1,14 +1,19 @@
-"""OpenCV, NumPy, and Pillow image preprocessing utilities for engineering sketches."""
+"""OpenCV, NumPy, and Pillow sketch preprocessing and explainable geometric feature detection."""
 
 from dataclasses import dataclass, field
+from io import BytesIO
+import math
 from pathlib import Path
 import tempfile
+from typing import Any
+
 import cv2
 import numpy as np
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 SUPPORTED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg"}
 MAX_IMAGE_BYTES = 20 * 1024 * 1024  # 20 MB
+MAX_IMAGE_PIXELS = 25_000_000
 
 
 class ImageValidationError(ValueError):
@@ -16,8 +21,20 @@ class ImageValidationError(ValueError):
 
 
 @dataclass
+class SketchFeatureObservations:
+    """Non-metric visual hints extracted from OpenCV geometry contours (pixels only)."""
+
+    detected_shapes: list[dict[str, Any]] = field(default_factory=list)
+    detected_circles: list[dict[str, Any]] = field(default_factory=list)
+    dominant_orientations: list[str] = field(default_factory=list)
+    possible_model_type: str | None = None
+    dimensions_extracted_from_pixels: bool = False
+    notes: list[str] = field(default_factory=list)
+
+
+@dataclass
 class PreprocessedSketchResult:
-    """Container holding preprocessed OpenCV arrays and metadata."""
+    """Container preserving original BGR image alongside cleaned, threshold, and edge arrays."""
 
     source_name: str
     original_width: int
@@ -25,11 +42,14 @@ class PreprocessedSketchResult:
     processed_width: int
     processed_height: int
     image_format: str
+    original_bgr: np.ndarray
     grayscale: np.ndarray
     blurred: np.ndarray
     thresholded: np.ndarray
+    adaptive_threshold: np.ndarray
     edges: np.ndarray
     contour_count: int
+    feature_observations: SketchFeatureObservations = field(default_factory=SketchFeatureObservations)
     saved_artifacts: dict[str, str] = field(default_factory=dict)
     dimensions_extracted_from_pixels: bool = False
 
@@ -50,7 +70,7 @@ def load_sketch_metadata(image_path: str | Path) -> dict[str, int | str]:
 
 
 def validate_and_load_image(image_source: str | Path | bytes) -> tuple[np.ndarray, dict[str, int | str]]:
-    """Validate format, file size, and readability, returning a BGR OpenCV ndarray and metadata."""
+    """Validate format, file size, pixel limits, EXIF orientation, and readability."""
     if isinstance(image_source, (str, Path)):
         path = Path(image_source)
         if not path.exists() or not path.is_file():
@@ -77,15 +97,19 @@ def validate_and_load_image(image_source: str | Path | bytes) -> tuple[np.ndarra
         raise ImageValidationError("Image input must be a file path or bytes.")
 
     try:
-        from io import BytesIO
-
         with Image.open(BytesIO(raw_bytes)) as pil_img:
             pil_img.verify()
         with Image.open(BytesIO(raw_bytes)) as pil_img:
             img_format = (pil_img.format or "").upper()
             if img_format not in {"PNG", "JPEG", "JPG"}:
                 raise ImageValidationError(f"Unsupported decoded image format '{img_format}'.")
-            rgb = pil_img.convert("RGB")
+            w, h = pil_img.size
+            if w <= 0 or h <= 0 or (w * h) > MAX_IMAGE_PIXELS:
+                raise ImageValidationError(
+                    f"Image dimensions ({w}x{h}) exceed safe processing limit of {MAX_IMAGE_PIXELS} pixels."
+                )
+            transposed = ImageOps.exif_transpose(pil_img)
+            rgb = transposed.convert("RGB")
             orig_w, orig_h = rgb.size
             bgr = cv2.cvtColor(np.array(rgb), cv2.COLOR_RGB2BGR)
     except ImageValidationError:
@@ -114,32 +138,158 @@ def resize_preserving_aspect(image: np.ndarray, max_dimension: int = 1024) -> np
 
 
 def to_grayscale(image: np.ndarray) -> np.ndarray:
-    """Convert BGR image to single-channel grayscale."""
     if image.ndim == 2:
         return image.copy()
     return cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
 
 
 def reduce_noise(gray_image: np.ndarray, kernel_size: int = 5) -> np.ndarray:
-    """Apply Gaussian blur to suppress scan/photo noise prior to thresholding or Canny."""
     return cv2.GaussianBlur(gray_image, (kernel_size, kernel_size), 0)
 
 
 def apply_threshold(blurred_gray: np.ndarray) -> np.ndarray:
-    """Apply Otsu binary thresholding suitable for high-contrast line sketches."""
     _, binary = cv2.threshold(blurred_gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
     return binary
 
 
+def apply_adaptive_threshold(blurred_gray: np.ndarray) -> np.ndarray:
+    return cv2.adaptiveThreshold(
+        blurred_gray,
+        255,
+        cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+        cv2.THRESH_BINARY_INV,
+        11,
+        2,
+    )
+
+
 def detect_edges(blurred_gray: np.ndarray, low_threshold: int = 50, high_threshold: int = 150) -> np.ndarray:
-    """Run Canny edge detection on a denoised grayscale image."""
     return cv2.Canny(blurred_gray, low_threshold, high_threshold)
 
 
 def detect_contours(edge_image: np.ndarray) -> list[np.ndarray]:
-    """Find external contours from an edge map (for visual inspection only, not metrology)."""
-    contours, _ = cv2.findContours(edge_image, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    contours, _ = cv2.findContours(edge_image, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
     return list(contours)
+
+
+def detect_sketch_features(
+    blurred_gray: np.ndarray,
+    edge_image: np.ndarray,
+) -> SketchFeatureObservations:
+    """
+    Detect rectangles, L-shapes, circles, and dominant edge orientations from preprocessed arrays.
+    All coordinates/radii are strictly pixel units and never converted to physical millimetres.
+    """
+    h, w = blurred_gray.shape[:2]
+    image_area = float(max(1, h * w))
+    min_shape_area = max(100.0, image_area * 0.02)
+
+    contours, _ = cv2.findContours(edge_image, cv2.RETR_TREE, cv2.CHAIN_APPROX_SIMPLE)
+
+    detected_shapes: list[dict[str, Any]] = []
+    seen_boxes: list[tuple[int, int, int, int]] = []
+
+    for cnt in contours:
+        area = cv2.contourArea(cnt)
+        if area < min_shape_area:
+            continue
+        peri = cv2.arcLength(cnt, True)
+        if peri <= 0:
+            continue
+        approx = cv2.approxPolyDP(cnt, 0.02 * peri, True)
+        x, y, bw, bh = cv2.boundingRect(approx)
+
+        # Deduplicate overlapping inner/outer edge rectangles
+        duplicate = False
+        for sx, sy, sw, sh in seen_boxes:
+            if abs(sx - x) <= 6 and abs(sy - y) <= 6 and abs(sw - bw) <= 12 and abs(sh - bh) <= 12:
+                duplicate = True
+                break
+        if duplicate:
+            continue
+
+        if len(approx) == 4:
+            seen_boxes.append((x, y, bw, bh))
+            detected_shapes.append({"type": "rectangle", "bounding_box": [int(x), int(y), int(bw), int(bh)]})
+        elif len(approx) == 6:
+            seen_boxes.append((x, y, bw, bh))
+            detected_shapes.append({"type": "l_shape", "bounding_box": [int(x), int(y), int(bw), int(bh)]})
+
+    # Circular feature detection via HoughCircles + deduplication
+    detected_circles: list[dict[str, Any]] = []
+    min_dist = max(10, min(h, w) // 16)
+    max_radius = max(12, min(h, w) // 2)
+    hough = cv2.HoughCircles(
+        blurred_gray,
+        cv2.HOUGH_GRADIENT,
+        dp=1.2,
+        minDist=min_dist,
+        param1=100,
+        param2=28,
+        minRadius=4,
+        maxRadius=max_radius,
+    )
+    if hough is not None:
+        for circle in np.round(hough[0, :]).astype(int):
+            cx, cy, rad = int(circle[0]), int(circle[1]), int(circle[2])
+            if 0 <= cx < w and 0 <= cy < h and rad >= 4:
+                detected_circles.append({"center": [cx, cy], "radius_pixels": rad})
+
+    # Fallback circularity check when HoughCircles misses tiny/clean vector circles
+    if not detected_circles:
+        for cnt in contours:
+            area = cv2.contourArea(cnt)
+            if area < 30 or area > image_area * 0.5:
+                continue
+            peri = cv2.arcLength(cnt, True)
+            if peri <= 0:
+                continue
+            circularity = (4.0 * math.pi * area) / (peri * peri)
+            if circularity >= 0.78:
+                (cx, cy), rad = cv2.minEnclosingCircle(cnt)
+                cx_i, cy_i, rad_i = int(round(cx)), int(round(cy)), int(round(rad))
+                if rad_i >= 4 and not any(
+                    math.hypot(c["center"][0] - cx_i, c["center"][1] - cy_i) < max(8, rad_i)
+                    for c in detected_circles
+                ):
+                    detected_circles.append({"center": [cx_i, cy_i], "radius_pixels": rad_i})
+
+    # Dominant line orientations via Sobel gradients
+    orientations: list[str] = []
+    if np.count_nonzero(edge_image) > 0:
+        gx = cv2.Sobel(blurred_gray, cv2.CV_64F, 1, 0, ksize=3)
+        gy = cv2.Sobel(blurred_gray, cv2.CV_64F, 0, 1, ksize=3)
+        vertical_strength = float(np.mean(np.abs(gx)[edge_image > 0]))
+        horizontal_strength = float(np.mean(np.abs(gy)[edge_image > 0]))
+        if horizontal_strength > 5.0:
+            orientations.append("horizontal")
+        if vertical_strength > 5.0:
+            orientations.append("vertical")
+
+    shape_types = [s["type"] for s in detected_shapes]
+    possible_model: str | None = None
+    if "l_shape" in shape_types:
+        possible_model = "l_bracket"
+    elif "rectangle" in shape_types and len(detected_circles) >= 2:
+        possible_model = "mounting_plate"
+    elif "rectangle" in shape_types:
+        possible_model = "rectangular_plate"
+    elif len(detected_circles) >= 1:
+        possible_model = "cylinder"
+
+    notes = [
+        "All bounding_box and radius_pixels values are image-space pixels only, NOT physical millimetres.",
+        "Visual contour observations are preliminary hints and require explicit text/dimension confirmation.",
+    ]
+
+    return SketchFeatureObservations(
+        detected_shapes=detected_shapes,
+        detected_circles=detected_circles,
+        dominant_orientations=orientations,
+        possible_model_type=possible_model,
+        dimensions_extracted_from_pixels=False,
+        notes=notes,
+    )
 
 
 def preprocess_sketch(
@@ -148,26 +298,31 @@ def preprocess_sketch(
     max_dimension: int = 1024,
     save_outputs: bool = False,
 ) -> PreprocessedSketchResult:
-    """Run the full Day 1 non-destructive sketch preprocessing pipeline."""
+    """Run the non-destructive Day 2 sketch preprocessing and feature detection pipeline."""
     bgr, meta = validate_and_load_image(image_source)
     resized = resize_preserving_aspect(bgr, max_dimension=max_dimension)
     gray = to_grayscale(resized)
     blurred = reduce_noise(gray)
     thresholded = apply_threshold(blurred)
+    adaptive = apply_adaptive_threshold(blurred)
     edges = detect_edges(blurred)
     contours = detect_contours(edges)
+    features = detect_sketch_features(blurred, edges)
 
     saved_artifacts: dict[str, str] = {}
     if save_outputs:
         target_dir = Path(output_dir) if output_dir is not None else Path(tempfile.mkdtemp(prefix="designsim_sketch_"))
         target_dir.mkdir(parents=True, exist_ok=True)
+        orig_path = target_dir / "original_preserved.png"
         gray_path = target_dir / "grayscale.png"
         edges_path = target_dir / "edges.png"
         thresh_path = target_dir / "threshold.png"
+        cv2.imwrite(str(orig_path), bgr)
         cv2.imwrite(str(gray_path), gray)
         cv2.imwrite(str(edges_path), edges)
         cv2.imwrite(str(thresh_path), thresholded)
         saved_artifacts = {
+            "original": str(orig_path),
             "grayscale": str(gray_path),
             "edges": str(edges_path),
             "threshold": str(thresh_path),
@@ -181,11 +336,14 @@ def preprocess_sketch(
         processed_width=proc_w,
         processed_height=proc_h,
         image_format=str(meta["format"]),
+        original_bgr=bgr,
         grayscale=gray,
         blurred=blurred,
         thresholded=thresholded,
+        adaptive_threshold=adaptive,
         edges=edges,
         contour_count=len(contours),
+        feature_observations=features,
         saved_artifacts=saved_artifacts,
         dimensions_extracted_from_pixels=False,
     )

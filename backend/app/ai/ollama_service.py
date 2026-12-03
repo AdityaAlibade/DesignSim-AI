@@ -1,12 +1,27 @@
-"""Local Ollama provider integration via the official ollama Python SDK."""
+"""Local Ollama provider integration with vision gating, bounded retries, and CUDA CPU fallback."""
 
-import json
+import base64
+import logging
 import time
+import uuid
 from typing import Any
+
 import httpx
 import ollama
 
+from app.ai.json_parser import JsonParseError, parse_raw_json_object, strip_json_fences
 from app.config import Settings, get_settings
+
+logger = logging.getLogger("designsim.ai.ollama")
+LiteralOrSchema = str | dict[str, Any]
+
+_CUDA_CRASH_MARKERS = (
+    "0xc0000409",
+    "cuda error",
+    "shared object initialization failed",
+    "llama-server process has terminated",
+    "llama_init_from_model",
+)
 
 
 class OllamaConfigurationError(RuntimeError):
@@ -17,25 +32,32 @@ class OllamaProviderError(RuntimeError):
     """Raised when Ollama is unreachable, the model is missing, or output is invalid."""
 
 
-def _strip_json_fences(raw_text: str) -> str:
-    text = raw_text.strip()
-    if text.startswith("```"):
-        lines = text.splitlines()
-        if lines and lines[0].startswith("```"):
-            lines = lines[1:]
-        if lines and lines[-1].strip() == "```":
-            lines = lines[:-1]
-        text = "\n".join(lines).strip()
-    return text
+def _is_cuda_runner_crash(error_text: str) -> bool:
+    lower = (error_text or "").lower()
+    return any(marker in lower for marker in _CUDA_CRASH_MARKERS)
+
+
+def _strict_ollama_schema(response_schema: type[Any] | None) -> LiteralOrSchema:
+    """
+    Use Ollama's lightweight 'json' grammar mode rather than deeply nested Pydantic
+    $defs/anyOf JSON schemas, because llama.cpp GBNF schema grammars with 16+ nullable
+    anyOf parameter fields can truncate parameter keys or stall sampling on local models.
+    Strict Pydantic DesignSpecification validation runs immediately after parsing.
+    """
+    _ = response_schema
+    return "json"
 
 
 class OllamaService:
-    """Wrapper around a local Ollama daemon using normalized provider outputs."""
+    """Wrapper around local Ollama daemon with structured JSON, vision gating, and safe retries."""
 
     provider_name: str = "ollama"
+    _cpu_fallback_models: set[str] = set()
 
-    def __init__(self, settings: Settings | None = None) -> None:
+    def __init__(self, settings: Settings | None = None, max_retries: int = 1) -> None:
         self._settings = settings or get_settings()
+        self._max_retries = max(0, max_retries)
+        self._cached_vision: dict[str, bool] = {}
 
     @property
     def is_configured(self) -> bool:
@@ -45,12 +67,31 @@ class OllamaService:
     def model_name(self) -> str:
         return self._settings.ollama_model
 
+    @property
+    def capabilities(self) -> dict[str, bool]:
+        return {
+            "text": True,
+            "structured_json": True,
+            "vision": self.supports_vision,
+            "streaming": True,
+        }
+
     def _create_client(self) -> ollama.Client:
         if not self._settings.ollama_base_url:
             raise OllamaConfigurationError("OLLAMA_BASE_URL is not configured.")
         if not self._settings.ollama_model:
             raise OllamaConfigurationError("OLLAMA_MODEL is not configured.")
         return ollama.Client(
+            host=self._settings.ollama_base_url,
+            timeout=float(max(1, self._settings.ai_timeout_seconds)),
+        )
+
+    def _create_async_client(self) -> ollama.AsyncClient:
+        if not self._settings.ollama_base_url:
+            raise OllamaConfigurationError("OLLAMA_BASE_URL is not configured.")
+        if not self._settings.ollama_model:
+            raise OllamaConfigurationError("OLLAMA_MODEL is not configured.")
+        return ollama.AsyncClient(
             host=self._settings.ollama_base_url,
             timeout=float(max(1, self._settings.ai_timeout_seconds)),
         )
@@ -70,11 +111,16 @@ class OllamaService:
         """Inspect Ollama model capabilities rather than assuming vision support."""
         if not self.is_configured:
             return False
+        model = self._settings.ollama_model
+        if model in self._cached_vision:
+            return self._cached_vision[model]
         try:
             client = self._create_client()
-            info = client.show(self._settings.ollama_model)
+            info = client.show(model)
             capabilities = getattr(info, "capabilities", None) or []
-            return "vision" in [str(c).lower() for c in capabilities]
+            has_vision = "vision" in [str(c).lower() for c in capabilities]
+            self._cached_vision[model] = has_vision
+            return has_vision
         except Exception:
             return False
 
@@ -98,6 +144,8 @@ class OllamaService:
                 "model": self._settings.ollama_model,
                 "model_installed": installed,
                 "available_models": available,
+                "supports_vision": self.supports_vision if installed else False,
+                "cpu_fallback_active": self._settings.ollama_model in self._cpu_fallback_models,
                 "reason": "" if installed else f"Model '{self._settings.ollama_model}' is not installed locally.",
             }
         except (httpx.ConnectError, httpx.TimeoutException, ConnectionError, TimeoutError) as exc:
@@ -105,71 +153,77 @@ class OllamaService:
                 "connected": False,
                 "provider": self.provider_name,
                 "model": self._settings.ollama_model,
-                "reason": f"Ollama service unreachable at {self._settings.ollama_base_url}: {exc}",
+                "reason": f"Ollama service unreachable at {self._settings.ollama_base_url}: {type(exc).__name__}",
             }
         except Exception as exc:
             return {
                 "connected": False,
                 "provider": self.provider_name,
                 "model": self._settings.ollama_model,
-                "reason": f"Ollama connectivity check failed: {exc}",
+                "reason": f"Ollama connectivity check failed: {type(exc).__name__}",
             }
 
-    def generate_structured_json(
+    def _build_chat_kwargs(
         self,
         prompt: str,
         system_instruction: str,
-        response_schema: type[Any] | None = None,
+        response_schema: type[Any] | None,
+        images: list[bytes] | None,
+        force_cpu: bool,
     ) -> dict[str, Any]:
-        """Send an engineering prompt to local Ollama and parse structured JSON."""
-        client = self._create_client()
-        started = time.perf_counter()
+        schema_format: LiteralOrSchema = _strict_ollama_schema(response_schema)
 
-        schema_format: Literal_or_schema = "json"
-        if response_schema is not None and hasattr(response_schema, "model_json_schema"):
-            schema_format = response_schema.model_json_schema()
-
-        try:
-            response = client.chat(
-                model=self._settings.ollama_model,
-                messages=[
-                    {"role": "system", "content": system_instruction},
-                    {"role": "user", "content": prompt},
-                ],
-                format=schema_format,
-                options={"temperature": 0.1},
-                think=False,
-            )
-        except ollama.ResponseError as exc:
-            if getattr(exc, "status_code", None) == 404:
+        user_message: dict[str, Any] = {"role": "user", "content": prompt}
+        if images:
+            if not self.supports_vision:
                 raise OllamaProviderError(
-                    f"Ollama model '{self._settings.ollama_model}' is not installed locally."
-                ) from exc
-            raise OllamaProviderError(f"Ollama response error: {exc}") from exc
-        except (httpx.TimeoutException, TimeoutError) as exc:
-            raise OllamaProviderError("Ollama request timed out.") from exc
-        except (httpx.ConnectError, ConnectionError) as exc:
-            raise OllamaProviderError(
-                f"Ollama service is unavailable at {self._settings.ollama_base_url}."
-            ) from exc
-        except Exception as exc:
-            raise OllamaProviderError(f"Ollama request failed: {exc}") from exc
+                    f"Configured Ollama model '{self._settings.ollama_model}' does not support vision input."
+                )
+            user_message["images"] = [base64.b64encode(img).decode("ascii") for img in images]
 
+        options: dict[str, Any] = {"temperature": 0.1, "num_predict": 512}
+        if force_cpu or self._settings.ollama_model in self._cpu_fallback_models:
+            options["num_gpu"] = 0
+
+        return {
+            "model": self._settings.ollama_model,
+            "messages": [
+                {"role": "system", "content": system_instruction},
+                user_message,
+            ],
+            "format": schema_format,
+            "options": options,
+            "think": False,
+        }
+
+    def _parse_chat_response(
+        self,
+        response: Any,
+        request_id: str,
+        started: float,
+        retries_used: int,
+        used_cpu_fallback: bool,
+    ) -> dict[str, Any]:
         message = getattr(response, "message", None)
         content = getattr(message, "content", "") if message is not None else ""
-        raw_text = _strip_json_fences(content or "")
+        raw_text = strip_json_fences(content or "")
         if not raw_text:
             raise OllamaProviderError("Ollama returned an empty response.")
 
         try:
-            parsed = json.loads(raw_text)
-        except json.JSONDecodeError as exc:
+            parsed = parse_raw_json_object(raw_text)
+        except JsonParseError as exc:
             raise OllamaProviderError(f"Ollama returned malformed JSON: {exc}") from exc
 
-        if not isinstance(parsed, dict):
-            raise OllamaProviderError("Ollama JSON response must be a JSON object.")
-
         elapsed_ms = (time.perf_counter() - started) * 1000.0
+        logger.info(
+            "ollama_success request_id=%s model=%s status=200 latency_ms=%.1f retries=%d cpu_fallback=%s",
+            request_id,
+            self._settings.ollama_model,
+            elapsed_ms,
+            retries_used,
+            used_cpu_fallback,
+        )
         return {
             "provider": self.provider_name,
             "model": self._settings.ollama_model,
@@ -177,7 +231,147 @@ class OllamaService:
             "raw_text": raw_text,
             "parsed_json": parsed,
             "latency_ms": elapsed_ms,
+            "request_id": request_id,
+            "cpu_fallback": used_cpu_fallback,
         }
 
+    def generate_structured_json(
+        self,
+        prompt: str,
+        system_instruction: str,
+        response_schema: type[Any] | None = None,
+        images: list[bytes] | None = None,
+    ) -> dict[str, Any]:
+        """Send an engineering prompt (and optional images) to Ollama with CUDA crash recovery."""
+        client = self._create_client()
+        request_id = uuid.uuid4().hex[:10]
+        started = time.perf_counter()
+        force_cpu = self._settings.ollama_model in self._cpu_fallback_models
+        retries_used = 0
 
-Literal_or_schema = str | dict[str, Any]
+        for attempt in range(self._max_retries + 2):
+            chat_kwargs = self._build_chat_kwargs(
+                prompt=prompt,
+                system_instruction=system_instruction,
+                response_schema=response_schema,
+                images=images,
+                force_cpu=force_cpu,
+            )
+            try:
+                response = client.chat(**chat_kwargs)
+                return self._parse_chat_response(
+                    response=response,
+                    request_id=request_id,
+                    started=started,
+                    retries_used=retries_used,
+                    used_cpu_fallback=force_cpu,
+                )
+            except ollama.ResponseError as exc:
+                status_code = getattr(exc, "status_code", None)
+                if status_code == 404:
+                    raise OllamaProviderError(
+                        f"Ollama model '{self._settings.ollama_model}' is not installed locally."
+                    ) from exc
+                if not force_cpu and _is_cuda_runner_crash(str(exc)):
+                    logger.warning(
+                        "ollama_cuda_fallback request_id=%s model=%s reason=cuda_runner_crash_retrying_cpu",
+                        request_id,
+                        self._settings.ollama_model,
+                    )
+                    self._cpu_fallback_models.add(self._settings.ollama_model)
+                    force_cpu = True
+                    retries_used += 1
+                    continue
+                logger.warning(
+                    "ollama_error request_id=%s model=%s status=%s error_category=response_error",
+                    request_id,
+                    self._settings.ollama_model,
+                    status_code,
+                )
+                raise OllamaProviderError(f"Ollama response error: {exc}") from exc
+            except (httpx.TimeoutException, TimeoutError) as exc:
+                if retries_used < self._max_retries:
+                    retries_used += 1
+                    continue
+                logger.warning(
+                    "ollama_timeout request_id=%s model=%s retries=%d",
+                    request_id,
+                    self._settings.ollama_model,
+                    retries_used,
+                )
+                raise OllamaProviderError("Ollama request timed out.") from exc
+            except (httpx.ConnectError, ConnectionError) as exc:
+                if retries_used < self._max_retries:
+                    retries_used += 1
+                    continue
+                raise OllamaProviderError(
+                    f"Ollama service is unavailable at {self._settings.ollama_base_url}."
+                ) from exc
+            except OllamaProviderError:
+                raise
+            except Exception as exc:
+                raise OllamaProviderError(f"Ollama request failed: {exc}") from exc
+
+        raise OllamaProviderError("Ollama request exhausted retries.")
+
+    async def agenerate_structured_json(
+        self,
+        prompt: str,
+        system_instruction: str,
+        response_schema: type[Any] | None = None,
+        images: list[bytes] | None = None,
+    ) -> dict[str, Any]:
+        """Asynchronous counterpart using ollama.AsyncClient with CUDA crash recovery."""
+        client = self._create_async_client()
+        request_id = uuid.uuid4().hex[:10]
+        started = time.perf_counter()
+        force_cpu = self._settings.ollama_model in self._cpu_fallback_models
+        retries_used = 0
+
+        for _ in range(self._max_retries + 2):
+            chat_kwargs = self._build_chat_kwargs(
+                prompt=prompt,
+                system_instruction=system_instruction,
+                response_schema=response_schema,
+                images=images,
+                force_cpu=force_cpu,
+            )
+            try:
+                response = await client.chat(**chat_kwargs)
+                return self._parse_chat_response(
+                    response=response,
+                    request_id=request_id,
+                    started=started,
+                    retries_used=retries_used,
+                    used_cpu_fallback=force_cpu,
+                )
+            except ollama.ResponseError as exc:
+                status_code = getattr(exc, "status_code", None)
+                if status_code == 404:
+                    raise OllamaProviderError(
+                        f"Ollama model '{self._settings.ollama_model}' is not installed locally."
+                    ) from exc
+                if not force_cpu and _is_cuda_runner_crash(str(exc)):
+                    self._cpu_fallback_models.add(self._settings.ollama_model)
+                    force_cpu = True
+                    retries_used += 1
+                    continue
+                raise OllamaProviderError(f"Ollama response error: {exc}") from exc
+            except (httpx.TimeoutException, TimeoutError) as exc:
+                if retries_used < self._max_retries:
+                    retries_used += 1
+                    continue
+                raise OllamaProviderError("Ollama request timed out.") from exc
+            except (httpx.ConnectError, ConnectionError) as exc:
+                if retries_used < self._max_retries:
+                    retries_used += 1
+                    continue
+                raise OllamaProviderError(
+                    f"Ollama service is unavailable at {self._settings.ollama_base_url}."
+                ) from exc
+            except OllamaProviderError:
+                raise
+            except Exception as exc:
+                raise OllamaProviderError(f"Ollama request failed: {exc}") from exc
+
+        raise OllamaProviderError("Ollama async request exhausted retries.")

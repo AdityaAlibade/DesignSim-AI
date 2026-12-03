@@ -43,3 +43,23 @@ Run each command in a clean area or separate drawing and verify with `MASSPROP` 
 - [ ] Prompt with missing thickness -> confirm **Clarification Required** panel appears, submit `5 mm`, confirm generation completes cleanly.
 - [ ] Unsupported prompt (`jet engine`) & invalid dimension (`-5 mm`) -> confirm clean warning/error state with zero partial AutoCAD entities created.
 - [ ] Stop FastAPI backend and test offline detection -> restart backend and verify automatic recovery.
+
+---
+
+## 4. Member 3 AI Engine, Computer Vision & Integration Cases (`DEFERRED — COMBINED DAY 2 MANUAL TESTING`)
+*(Live Ollama `gemma4:latest` automated tests already passed `22/22` in Python; interactive sidebar/Swagger end-to-end checks below are deferred to Combined Day 2 Manual Testing.)*
+
+- [ ] **Live Ollama Text Interpretation via Sidebar** (`AI_PROVIDER=ollama`, `OLLAMA_MODEL=gemma4:latest`)
+  - Verify rectangular plate (`100 × 60 × 5 mm`), mounting plate (`100 × 60 × 5 mm`, 4 × Ø`8 mm`, `10 mm` offset), solid cylinder (`radius 20 mm, height 50 mm`), and 90° L-bracket (`80 × 50 × 60 × 5 mm`).
+- [ ] **Missing-Parameter Clarification Flow**
+  - Prompt `Create a rectangular plate of length 100 mm and width 60 mm.` -> `needs_clarification` missing `thickness`.
+  - Prompt `Create a mounting plate of length 100 mm, width 60 mm and thickness 5 mm with four holes of diameter 8 mm.` -> `needs_clarification` missing `edge_offset`.
+- [ ] **Unit Normalization Flow**
+  - Prompt `Create a rectangular plate of length 10 cm, width 6 cm and thickness 0.5 cm.` -> normalized to `100 × 60 × 5 mm` (`units="mm"`).
+- [ ] **Provider Offline & Recovery Handling**
+  - Stop Ollama service -> trigger prompt -> verify clean `503` message in UI without raw stack trace -> restart Ollama -> re-trigger and verify recovery.
+- [ ] **Sketch Upload & Preprocessing (`test-data/sketches/synthetic_mounting_plate_sketch.png`)**
+  - Upload valid `.png`/`.jpg` sketch -> verify OpenCV preprocessing, feature detection, pixel-vs-mm boundary, and controlled `501` / Day 3 `POST /generate/image` status until Member 4 wires endpoint.
+- [ ] **Cross-Member Contract Compatibility**
+  - Verify `DesignSpecification` JSON matches Member 1 C# models (`ApiModels.cs`), Member 2 CAD parameters (`CadSpecificationMapper.cs`), and Member 4 validation/analysis (`validator.py`, `calculations.py`).
+

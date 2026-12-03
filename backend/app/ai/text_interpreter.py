@@ -1,32 +1,28 @@
 """Natural-language prompt to structured CAD JSON interpreter."""
 
 import re
+from typing import Any
 from pydantic import BaseModel, Field, ValidationError
 
 from app.ai.clarification import apply_missing_dimension_checks
 from app.ai.gemini_service import GeminiService
+from app.ai.json_parser import (
+    build_json_repair_prompt,
+    parse_raw_json_object,
+    sanitize_specification_payload,
+)
+from app.ai.material_normalizer import normalize_material
 from app.ai.prompt_templates import SYSTEM_INSTRUCTION, build_text_to_json_prompt
 from app.ai.provider_factory import AIProvider, get_ai_provider
+from app.ai.unit_normalizer import normalize_units_to_mm
 from app.schemas.design import DesignParameters, DesignSpecification
 
-UNIT_TO_MM_FACTOR: dict[str, float] = {
-    "mm": 1.0,
-    "cm": 10.0,
-    "m": 1000.0,
-    "in": 25.4,
-}
+MAX_PROMPT_CHARS = 4000
 
-LINEAR_DIMENSION_FIELDS = (
-    "length",
-    "width",
-    "thickness",
-    "height",
-    "hole_diameter",
-    "edge_offset",
-    "radius",
-    "diameter",
-    "outer_diameter",
-    "bore_diameter",
+_BOUNDARY_CLEARANCE_PATTERN = re.compile(
+    r"(?:clearance|gap)\s+(?:from|to)?\s*(?:the\s+)?(?:hole\s+(?:boundary|edge)|plate\s+edge|edge).*?(?P<val>\d+(?:\.\d+)?)\s*mm"
+    r"|(?P<val2>\d+(?:\.\d+)?)\s*mm\s+(?:clearance|gap)\s+(?:from|between)",
+    re.IGNORECASE,
 )
 
 
@@ -41,22 +37,40 @@ class InterpretationResult(BaseModel):
     warnings: list[str] = Field(default_factory=list)
 
 
-def normalize_units_to_mm(spec: DesignSpecification) -> tuple[DesignSpecification, list[str]]:
-    """Deterministically convert explicitly supplied linear units to millimetres."""
+def _apply_hole_semantics(
+    spec: DesignSpecification,
+    source_prompt: str,
+) -> tuple[DesignSpecification, list[str]]:
+    """
+    Normalize unambiguous hole radius/clearance semantics consistently with Member 2's
+    center-based edge_offset convention.
+    """
     warnings: list[str] = []
-    factor = UNIT_TO_MM_FACTOR.get(spec.units, 1.0)
-    if factor == 1.0:
+    if spec.model_type != "mounting_plate":
         return spec, warnings
 
-    params_data = spec.parameters.model_dump()
-    for field in LINEAR_DIMENSION_FIELDS:
-        value = params_data.get(field)
-        if isinstance(value, (int, float)) and not isinstance(value, bool):
-            params_data[field] = round(value * factor, 6)
+    params = spec.parameters.model_dump()
+    hole_dia = params.get("hole_diameter")
+    edge_offset = params.get("edge_offset")
 
-    warnings.append(f"Normalized dimensions from '{spec.units}' to 'mm' (factor {factor}).")
-    spec.parameters = DesignParameters.model_validate(params_data)
-    spec.units = "mm"
+    # If user explicitly gave hole-boundary-to-plate-edge clearance (not center offset),
+    # convert clearance -> center edge_offset = clearance + hole_diameter / 2.
+    if (
+        isinstance(hole_dia, (int, float))
+        and hole_dia > 0
+        and isinstance(edge_offset, (int, float))
+        and _BOUNDARY_CLEARANCE_PATTERN.search(source_prompt)
+    ):
+        match = _BOUNDARY_CLEARANCE_PATTERN.search(source_prompt)
+        raw_clearance = match.group("val") or match.group("val2") if match else None
+        if raw_clearance is not None and abs(float(edge_offset) - float(raw_clearance)) < 1e-4:
+            converted_center = round(float(raw_clearance) + (float(hole_dia) / 2.0), 6)
+            params["edge_offset"] = converted_center
+            spec.parameters = DesignParameters.model_validate(params)
+            warnings.append(
+                f"Converted boundary clearance ({raw_clearance} mm) to hole-center edge_offset ({converted_center} mm)."
+            )
+
     return spec, warnings
 
 
@@ -75,31 +89,61 @@ class TextInterpreter:
         else:
             self._provider = get_ai_provider()
 
-    def interpret_text(self, prompt: str) -> InterpretationResult:
-        """Validate prompt, invoke configured AI provider, normalize units, and validate contract."""
+    def _validate_prompt_input(self, prompt: str) -> str:
         if not isinstance(prompt, str) or not prompt.strip():
             raise ValueError("Design prompt must be a non-empty string.")
+        if len(prompt) > MAX_PROMPT_CHARS:
+            raise ValueError(
+                f"Design prompt exceeds maximum length of {MAX_PROMPT_CHARS} characters."
+            )
+        return re.sub(r"[ \t]+", " ", prompt.strip())
 
-        normalized_prompt = re.sub(r"[ \t]+", " ", prompt.strip())
-        formatted_prompt = build_text_to_json_prompt(normalized_prompt)
+    def _parse_and_finalize(
+        self,
+        provider_result: dict[str, Any],
+        normalized_prompt: str,
+        repaired: bool = False,
+    ) -> InterpretationResult:
+        raw_payload = provider_result.get("parsed_json")
+        if raw_payload is None and "raw_text" in provider_result:
+            raw_payload = parse_raw_json_object(str(provider_result["raw_text"]))
 
-        provider_result = self._provider.generate_structured_json(
-            prompt=formatted_prompt,
-            system_instruction=SYSTEM_INSTRUCTION,
-            response_schema=DesignSpecification,
-        )
-
-        raw_payload = provider_result["parsed_json"]
+        sanitized = sanitize_specification_payload(raw_payload)
         try:
-            spec = DesignSpecification.model_validate(raw_payload)
+            spec = DesignSpecification.model_validate(sanitized)
         except ValidationError as exc:
-            raise ValueError(f"AI output failed DesignSpecification schema validation: {exc}") from exc
+            if not repaired and hasattr(self._provider, "generate_structured_json"):
+                # At most 1 bounded repair request without inventing missing engineering dimensions
+                repair_prompt = build_json_repair_prompt(
+                    str(provider_result.get("raw_text") or sanitized), str(exc)
+                )
+                repair_res = self._provider.generate_structured_json(
+                    prompt=repair_prompt,
+                    system_instruction=SYSTEM_INSTRUCTION,
+                    response_schema=DesignSpecification,
+                )
+                repair_sanitized = sanitize_specification_payload(repair_res.get("parsed_json") or {})
+                try:
+                    spec = DesignSpecification.model_validate(repair_sanitized)
+                except ValidationError as repair_exc:
+                    raise ValueError(
+                        f"AI output failed DesignSpecification schema validation: {repair_exc}"
+                    ) from repair_exc
+            else:
+                raise ValueError(
+                    f"AI output failed DesignSpecification schema validation: {exc}"
+                ) from exc
 
-        spec, warnings = normalize_units_to_mm(spec)
-        spec = apply_missing_dimension_checks(spec)
+        spec, unit_warnings = normalize_units_to_mm(spec, source_prompt=normalized_prompt)
+        spec, hole_warnings = _apply_hole_semantics(spec, source_prompt=normalized_prompt)
+        spec.material = normalize_material(spec.material, source_prompt=normalized_prompt)
+        spec = apply_missing_dimension_checks(spec, source_prompt=normalized_prompt)
 
+        warnings = unit_warnings + hole_warnings
         if provider_result.get("is_mock"):
             warnings.append("Response generated by deterministic mock provider (not live AI).")
+        if provider_result.get("cpu_fallback"):
+            warnings.append("Ollama CUDA fallback active: executed configured model on CPU.")
 
         return InterpretationResult(
             specification=spec,
@@ -109,6 +153,37 @@ class TextInterpreter:
             latency_ms=float(provider_result.get("latency_ms", 0.0)),
             warnings=warnings,
         )
+
+    def interpret_text(self, prompt: str) -> InterpretationResult:
+        """Validate prompt, invoke configured AI provider, normalize units, and validate contract."""
+        normalized_prompt = self._validate_prompt_input(prompt)
+        formatted_prompt = build_text_to_json_prompt(normalized_prompt)
+
+        provider_result = self._provider.generate_structured_json(
+            prompt=formatted_prompt,
+            system_instruction=SYSTEM_INSTRUCTION,
+            response_schema=DesignSpecification,
+        )
+        return self._parse_and_finalize(provider_result, normalized_prompt)
+
+    async def ainterpret_text(self, prompt: str) -> InterpretationResult:
+        """Asynchronous counterpart for async endpoints."""
+        normalized_prompt = self._validate_prompt_input(prompt)
+        formatted_prompt = build_text_to_json_prompt(normalized_prompt)
+
+        if hasattr(self._provider, "agenerate_structured_json"):
+            provider_result = await self._provider.agenerate_structured_json(
+                prompt=formatted_prompt,
+                system_instruction=SYSTEM_INSTRUCTION,
+                response_schema=DesignSpecification,
+            )
+        else:
+            provider_result = self._provider.generate_structured_json(
+                prompt=formatted_prompt,
+                system_instruction=SYSTEM_INSTRUCTION,
+                response_schema=DesignSpecification,
+            )
+        return self._parse_and_finalize(provider_result, normalized_prompt, repaired=True)
 
     def interpret_prompt(self, prompt: str) -> DesignSpecification:
         """Compatibility wrapper returning only the validated DesignSpecification."""

@@ -1,0 +1,247 @@
+[
+  {
+    "id": "E01",
+    "category": "rectangular_plate",
+    "prompt": "Create a rectangular plate of length 100 mm, width 60 mm and thickness 5 mm.",
+    "expected": {
+      "status": "ready",
+      "model_type": "rectangular_plate",
+      "units": "mm",
+      "parameters": {"length": 100, "width": 60, "thickness": 5},
+      "material": "unspecified"
+    }
+  },
+  {
+    "id": "E02",
+    "category": "rectangular_plate_heldout",
+    "prompt": "Generate a flat steel sheet measuring 210 mm long, 140 mm wide, and 4 mm thick.",
+    "expected": {
+      "status": "ready",
+      "model_type": "rectangular_plate",
+      "units": "mm",
+      "parameters": {"length": 210, "width": 140, "thickness": 4},
+      "material": "steel"
+    }
+  },
+  {
+    "id": "E03",
+    "category": "rectangular_plate_variant",
+    "prompt": "Model a brass rectangular plate 135 mm in length, 75 mm in width, and 7 mm thick.",
+    "expected": {
+      "status": "ready",
+      "model_type": "rectangular_plate",
+      "units": "mm",
+      "parameters": {"length": 135, "width": 75, "thickness": 7},
+      "material": "brass"
+    }
+  },
+  {
+    "id": "E04",
+    "category": "mounting_plate",
+    "prompt": "Create an aluminium mounting plate of length 100 mm, width 60 mm and thickness 5 mm with four circular through-holes of diameter 8 mm, with each hole centre 10 mm from adjacent edges.",
+    "expected": {
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "units": "mm",
+      "parameters": {"length": 100, "width": 60, "thickness": 5, "hole_count": 4, "hole_diameter": 8, "edge_offset": 10},
+      "material": "aluminium"
+    }
+  },
+  {
+    "id": "E05",
+    "category": "mounting_plate_heldout",
+    "prompt": "Design a stainless steel base plate 150 mm long, 90 mm wide, and 10 mm thick featuring four bolt holes of 12 mm diameter positioned 18 mm from each corner edge.",
+    "expected": {
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "units": "mm",
+      "parameters": {"length": 150, "width": 90, "thickness": 10, "hole_count": 4, "hole_diameter": 12, "edge_offset": 18},
+      "material": "stainless_steel"
+    }
+  },
+  {
+    "id": "E06",
+    "category": "cylinder_radius",
+    "prompt": "Create a solid cylinder with radius 20 mm and height 50 mm.",
+    "expected": {
+      "status": "ready",
+      "model_type": "cylinder",
+      "units": "mm",
+      "parameters": {"radius": 20, "height": 50},
+      "material": "unspecified"
+    }
+  },
+  {
+    "id": "E07",
+    "category": "cylinder_diameter_heldout",
+    "prompt": "Make a solid copper circular shaft 36 mm in diameter and 95 mm tall.",
+    "expected": {
+      "status": "ready",
+      "model_type": "cylinder",
+      "units": "mm",
+      "parameters": {"diameter": 36, "height": 95},
+      "material": "copper"
+    }
+  },
+  {
+    "id": "E08",
+    "category": "l_bracket",
+    "prompt": "Create a 90-degree L-bracket with base length 80 mm, width 50 mm, overall vertical height 60 mm and uniform thickness 5 mm.",
+    "expected": {
+      "status": "ready",
+      "model_type": "l_bracket",
+      "units": "mm",
+      "parameters": {"length": 80, "width": 50, "height": 60, "thickness": 5},
+      "material": "unspecified"
+    }
+  },
+  {
+    "id": "E09",
+    "category": "l_bracket_heldout",
+    "prompt": "Model a titanium right-angle mounting bracket with horizontal leg 110 mm long, 45 mm wide, vertical height 75 mm, and 6 mm wall thickness.",
+    "expected": {
+      "status": "ready",
+      "model_type": "l_bracket",
+      "units": "mm",
+      "parameters": {"length": 110, "width": 45, "height": 75, "thickness": 6},
+      "material": "titanium"
+    }
+  },
+  {
+    "id": "E10",
+    "category": "missing_thickness",
+    "prompt": "Create a rectangular plate of length 100 mm and width 60 mm.",
+    "expected": {
+      "status": "needs_clarification",
+      "model_type": "rectangular_plate",
+      "units": "mm",
+      "missing_parameters": ["thickness"]
+    }
+  },
+  {
+    "id": "E11",
+    "category": "missing_edge_offset",
+    "prompt": "Create a mounting plate of length 100 mm, width 60 mm and thickness 5 mm with four holes of diameter 8 mm.",
+    "expected": {
+      "status": "needs_clarification",
+      "model_type": "mounting_plate",
+      "units": "mm",
+      "missing_parameters": ["edge_offset"]
+    }
+  },
+  {
+    "id": "E12",
+    "category": "missing_height_cylinder",
+    "prompt": "Create a solid cylinder of diameter 40 mm.",
+    "expected": {
+      "status": "needs_clarification",
+      "model_type": "cylinder",
+      "units": "mm",
+      "missing_parameters": ["height"]
+    }
+  },
+  {
+    "id": "E13",
+    "category": "missing_height_l_bracket",
+    "prompt": "Create an L-bracket of length 80 mm, width 50 mm and thickness 5 mm.",
+    "expected": {
+      "status": "needs_clarification",
+      "model_type": "l_bracket",
+      "units": "mm",
+      "missing_parameters": ["height"]
+    }
+  },
+  {
+    "id": "E14",
+    "category": "unit_conversion_cm",
+    "prompt": "Create a rectangular plate of length 10 cm, width 6 cm and thickness 0.5 cm.",
+    "expected": {
+      "status": "ready",
+      "model_type": "rectangular_plate",
+      "units": "mm",
+      "parameters": {"length": 100, "width": 60, "thickness": 5}
+    }
+  },
+  {
+    "id": "E15",
+    "category": "unit_conversion_inch",
+    "prompt": "Create a rectangular plate of length 4 inches, width 2 inches and thickness 0.25 inches.",
+    "expected": {
+      "status": "ready",
+      "model_type": "rectangular_plate",
+      "units": "mm",
+      "parameters": {"length": 101.6, "width": 50.8, "thickness": 6.35}
+    }
+  },
+  {
+    "id": "E16",
+    "category": "unit_conversion_mixed",
+    "prompt": "Create a plate of length 0.1 m, width 60 mm and thickness 0.5 cm.",
+    "expected": {
+      "status": "ready",
+      "model_type": "rectangular_plate",
+      "units": "mm",
+      "parameters": {"length": 100, "width": 60, "thickness": 5}
+    }
+  },
+  {
+    "id": "E17",
+    "category": "material_american_spelling",
+    "prompt": "Create an aluminum box 90 mm long, 40 mm wide, and 25 mm thick.",
+    "expected": {
+      "status": "ready",
+      "model_type": "box",
+      "units": "mm",
+      "parameters": {"length": 90, "width": 40, "thickness": 25},
+      "material": "aluminium"
+    }
+  },
+  {
+    "id": "E18",
+    "category": "invalid_negative",
+    "prompt": "Create a rectangular plate of length 100 mm, width 60 mm and thickness -5 mm.",
+    "expected": {
+      "status": "invalid",
+      "model_type": "rectangular_plate"
+    }
+  },
+  {
+    "id": "E19",
+    "category": "conflicting_cylinder",
+    "prompt": "Create a cylinder with radius 10 mm, diameter 30 mm and height 40 mm.",
+    "expected": {
+      "status": "invalid",
+      "model_type": "cylinder"
+    }
+  },
+  {
+    "id": "E20",
+    "category": "unsupported_turbine",
+    "prompt": "Create a complete jet engine assembly.",
+    "expected": {
+      "status": "unsupported",
+      "model_type": "unsupported"
+    }
+  },
+  {
+    "id": "E21",
+    "category": "unsupported_gearbox",
+    "prompt": "Build a multi-stage planetary gearbox assembly with helical teeth.",
+    "expected": {
+      "status": "unsupported",
+      "model_type": "unsupported"
+    }
+  },
+  {
+    "id": "E22",
+    "category": "plastic_material",
+    "prompt": "Design a plastic rectangular plate 70 mm long, 50 mm wide, and 4 mm thick.",
+    "expected": {
+      "status": "ready",
+      "model_type": "rectangular_plate",
+      "units": "mm",
+      "parameters": {"length": 70, "width": 50, "thickness": 4},
+      "material": "plastic"
+    }
+  }
+]

@@ -1,14 +1,20 @@
 """Google Gemini API integration via the official google-genai SDK."""
 
+import asyncio
 import json
+import logging
 import time
 from typing import Any
+
 from google import genai
 from google.genai import errors as genai_errors
 from google.genai import types
 import httpx
 
+from app.ai.json_parser import JsonParseError, parse_raw_json_object
 from app.config import Settings, get_settings
+
+logger = logging.getLogger("designsim.ai.gemini")
 
 
 class GeminiConfigurationError(RuntimeError):
@@ -17,18 +23,6 @@ class GeminiConfigurationError(RuntimeError):
 
 class GeminiProviderError(RuntimeError):
     """Raised when Gemini API requests fail, time out, or return malformed payloads."""
-
-
-def _strip_json_fences(raw_text: str) -> str:
-    text = raw_text.strip()
-    if text.startswith("```"):
-        lines = text.splitlines()
-        if lines and lines[0].startswith("```"):
-            lines = lines[1:]
-        if lines and lines[-1].strip() == "```":
-            lines = lines[:-1]
-        text = "\n".join(lines).strip()
-    return text
 
 
 class GeminiService:
@@ -47,6 +41,15 @@ class GeminiService:
     @property
     def model_name(self) -> str:
         return self._settings.gemini_model
+
+    @property
+    def capabilities(self) -> dict[str, bool]:
+        return {
+            "text": True,
+            "structured_json": True,
+            "vision": self.supports_vision,
+            "streaming": False,
+        }
 
     def _create_client(self) -> genai.Client:
         if not self._settings.gemini_api_key:
@@ -95,8 +98,9 @@ class GeminiService:
         prompt: str,
         system_instruction: str,
         response_schema: type[Any] | None = None,
+        images: list[bytes] | None = None,
     ) -> dict[str, Any]:
-        """Generate structured JSON dictionary from Gemini."""
+        """Generate structured JSON dictionary from Gemini (never leaks API credentials)."""
         client = self._create_client()
 
         config_kwargs: dict[str, Any] = {
@@ -107,10 +111,16 @@ class GeminiService:
         if response_schema is not None:
             config_kwargs["response_schema"] = response_schema
 
+        contents: Any = prompt
+        if images:
+            parts: list[Any] = [types.Part.from_bytes(data=img, mime_type="image/png") for img in images]
+            parts.append(prompt)
+            contents = parts
+
         try:
             response = client.models.generate_content(
                 model=self._settings.gemini_model,
-                contents=prompt,
+                contents=contents,
                 config=types.GenerateContentConfig(**config_kwargs),
             )
         except genai_errors.APIError as exc:
@@ -119,36 +129,51 @@ class GeminiService:
                 raise GeminiProviderError("Gemini authentication failed; verify GEMINI_API_KEY.") from exc
             if status_code == 429:
                 raise GeminiProviderError("Gemini quota or rate limit exceeded.") from exc
-            raise GeminiProviderError(f"Gemini API error (code={status_code}): {exc}") from exc
+            if status_code == 404:
+                raise GeminiProviderError(
+                    f"Configured Gemini model '{self._settings.gemini_model}' is unavailable."
+                ) from exc
+            raise GeminiProviderError(f"Gemini API error (code={status_code}).") from exc
         except (httpx.TimeoutException, TimeoutError) as exc:
             raise GeminiProviderError("Gemini request timed out.") from exc
+        except GeminiProviderError:
+            raise
         except Exception as exc:
-            raise GeminiProviderError(f"Gemini request failed: {exc}") from exc
+            raise GeminiProviderError(f"Gemini request failed ({type(exc).__name__}).") from exc
 
-        raw_text = _strip_json_fences(response.text or "")
+        raw_text = (getattr(response, "text", None) or "").strip()
         if not raw_text:
             raise GeminiProviderError("Gemini returned an empty response.")
 
         try:
-            parsed = json.loads(raw_text)
-        except json.JSONDecodeError as exc:
+            return parse_raw_json_object(raw_text)
+        except JsonParseError as exc:
             raise GeminiProviderError(f"Gemini returned malformed JSON: {exc}") from exc
-
-        if not isinstance(parsed, dict):
-            raise GeminiProviderError("Gemini JSON response must be a JSON object.")
-
-        return parsed
 
     def generate_structured_json(
         self,
         prompt: str,
         system_instruction: str,
         response_schema: type[Any] | None = None,
+        images: list[bytes] | None = None,
     ) -> dict[str, Any]:
         """Generate normalized provider result with parsed JSON and timing metadata."""
         started = time.perf_counter()
-        parsed = self.generate_json(prompt, system_instruction, response_schema)
+        if images is not None:
+            parsed = self.generate_json(
+                prompt=prompt,
+                system_instruction=system_instruction,
+                response_schema=response_schema,
+                images=images,
+            )
+        else:
+            parsed = self.generate_json(
+                prompt=prompt,
+                system_instruction=system_instruction,
+                response_schema=response_schema,
+            )
         elapsed_ms = (time.perf_counter() - started) * 1000.0
+        logger.info("gemini_success model=%s latency_ms=%.1f", self._settings.gemini_model, elapsed_ms)
         return {
             "provider": self.provider_name,
             "model": self._settings.gemini_model,
@@ -157,3 +182,19 @@ class GeminiService:
             "parsed_json": parsed,
             "latency_ms": elapsed_ms,
         }
+
+    async def agenerate_structured_json(
+        self,
+        prompt: str,
+        system_instruction: str,
+        response_schema: type[Any] | None = None,
+        images: list[bytes] | None = None,
+    ) -> dict[str, Any]:
+        """Asynchronous wrapper for Gemini structured JSON generation."""
+        return await asyncio.to_thread(
+            self.generate_structured_json,
+            prompt,
+            system_instruction,
+            response_schema,
+            images,
+        )
