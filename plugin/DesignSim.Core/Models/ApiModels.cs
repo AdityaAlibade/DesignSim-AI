@@ -19,8 +19,17 @@ public sealed class HealthResponse
     [JsonPropertyName("version")]
     public string Version { get; set; } = string.Empty;
 
+    [JsonPropertyName("ai_provider")]
+    public string AiProvider { get; set; } = string.Empty;
+
     [JsonPropertyName("gemini_configured")]
     public bool GeminiConfigured { get; set; }
+
+    [JsonPropertyName("gemini_model_configured")]
+    public bool GeminiModelConfigured { get; set; }
+
+    [JsonPropertyName("ollama_configured")]
+    public bool OllamaConfigured { get; set; }
 }
 
 public sealed class ValidationResponse
@@ -38,3 +47,17 @@ public sealed class ValidationResponse
     public DesignSpecification? Specification { get; set; }
 }
 
+public sealed class ErrorResponse
+{
+    [JsonPropertyName("status")]
+    public string Status { get; set; } = "error";
+
+    [JsonPropertyName("error_code")]
+    public string ErrorCode { get; set; } = string.Empty;
+
+    [JsonPropertyName("message")]
+    public string Message { get; set; } = string.Empty;
+
+    [JsonPropertyName("details")]
+    public List<string> Details { get; set; } = new();
+}

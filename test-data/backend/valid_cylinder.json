@@ -1,0 +1,13 @@
+{
+  "schema_version": "1.0",
+  "status": "ready",
+  "model_type": "cylinder",
+  "units": "mm",
+  "parameters": {
+    "radius": 20,
+    "height": 50
+  },
+  "material": "mild_steel",
+  "missing_parameters": [],
+  "clarification_questions": []
+}

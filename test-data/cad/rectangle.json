@@ -1,0 +1,13 @@
+{
+  "operation": "create_rectangle",
+  "units": "mm",
+  "origin": { "x": 0, "y": 0, "z": 0 },
+  "length": 100,
+  "width": 60,
+  "expected": {
+    "entity_type": "Polyline",
+    "closed": true,
+    "planar": true,
+    "area_mm2": 6000
+  }
+}

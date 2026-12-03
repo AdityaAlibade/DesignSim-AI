@@ -41,7 +41,8 @@ dotnet build plugin/DesignSim.sln -p:AutoCADPath="D:\Autodesk\AutoCAD 2026\\"
 2. Launch **AutoCAD 2026** and open a drawing (use millimeters / `acadiso.dwt`).
 3. Type `NETLOAD` on the AutoCAD command line and press **Enter**.
 4. Browse to:
-   `plugin/DesignSim.Plugin/bin/Debug/<net8.0-windows or net10.0-windows>/DesignSim.Plugin.dll`
+   - `plugin/DesignSim.Plugin/bin/x64/Debug/<net8.0-windows or net10.0-windows>/DesignSim.Plugin.dll` (when building `DesignSim.Plugin.csproj`)
+   - or `plugin/DesignSim.Plugin/bin/Debug/<net8.0-windows or net10.0-windows>/DesignSim.Plugin.dll` (when building `DesignSim.sln`)
    (matching your installed AutoCAD 2026 target framework).
 5. Run commands:
    - `DESIGNSIM` — opens the dockable WPF sidebar.

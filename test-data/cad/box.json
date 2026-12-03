@@ -1,0 +1,12 @@
+{
+  "operation": "create_box",
+  "units": "mm",
+  "origin": { "x": 0, "y": 0, "z": 0 },
+  "length": 100,
+  "width": 60,
+  "height": 5,
+  "expected": {
+    "entity_type": "Solid3d",
+    "volume_mm3": 30000.0
+  }
+}
