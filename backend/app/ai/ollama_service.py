@@ -37,14 +37,58 @@ def _is_cuda_runner_crash(error_text: str) -> bool:
     return any(marker in lower for marker in _CUDA_CRASH_MARKERS)
 
 
-def _strict_ollama_schema(response_schema: type[Any] | None) -> LiteralOrSchema:
+_VISION_OLLAMA_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "required": [
+        "schema_version",
+        "status",
+        "model_type",
+        "units",
+        "parameters",
+        "material",
+        "missing_parameters",
+        "clarification_questions",
+    ],
+    "additionalProperties": False,
+    "properties": {
+        "schema_version": {"type": "string", "enum": ["1.0"]},
+        "status": {
+            "type": "string",
+            "enum": ["ready", "needs_clarification", "invalid", "unsupported", "error"],
+        },
+        "model_type": {
+            "type": "string",
+            "enum": [
+                "mounting_plate",
+                "rectangular_plate",
+                "box",
+                "cylinder",
+                "l_bracket",
+                "circular_flange",
+                "unsupported",
+            ],
+        },
+        "units": {"type": "string", "enum": ["mm", "cm", "m", "in", "inch"]},
+        "parameters": {"type": "object"},
+        "material": {"type": "string"},
+        "missing_parameters": {"type": "array", "items": {"type": "string"}},
+        "clarification_questions": {"type": "array", "items": {"type": "string"}},
+    },
+}
+
+
+def _strict_ollama_schema(
+    response_schema: type[Any] | None,
+    has_images: bool = False,
+) -> LiteralOrSchema:
     """
-    Use Ollama's lightweight 'json' grammar mode rather than deeply nested Pydantic
-    $defs/anyOf JSON schemas, because llama.cpp GBNF schema grammars with 16+ nullable
-    anyOf parameter fields can truncate parameter keys or stall sampling on local models.
-    Strict Pydantic DesignSpecification validation runs immediately after parsing.
+    For multimodal vision requests, enforce a compact flat JSON Schema constraining
+    status/model_type/units enums cleanly (preventing 'complete' or 'null' strings)
+    without deeply nested $defs/anyOf parameter unions.
+    For text requests, use lightweight 'json' grammar paired with Pydantic validation.
     """
-    _ = response_schema
+    if has_images and response_schema is not None:
+        return _VISION_OLLAMA_SCHEMA
     return "json"
 
 
@@ -171,7 +215,9 @@ class OllamaService:
         images: list[bytes] | None,
         force_cpu: bool,
     ) -> dict[str, Any]:
-        schema_format: LiteralOrSchema = _strict_ollama_schema(response_schema)
+        schema_format: LiteralOrSchema = _strict_ollama_schema(
+            response_schema, has_images=bool(images)
+        )
 
         user_message: dict[str, Any] = {"role": "user", "content": prompt}
         if images:

@@ -278,10 +278,11 @@ async def generate_from_image(
     except _PROVIDER_EXCEPTIONS as exc:
         return _provider_error_response(exc, "/generate/image")
     except ValueError as exc:
+        logger.warning("Sketch interpretation failed contract validation: %s", exc)
         err = ErrorResponse(
             error_code="AI_INTERPRETATION_ERROR",
-            message="Sketch interpretation output failed contract validation.",
-            details=[str(exc)],
+            message="Sketch interpretation output could not be mapped to a valid CAD specification.",
+            details=[str(exc).splitlines()[0][:240]],
         )
         return JSONResponse(status_code=status.HTTP_502_BAD_GATEWAY, content=err.model_dump())
     finally:

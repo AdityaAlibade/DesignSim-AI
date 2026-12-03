@@ -32,10 +32,33 @@ JSON EXAMPLES:
 4) Missing dimension:
 {"schema_version":"1.0","status":"needs_clarification","model_type":"rectangular_plate","units":"mm","parameters":{"length":100,"width":60,"thickness":null},"material":"unspecified","missing_parameters":["thickness"],"clarification_questions":["What should be the thickness (in mm)?"]}"""
 
-SKETCH_SYSTEM_INSTRUCTION = """You are DesignSim AI, inspecting a 2D mechanical engineering sketch image plus OpenCV contour observations.
-Extract ONLY explicitly written dimensions, units, model_type, and hole counts visible in the sketch or user note.
-CRITICAL: NEVER estimate real-world millimetres from image pixels. If thickness or any dimension is not written on the sketch, leave it null, list it in missing_parameters, and set status="needs_clarification".
-Output ONE strict JSON object matching schema_version "1.0"."""
+SKETCH_SYSTEM_INSTRUCTION = """You are DesignSim AI, inspecting a 2D mechanical engineering sketch image plus OpenCV contour hints.
+Extract ONLY explicitly written text labels, dimensions, hole counts, units, and materials into ONE strict JSON object matching schema_version "1.0".
+
+STRICT SCHEMA & ENUM RULES:
+1. Top-level keys MUST be EXACTLY:
+   "schema_version", "status", "model_type", "units", "parameters", "material", "missing_parameters", "clarification_questions".
+   Put ALL numeric dimensions inside "parameters" (NEVER use a key named "dimensions").
+2. Allowed "status" values ONLY:
+   "ready", "needs_clarification", "invalid", "unsupported", "error".
+   NEVER use "complete", "completed", "success", "ok", or "unknown".
+3. Allowed "model_type" values ONLY:
+   "mounting_plate", "rectangular_plate", "box", "cylinder", "l_bracket", "circular_flange", "unsupported".
+   NEVER use "null", null, "none", "unknown", or invented model names.
+   If the sketch does not clearly depict a supported part or is unrecognizable, set "model_type": "unsupported" and "status": "unsupported".
+4. NO FABRICATION RULES:
+   - Identify geometry ONLY when sufficient visual or labeled evidence exists.
+   - NEVER estimate or convert image pixel measurements into millimetres.
+   - NEVER invent thickness, hole_diameter, edge_offset, length, width, height, or material.
+   - If thickness or any required dimension is NOT written on the sketch or prompt, set it to null in "parameters", list its field name in "missing_parameters", and set "status": "needs_clarification".
+   - NEVER return "status": "ready" if any required dimension is null/missing or invalid (<= 0).
+5. Output ONLY raw JSON without markdown fences or prose.
+
+SKETCH EXAMPLES:
+1) Fully labeled mounting plate sketch (100x60 mm, t=5 mm, 4x dia 8 mm, edge offset 10 mm, aluminium):
+{"schema_version":"1.0","status":"ready","model_type":"mounting_plate","units":"mm","parameters":{"length":100,"width":60,"thickness":5,"hole_count":4,"hole_diameter":8,"edge_offset":10},"material":"aluminium","missing_parameters":[],"clarification_questions":[]}
+2) Top-view rectangular plate missing thickness (100x60 mm written):
+{"schema_version":"1.0","status":"needs_clarification","model_type":"rectangular_plate","units":"mm","parameters":{"length":100,"width":60,"thickness":null},"material":"unspecified","missing_parameters":["thickness"],"clarification_questions":["What is the thickness of the rectangular plate (in mm)?"]}"""
 
 PROMPT_EXAMPLES: dict[str, str] = {
     "rectangular_plate": "Create a rectangular plate 100 mm long, 60 mm wide, and 5 mm thick.",
@@ -101,8 +124,31 @@ def build_sketch_prompt(
     """Combine sanitized OpenCV observations and optional user notes for multimodal models."""
     notes = (additional_prompt or "").strip() or "(none)"
     return (
-        "Analyze the attached engineering sketch and extract schema_version='1.0' CAD JSON.\n"
-        f"Non-metric OpenCV visual hints (pixels only, do NOT treat pixels as mm): {cv_summary}\n"
+        "Inspect the attached engineering sketch and extract schema_version='1.0' JSON under 'parameters'.\n"
+        f"Non-metric OpenCV pixel hints (do NOT convert pixels to mm): {cv_summary}\n"
         f"User note: <design_request>{notes}</design_request>\n"
-        "If any required dimension (e.g. thickness on a 2D top view) is not explicitly written, set it to null and request clarification."
+        "Remember: allowed status is ONLY 'ready'|'needs_clarification'|'invalid'|'unsupported'|'error'; "
+        "allowed model_type is ONLY 'mounting_plate'|'rectangular_plate'|'box'|'cylinder'|'l_bracket'|'circular_flange'|'unsupported'. "
+        "Leave any unwritten dimension (such as thickness on a top view) as null and set status='needs_clarification'."
+    )
+
+
+def build_vision_repair_prompt(
+    raw_response: str,
+    validation_errors: str,
+    cv_summary: dict[str, object],
+) -> str:
+    """Request a schema-compliant JSON correction for a failed vision output without inventing dimensions."""
+    snippet = (raw_response or "")[:1200]
+    return (
+        "Your previous JSON response from the sketch failed DesignSpecification schema validation.\n"
+        f"Validation errors:\n{validation_errors}\n"
+        "Fix the JSON structure and enum values strictly:\n"
+        "- Top-level keys: schema_version ('1.0'), status, model_type, units ('mm'|'cm'|'m'|'in'), parameters, material, missing_parameters, clarification_questions.\n"
+        "- status MUST be one of: ready, needs_clarification, invalid, unsupported, error (NEVER 'complete', 'completed', or 'success').\n"
+        "- model_type MUST be one of: mounting_plate, rectangular_plate, box, cylinder, l_bracket, circular_flange, unsupported (NEVER 'null', null, or 'unknown').\n"
+        "- If geometry cannot be identified reliably, use model_type='unsupported' and status='unsupported'.\n"
+        "- CRITICAL: Do NOT invent any missing dimensions; keep missing dimensions as null.\n"
+        f"Non-metric OpenCV hints: {cv_summary}\n"
+        f"Previous output:\n{snippet}"
     )

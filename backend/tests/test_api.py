@@ -350,6 +350,111 @@ def test_modify_endpoint_valid_and_invalid_rejected() -> None:
         app.dependency_overrides.clear()
 
 
+def test_generate_image_contract_normalization_unsupported_and_sanitized_502() -> None:
+    import json
+
+    class _DynamicVisionStub:
+        def __init__(self, responses: list[str]) -> None:
+            self.provider_name = "stub-vision"
+            self.supports_vision = True
+            self.is_configured = True
+            self.model_name = "stub-vision-model"
+            self._responses = responses
+            self._idx = 0
+
+        def generate_structured_json(
+            self,
+            prompt: str,
+            system_instruction: str,
+            response_schema: object | None = None,
+            images: list[bytes] | None = None,
+        ) -> dict[str, object]:
+            out = self._responses[min(self._idx, len(self._responses) - 1)]
+            self._idx += 1
+            try:
+                parsed = json.loads(out)
+            except Exception:
+                parsed = None
+            return {
+                "provider": self.provider_name,
+                "model": self.model_name,
+                "is_mock": True,
+                "raw_text": out,
+                "parsed_json": parsed if isinstance(parsed, dict) else None,
+                "latency_ms": 1.0,
+            }
+
+    # 1. Status='complete' normalized to ready when all parameters are present
+    complete_json = json.dumps(
+        {
+            "schema_version": "1.0",
+            "status": "complete",
+            "model_type": "rectangular_plate",
+            "units": "mm",
+            "parameters": {"length": 100, "width": 60, "thickness": 5},
+            "missing_parameters": [],
+        }
+    )
+    app.dependency_overrides[get_vision_service] = lambda: VisionService(provider=_DynamicVisionStub([complete_json]))
+    try:
+        resp_ok = client.post(
+            "/generate/image",
+            files={"file": ("plate.png", _sample_plate_png_bytes(), "image/png")},
+        )
+        assert resp_ok.status_code == 200
+        body_ok = resp_ok.json()
+        assert body_ok["status"] == "ready"
+        assert body_ok["model_type"] == "rectangular_plate"
+        assert body_ok["parameters"]["length"] == 100.0
+    finally:
+        app.dependency_overrides.clear()
+
+    # 2. model_type='null' after repair retries resolves to controlled status='unsupported'
+    null_model_json = json.dumps(
+        {
+            "schema_version": "1.0",
+            "status": "complete",
+            "model_type": "null",
+            "units": "mm",
+            "parameters": {},
+            "missing_parameters": [],
+        }
+    )
+    app.dependency_overrides[get_vision_service] = lambda: VisionService(
+        provider=_DynamicVisionStub([null_model_json]),
+        max_repair_attempts=1,
+    )
+    try:
+        resp_unsup = client.post(
+            "/generate/image",
+            files={"file": ("unclear.png", _sample_plate_png_bytes(), "image/png")},
+        )
+        assert resp_unsup.status_code == 200
+        body_unsup = resp_unsup.json()
+        assert body_unsup["status"] == "unsupported"
+        assert body_unsup["model_type"] == "unsupported"
+        assert body_unsup["clarification_questions"]
+    finally:
+        app.dependency_overrides.clear()
+
+    # 3. Exhausted malformed JSON returns sanitized 502 ErrorResponse without raw Pydantic tracebacks
+    app.dependency_overrides[get_vision_service] = lambda: VisionService(
+        provider=_DynamicVisionStub(["not-json-at-all"]),
+        max_repair_attempts=1,
+    )
+    try:
+        resp_err = client.post(
+            "/generate/image",
+            files={"file": ("bad.png", _sample_plate_png_bytes(), "image/png")},
+        )
+        assert resp_err.status_code == 502
+        err_body = resp_err.json()
+        assert err_body["error_code"] == "AI_INTERPRETATION_ERROR"
+        assert "validation errors for DesignSpecification" not in err_body["details"]
+    finally:
+        app.dependency_overrides.clear()
+
+
 def test_planned_future_endpoints_return_501() -> None:
     for method, path in [
         ("POST", "/report"),

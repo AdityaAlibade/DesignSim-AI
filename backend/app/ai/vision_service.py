@@ -1,6 +1,7 @@
-"""Multimodal sketch preprocessing, feature observation, and vision-provider interpretation."""
+"""Multimodal sketch preprocessing, feature observation, normalization, bounded repair, and vision AI."""
 
 from dataclasses import asdict
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -9,12 +10,33 @@ from pydantic import BaseModel, Field, ValidationError
 
 from app.ai.clarification import apply_missing_dimension_checks
 from app.ai.image_processing import PreprocessedSketchResult, preprocess_sketch
-from app.ai.json_parser import sanitize_specification_payload
+from app.ai.json_parser import (
+    JsonParseError,
+    is_unresolved_model_type,
+    parse_raw_json_object,
+    sanitize_specification_payload,
+)
 from app.ai.material_normalizer import normalize_material
-from app.ai.prompt_templates import SKETCH_SYSTEM_INSTRUCTION, build_sketch_prompt
+from app.ai.prompt_templates import (
+    SKETCH_SYSTEM_INSTRUCTION,
+    build_sketch_prompt,
+    build_vision_repair_prompt,
+)
 from app.ai.provider_factory import AIProvider, get_ai_provider
 from app.ai.unit_normalizer import normalize_units_to_mm
-from app.schemas.design import DesignSpecification
+from app.schemas.design import DesignSpecification, SupportedModelType
+
+logger = logging.getLogger("designsim.ai.vision")
+
+_ALLOWED_MODEL_TYPES: set[str] = {
+    "mounting_plate",
+    "rectangular_plate",
+    "box",
+    "cylinder",
+    "l_bracket",
+    "circular_flange",
+    "unsupported",
+}
 
 
 class VisionInterpretationResult(BaseModel):
@@ -35,8 +57,35 @@ class VisionInterpretationResult(BaseModel):
 class VisionService:
     """Prepares engineering sketches with OpenCV and interprets them with vision-capable providers."""
 
-    def __init__(self, provider: AIProvider | None = None) -> None:
+    def __init__(
+        self,
+        provider: AIProvider | None = None,
+        max_repair_attempts: int = 2,
+    ) -> None:
         self._provider = provider or get_ai_provider()
+        self._max_repair_attempts = max(0, max_repair_attempts)
+
+    def _call_vision_provider(
+        self,
+        prompt: str,
+        image_bytes: bytes,
+    ) -> dict[str, Any]:
+        return self._provider.generate_structured_json(
+            prompt=prompt,
+            system_instruction=SKETCH_SYSTEM_INSTRUCTION,
+            response_schema=DesignSpecification,
+            images=[image_bytes],
+        )
+
+    @staticmethod
+    def _extract_payload(provider_result: dict[str, Any]) -> tuple[dict[str, Any], str]:
+        raw_text = str(provider_result.get("raw_text") or "")
+        raw_payload = provider_result.get("parsed_json")
+        if raw_payload is None:
+            raw_payload = parse_raw_json_object(raw_text)
+        elif not raw_text:
+            raw_text = str(raw_payload)
+        return raw_payload, raw_text
 
     def interpret_image(
         self,
@@ -45,7 +94,8 @@ class VisionService:
     ) -> VisionInterpretationResult:
         """
         Validate & preprocess sketch image, run explainable CV feature detection,
-        and either invoke a vision-capable provider or return an honest preprocessing-only response.
+        and either invoke a vision-capable provider (with normalization & bounded repair)
+        or return an honest preprocessing-only response.
         """
         preprocessed: PreprocessedSketchResult = preprocess_sketch(image, save_outputs=False)
         features_dict = asdict(preprocessed.feature_observations)
@@ -85,36 +135,113 @@ class VisionService:
                 ),
             )
 
-        # Preserve original uncorrupted image (with dimension text annotations intact) for vision model!
         ok, encoded = cv2.imencode(".png", preprocessed.original_bgr)
         if not ok:
             raise ValueError("Failed to encode preserved original image for vision inference.")
         image_bytes = encoded.tobytes()
 
-        cv_summary = {
+        cv_summary: dict[str, object] = {
             "detected_shapes": features_dict.get("detected_shapes", []),
             "detected_circles_count": len(features_dict.get("detected_circles", [])),
             "possible_model_type": features_dict.get("possible_model_type"),
         }
         prompt = build_sketch_prompt(cv_summary=cv_summary, additional_prompt=additional_prompt)
 
-        provider_result = self._provider.generate_structured_json(
-            prompt=prompt,
-            system_instruction=SKETCH_SYSTEM_INSTRUCTION,
-            response_schema=DesignSpecification,
-            images=[image_bytes],
-        )
+        provider_result: dict[str, Any] = {}
+        last_error_detail = ""
+        raw_text = ""
+        spec: DesignSpecification | None = None
+        repair_warnings: list[str] = []
 
-        sanitized = sanitize_specification_payload(provider_result["parsed_json"])
-        try:
-            spec = DesignSpecification.model_validate(sanitized)
-        except ValidationError as exc:
-            raise ValueError(f"Vision AI output failed schema validation: {exc}") from exc
+        for attempt in range(1 + self._max_repair_attempts):
+            current_prompt = (
+                prompt
+                if attempt == 0
+                else build_vision_repair_prompt(
+                    raw_response=raw_text,
+                    validation_errors=last_error_detail,
+                    cv_summary=cv_summary,
+                )
+            )
+            try:
+                provider_result = self._call_vision_provider(current_prompt, image_bytes)
+                raw_payload, raw_text = self._extract_payload(provider_result)
+                sanitized = sanitize_specification_payload(raw_payload)
+            except (JsonParseError, ValueError) as exc:
+                last_error_detail = f"Invalid JSON response: {exc}"
+                logger.warning(
+                    "vision_parse_retry attempt=%d provider=%s error=%s",
+                    attempt + 1,
+                    self._provider.provider_name,
+                    exc,
+                )
+                continue
+            except Exception as exc:
+                # Retry boundedly ONLY on malformed JSON errors from provider wrapper
+                if "malformed JSON" in str(exc).lower() and attempt < self._max_repair_attempts:
+                    last_error_detail = f"Malformed JSON output: {exc}"
+                    raw_text = str(exc)
+                    logger.warning("vision_malformed_json_retry attempt=%d", attempt + 1)
+                    continue
+                raise
+
+            # If model_type is unresolved ("null", null, empty, unknown), treat as schema failure first
+            raw_model_type = sanitized.get("model_type")
+            if is_unresolved_model_type(raw_model_type) or str(raw_model_type) not in _ALLOWED_MODEL_TYPES:
+                last_error_detail = (
+                    f"model_type was '{raw_model_type}'; must be one of "
+                    "mounting_plate, rectangular_plate, box, cylinder, l_bracket, circular_flange, or unsupported."
+                )
+                logger.warning(
+                    "vision_unresolved_model attempt=%d raw_model_type=%r raw_status=%r",
+                    attempt + 1,
+                    raw_model_type,
+                    raw_payload.get("status"),
+                )
+                if attempt < self._max_repair_attempts:
+                    continue
+
+                # Controlled fallback after repair attempts exhausted — never blindly guess rectangular_plate/mounting_plate!
+                spec = DesignSpecification(
+                    schema_version="1.0",
+                    status="unsupported",
+                    model_type="unsupported",
+                    units="mm",
+                    material="unspecified",
+                    missing_parameters=[],
+                    clarification_questions=[
+                        "Could not reliably identify a supported CAD shape from the sketch. "
+                        "Please upload a clearer dimensioned sketch or describe the part in text."
+                    ],
+                )
+                repair_warnings.append(
+                    f"Vision output could not resolve a supported model_type (received '{raw_model_type}'); returned controlled unsupported response."
+                )
+                break
+
+            try:
+                spec = DesignSpecification.model_validate(sanitized)
+                break
+            except ValidationError as exc:
+                last_error_detail = str(exc)
+                logger.warning(
+                    "vision_validation_retry attempt=%d errors=%s",
+                    attempt + 1,
+                    exc.errors(),
+                )
+
+        if spec is None:
+            raise ValueError(
+                "Sketch interpretation output could not be validated after bounded repair attempts. "
+                "Ensure dimensions and shape outlines are clearly labeled or try entering a text description."
+            )
 
         note_text = additional_prompt or ""
         spec, warnings = normalize_units_to_mm(spec, source_prompt=note_text or None)
         if note_text:
             spec.material = normalize_material(spec.material, source_prompt=note_text)
+        elif not spec.material:
+            spec.material = "unspecified"
         spec = apply_missing_dimension_checks(spec, source_prompt=note_text or None)
 
         return VisionInterpretationResult(
@@ -126,7 +253,7 @@ class VisionService:
             feature_observations=features_dict,
             multimodal_request_preview=request_preview,
             message="Sketch validated, preprocessed, and interpreted using vision-capable provider.",
-            warnings=warnings,
+            warnings=repair_warnings + warnings,
             specification=spec,
         )
 

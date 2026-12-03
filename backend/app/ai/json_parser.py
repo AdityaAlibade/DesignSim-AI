@@ -154,6 +154,29 @@ def _coerce_safe_int(value: Any) -> Any:
     return value
 
 
+_STATUS_CANDIDATE_ALIASES: dict[str, str] = {
+    "complete": "ready",
+    "completed": "ready",
+    "done": "ready",
+    "finished": "ready",
+    "success": "ready",
+    "succeeded": "ready",
+    "ok": "ready",
+    "valid": "ready",
+    "incomplete": "needs_clarification",
+    "clarification_required": "needs_clarification",
+    "clarify": "needs_clarification",
+}
+_UNRESOLVED_MODEL_TOKENS = {"", "null", "none", "n/a", "na", "nil", "unknown", "unrecognized"}
+
+
+def is_unresolved_model_type(value: Any) -> bool:
+    """Return True when raw model_type is null, 'null', empty, or an unknown placeholder."""
+    if value is None:
+        return True
+    return str(value).strip().lower() in _UNRESOLVED_MODEL_TOKENS
+
+
 def sanitize_specification_payload(payload: dict[str, Any]) -> dict[str, Any]:
     """
     Normalize common LLM payload quirks cleanly into canonical DesignSpecification dicts
@@ -164,21 +187,34 @@ def sanitize_specification_payload(payload: dict[str, Any]) -> dict[str, Any]:
 
     cleaned: dict[str, Any] = dict(payload)
 
+    # Unwrap common nested response envelopes (e.g. {"specification": {...}})
+    for wrapper_key in ("specification", "design_specification", "result", "data"):
+        if wrapper_key in cleaned and isinstance(cleaned[wrapper_key], dict) and "model_type" not in cleaned:
+            cleaned = dict(cleaned[wrapper_key])
+            break
+
+    # Rescue models that output "dimensions": {...} instead of "parameters": {...}
+    if "parameters" not in cleaned and isinstance(cleaned.get("dimensions"), dict):
+        cleaned["parameters"] = cleaned.pop("dimensions")
+
     # Normalize schema version
     if "schema_version" not in cleaned or cleaned["schema_version"] is None:
         cleaned["schema_version"] = "1.0"
     else:
         cleaned["schema_version"] = str(cleaned["schema_version"]).strip()
 
-    # Normalize model_type aliases
-    raw_model = str(cleaned.get("model_type") or "").strip().lower()
-    raw_model = _MODEL_TYPE_ALIASES.get(raw_model, raw_model)
-    if raw_model:
+    # Normalize model_type aliases (never blindly invent a shape for "null"/None)
+    raw_model_val = cleaned.get("model_type")
+    if raw_model_val is None:
+        cleaned["model_type"] = None
+    else:
+        raw_model = str(raw_model_val).strip().lower()
+        raw_model = _MODEL_TYPE_ALIASES.get(raw_model, raw_model)
         cleaned["model_type"] = raw_model
 
     # Normalize units synonyms at top-level unit string; handle null units cleanly for unsupported/no-dim specs
     raw_unit_val = cleaned.get("units")
-    if raw_unit_val is None or not str(raw_unit_val).strip():
+    if raw_unit_val is None or not str(raw_unit_val).strip() or str(raw_unit_val).strip().lower() in {"null", "none"}:
         cleaned["units"] = "mm"
     else:
         raw_unit = str(raw_unit_val).strip().lower()
@@ -201,9 +237,11 @@ def sanitize_specification_payload(payload: dict[str, Any]) -> dict[str, Any]:
         }
         cleaned["units"] = unit_aliases.get(raw_unit, raw_unit)
 
-    # Normalize status casing if already a known value
+    # Normalize status casing & map unambiguous completion aliases to candidate 'ready'
+    # (downstream deterministic validation still downgrades 'ready' if incomplete or invalid).
     if "status" in cleaned and isinstance(cleaned["status"], str):
-        cleaned["status"] = cleaned["status"].strip().lower()
+        norm_status = cleaned["status"].strip().lower()
+        cleaned["status"] = _STATUS_CANDIDATE_ALIASES.get(norm_status, norm_status)
 
     # Sanitize parameters block
     raw_params = cleaned.get("parameters")

@@ -176,3 +176,216 @@ def test_I_and_J_unsupported_vision_provider_and_original_preservation(tmp_path:
     assert res.supports_vision is False
     assert res.image_metadata["dimensions_extracted_from_pixels"] is False
     assert res.feature_observations["possible_model_type"] == "rectangular_plate"
+
+
+class _SequentialVisionStub:
+    def __init__(self, responses: list[str]) -> None:
+        self.provider_name = "stub-vision"
+        self.supports_vision = True
+        self.is_configured = True
+        self.model_name = "stub-vision-model"
+        self._responses = list(responses)
+        self.calls: list[dict[str, object]] = []
+
+    def generate_structured_json(
+        self,
+        prompt: str,
+        system_instruction: str,
+        response_schema: object | None = None,
+        images: list[bytes] | None = None,
+    ) -> dict[str, object]:
+        import json
+
+        idx = min(len(self.calls), len(self._responses) - 1)
+        self.calls.append(
+            {
+                "prompt": prompt,
+                "system_instruction": system_instruction,
+                "response_schema": response_schema,
+                "images": images,
+            }
+        )
+        raw = self._responses[idx]
+        try:
+            parsed = json.loads(raw)
+        except Exception:
+            parsed = None
+        return {
+            "provider": self.provider_name,
+            "model": self.model_name,
+            "is_mock": True,
+            "raw_text": raw,
+            "parsed_json": parsed if isinstance(parsed, dict) else None,
+            "latency_ms": 1.0,
+        }
+
+
+@pytest.mark.parametrize("alias", ["complete", "completed", "success"])
+def test_vision_normalizes_status_aliases_accurately(tmp_path: Path, alias: str) -> None:
+    import json
+
+    sketch = _create_rectangular_plate_png(tmp_path / f"plate_{alias}.png")
+    valid_provider = _SequentialVisionStub(
+        [
+            json.dumps(
+                {
+                    "schema_version": "1.0",
+                    "status": alias,
+                    "model_type": "rectangular_plate",
+                    "units": "mm",
+                    "parameters": {"length": 100, "width": 60, "thickness": 5},
+                    "missing_parameters": [],
+                    "assumptions": [],
+                    "clarifying_questions": [],
+                }
+            )
+        ]
+    )
+    res_valid = VisionService(provider=valid_provider).interpret_image(sketch)
+    assert res_valid.status == "ready"
+    assert res_valid.specification is not None
+    assert res_valid.specification.status == "ready"
+    assert len(valid_provider.calls) == 1
+
+    incomplete_provider = _SequentialVisionStub(
+        [
+            json.dumps(
+                {
+                    "schema_version": "1.0",
+                    "status": alias,
+                    "model_type": "rectangular_plate",
+                    "units": "mm",
+                    "parameters": {"length": 100, "width": 60},
+                    "missing_parameters": [],
+                }
+            )
+        ]
+    )
+    res_incomplete = VisionService(provider=incomplete_provider).interpret_image(sketch)
+    assert res_incomplete.status == "needs_clarification"
+    assert res_incomplete.specification is not None
+    assert res_incomplete.specification.status == "needs_clarification"
+    assert "thickness" in res_incomplete.specification.missing_parameters
+
+    invalid_provider = _SequentialVisionStub(
+        [
+            json.dumps(
+                {
+                    "schema_version": "1.0",
+                    "status": alias,
+                    "model_type": "rectangular_plate",
+                    "units": "mm",
+                    "parameters": {"length": -10, "width": 60, "thickness": 5},
+                    "missing_parameters": [],
+                }
+            )
+        ]
+    )
+    res_invalid = VisionService(provider=invalid_provider).interpret_image(sketch)
+    assert res_invalid.status == "invalid"
+    assert res_invalid.specification is not None
+    assert res_invalid.specification.status == "invalid"
+
+
+@pytest.mark.parametrize("bad_model", ["null", None, "unknown"])
+def test_vision_unresolved_model_type_triggers_bounded_repair_and_controlled_unsupported(
+    tmp_path: Path, bad_model: object
+) -> None:
+    import json
+
+    sketch = _create_rectangular_plate_png(tmp_path / "ambiguous.png")
+    unresolved_payload = json.dumps(
+        {
+            "schema_version": "1.0",
+            "status": "complete",
+            "model_type": bad_model,
+            "units": "null",
+            "parameters": {},
+            "missing_parameters": [],
+        }
+    )
+
+    repaired_provider = _SequentialVisionStub(
+        [
+            unresolved_payload,
+            json.dumps(
+                {
+                    "schema_version": "1.0",
+                    "status": "ready",
+                    "model_type": "rectangular_plate",
+                    "units": "mm",
+                    "parameters": {"length": 100, "width": 60, "thickness": 5},
+                    "missing_parameters": [],
+                }
+            ),
+        ]
+    )
+    repaired_res = VisionService(provider=repaired_provider, max_repair_attempts=2).interpret_image(sketch)
+    assert len(repaired_provider.calls) == 2
+    assert repaired_res.status == "ready"
+    assert repaired_res.specification is not None
+    assert repaired_res.specification.model_type == "rectangular_plate"
+
+    exhausted_provider = _SequentialVisionStub([unresolved_payload])
+    exhausted_res = VisionService(provider=exhausted_provider, max_repair_attempts=2).interpret_image(sketch)
+    assert len(exhausted_provider.calls) == 3
+    assert exhausted_res.status == "unsupported"
+    assert exhausted_res.specification is not None
+    assert exhausted_res.specification.status == "unsupported"
+    assert exhausted_res.specification.model_type == "unsupported"
+    assert exhausted_res.specification.clarification_questions
+
+
+def test_vision_rescues_markdown_envelope_and_dimensions_key(tmp_path: Path) -> None:
+    sketch = _create_rectangular_plate_png(tmp_path / "wrapped.png")
+    raw = """Here is the CAD JSON:
+```json
+{
+  "design_specification": {
+    "schema_version": "1.0",
+    "status": "complete",
+    "model_type": "rectangular_plate",
+    "units": "mm",
+    "dimensions": {
+      "length": "100",
+      "width": "60",
+      "thickness": "5"
+    }
+  }
+}
+```"""
+    provider = _SequentialVisionStub([raw])
+    res = VisionService(provider=provider).interpret_image(sketch)
+    assert res.status == "ready"
+    assert res.specification is not None
+    assert res.specification.model_type == "rectangular_plate"
+    assert res.specification.parameters.length == 100.0
+    assert res.specification.parameters.width == 60.0
+    assert res.specification.parameters.thickness == 5.0
+
+
+def test_vision_malformed_json_bounded_repair_and_clean_error(tmp_path: Path) -> None:
+    sketch = _create_rectangular_plate_png(tmp_path / "broken.png")
+    broken_provider = _SequentialVisionStub(["not valid json at all"])
+    with pytest.raises(ValueError) as exc_info:
+        VisionService(provider=broken_provider, max_repair_attempts=2).interpret_image(sketch)
+
+    assert len(broken_provider.calls) == 3
+    msg = str(exc_info.value)
+    assert "validation errors for DesignSpecification" not in msg
+    assert "could not be validated" in msg
+
+
+def test_sanitize_preserves_arbitrary_unknown_status_for_strict_validation() -> None:
+    from app.ai.json_parser import sanitize_specification_payload
+
+    sanitized = sanitize_specification_payload(
+        {
+            "schema_version": "1.0",
+            "status": "unknown_status_value",
+            "model_type": "box",
+            "parameters": {"length": 10, "width": 10, "thickness": 10},
+        }
+    )
+    assert sanitized["status"] == "unknown_status_value"
+

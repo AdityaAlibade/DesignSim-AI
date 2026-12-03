@@ -12,10 +12,9 @@
 | Component | Command Verified | Result |
 |---|---|---|
 | Python Syntax & Dependencies | `python --version` (`3.14.0`), `pip check`, `compileall -q app` | `0` syntax / import / dependency errors |
-| Backend Deterministic & Contract Suite | `python -m pytest tests -v` | **78 passed, 0 failed** (`3` live tests isolated by `pytest.ini`) |
+| Backend Deterministic & Contract Suite | `python -m pytest tests -v` | **88 passed, 0 failed** (`8` live tests isolated by `pytest.ini`) |
 | Live 10 Mandatory Prompts (Section 22) | `pytest -o "addopts=" -m live_ollama tests/test_master_live_prompts.py -v` | **1 passed in 149.13s** (`10/10` live prompts passed) |
-| Live Backend E2E (Generate/Validate/Analyze/Clarify/Modify/Image) | `pytest -o "addopts=" -m live_ollama tests/test_live_backend_e2e.py -v` | **1 passed in 112.56s** |
-| Live Ollama Text + Vision + 22-Prompt Eval | `test_live_ollama.py` + `eval_accuracy.py --model gemma4:latest` | **1 passed** (`55.84s`), **22/22 (`100.0%`)** |
+| Live Backend E2E & Sketch Vision (`Cases A-E`) | `pytest -o "addopts=" -m live_ollama tests/ai/test_live_vision_sketches.py tests/test_live_backend_e2e.py tests/ai/test_live_ollama.py -v` | **7 passed in 30.70s** (text + all 5 synthetic sketches) |
 | C# Solution Build (`Debug|x64` & `Debug`) | `dotnet build plugin/DesignSim.sln -c Debug -p:Platform=x64` | **0 Error(s)** (`5` non-blocking `MSB3277` Autodesk unification warnings) |
 | C# CAD Engine MSTest (`x64` & `AnyCPU`) | `dotnet test plugin/DesignSim.sln -c Debug -p:Platform=x64` | **24 passed, 0 failed, 0 skipped** |
 | C# Plugin & ViewModel Unit Tests | `dotnet run --project plugin/DesignSim.Plugin.Tests/DesignSim.Plugin.Tests.csproj -c Debug -p:Platform=x64` | **15 passed, 0 failed** |
