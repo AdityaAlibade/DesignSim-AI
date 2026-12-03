@@ -1,0 +1,60 @@
+{
+  "cases": [
+    {
+      "name": "zero_length",
+      "operation": "create_box",
+      "parameters": { "length": 0, "width": 60, "height": 5 },
+      "expected_valid": false
+    },
+    {
+      "name": "negative_thickness",
+      "operation": "create_box",
+      "parameters": { "length": 100, "width": 60, "height": -5 },
+      "expected_valid": false
+    },
+    {
+      "name": "invalid_radius",
+      "operation": "create_cylinder",
+      "parameters": { "radius": 0, "height": 50 },
+      "expected_valid": false
+    },
+    {
+      "name": "non_finite_dimensions",
+      "operation": "create_box",
+      "parameters": { "length": "NaN", "width": "Infinity", "height": 5 },
+      "expected_valid": false
+    },
+    {
+      "name": "open_extrusion_profile",
+      "operation": "extrude_profile",
+      "parameters": { "closed": false, "planar": true, "height": 10 },
+      "expected_valid": false
+    },
+    {
+      "name": "hole_outside_plate",
+      "operation": "create_plate_with_hole",
+      "parameters": {
+        "length": 100,
+        "width": 60,
+        "thickness": 5,
+        "hole_diameter": 10,
+        "hole_center_x": 98,
+        "hole_center_y": 30
+      },
+      "expected_valid": false
+    },
+    {
+      "name": "hole_larger_than_plate_width",
+      "operation": "create_plate_with_hole",
+      "parameters": {
+        "length": 100,
+        "width": 60,
+        "thickness": 5,
+        "hole_diameter": 70,
+        "hole_center_x": 50,
+        "hole_center_y": 30
+      },
+      "expected_valid": false
+    }
+  ]
+}
