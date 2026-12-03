@@ -1,7 +1,9 @@
-"""FastAPI application entrypoint for DesignSim AI."""
+"""FastAPI application entrypoint, request diagnostics middleware, and error handlers."""
 
 from contextlib import asynccontextmanager
 import logging
+import time
+import uuid
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -21,15 +23,17 @@ def _configure_logging(level_name: str) -> None:
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
+    _ = application
     settings = get_settings()
     _configure_logging(settings.log_level)
     logger = logging.getLogger("designsim.app")
     logger.info(
-        "Starting %s v%s (env=%s, provider=%s)",
+        "Starting %s v%s (env=%s, provider=%s, model=%s)",
         settings.app_name,
         settings.app_version,
         settings.app_env,
         settings.ai_provider,
+        settings.ollama_model if settings.ai_provider == "ollama" else settings.gemini_model,
     )
     try:
         yield
@@ -50,6 +54,23 @@ def create_app() -> FastAPI:
         redoc_url="/redoc",
         lifespan=lifespan,
     )
+
+    @application.middleware("http")
+    async def request_diagnostics_middleware(request: Request, call_next):
+        request_id = uuid.uuid4().hex[:10]
+        started = time.perf_counter()
+        response = await call_next(request)
+        duration_ms = (time.perf_counter() - started) * 1000.0
+        response.headers["X-Request-Id"] = request_id
+        logging.getLogger("designsim.http").info(
+            "request_id=%s method=%s path=%s status=%d duration_ms=%.1f",
+            request_id,
+            request.method,
+            request.url.path,
+            response.status_code,
+            duration_ms,
+        )
+        return response
 
     @application.exception_handler(RequestValidationError)
     async def validation_exception_handler(

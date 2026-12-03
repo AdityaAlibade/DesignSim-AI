@@ -22,9 +22,12 @@ class HealthResponse(BaseModel):
     service: str
     version: str
     ai_provider: str = "gemini"
+    configured_model: str = ""
     gemini_configured: bool = False
     gemini_model_configured: bool = False
     ollama_configured: bool = False
+    provider_ready: bool | None = None
+    environment: str = "development"
 
 
 class ValidationResponse(BaseModel):
@@ -54,6 +57,7 @@ class AnalysisResponse(BaseModel):
     material: str
     material_density_kg_m3: float | None = None
     estimated_mass_grams: float | None = None
+    warnings: list[str] = Field(default_factory=list)
     assumptions: list[str] = Field(default_factory=list)
 
 

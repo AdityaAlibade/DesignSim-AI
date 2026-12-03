@@ -1,4 +1,4 @@
-"""Deterministic geometric area, volume, and estimated mass calculations."""
+"""Deterministic geometric area, volume, and estimated physical mass calculations."""
 
 import math
 from app.engineering.materials import lookup_material
@@ -23,6 +23,15 @@ def cylinder_volume_mm3(radius: float, height: float) -> float:
     return math.pi * radius * radius * height
 
 
+def l_bracket_volume_mm3(length: float, width: float, height: float, thickness: float) -> float:
+    """
+    Volume of a 90-degree L-bracket built from a horizontal base leg (length x width x thickness)
+    and vertical upright leg (thickness x width x height):
+    width * thickness * (length + height - thickness).
+    """
+    return width * thickness * (length + height - thickness)
+
+
 def through_hole_removed_volume_mm3(
     hole_diameter: float,
     thickness: float,
@@ -34,6 +43,22 @@ def through_hole_removed_volume_mm3(
     return float(hole_count) * cylinder_volume_mm3(radius, thickness)
 
 
+def flange_net_volume_mm3(
+    outer_diameter: float,
+    inner_diameter: float,
+    thickness: float,
+    bolt_hole_count: int = 0,
+    bolt_hole_diameter: float = 0.0,
+) -> tuple[float, float, float]:
+    outer_r = outer_diameter / 2.0
+    inner_r = inner_diameter / 2.0
+    outer_vol = cylinder_volume_mm3(outer_r, thickness)
+    bore_vol = cylinder_volume_mm3(inner_r, thickness)
+    bolt_vol = through_hole_removed_volume_mm3(bolt_hole_diameter, thickness, bolt_hole_count)
+    removed_vol = bore_vol + bolt_vol
+    return outer_vol, removed_vol, outer_vol - removed_vol
+
+
 def estimated_mass_grams(net_volume_mm3: float, density_kg_m3: float) -> float:
     """Convert volume (mm^3) and density (kg/m^3) to mass in grams."""
     return net_volume_mm3 * density_kg_m3 * 1e-6
@@ -41,8 +66,8 @@ def estimated_mass_grams(net_volume_mm3: float, density_kg_m3: float) -> float:
 
 def analyze_design(spec: DesignSpecification) -> AnalysisResponse:
     """
-    Validate geometry first and compute deterministic area, gross/removed/net volume,
-    and optional mass estimate (when material density is known).
+    Validate geometry deterministically and compute analytical area, gross/removed/net
+    volume, and physical mass estimate (when nominal material density is known).
     """
     validation = validate_design_specification(spec)
     if not validation.valid:
@@ -50,9 +75,11 @@ def analyze_design(spec: DesignSpecification) -> AnalysisResponse:
 
     normalized = validation.specification
     p = normalized.parameters
+    warnings = list(validation.warnings)
     assumptions: list[str] = [
+        "Theoretical CAD analytical calculation (distinct from AutoCAD MASSPROP native measurement).",
         "All linear dimensions normalized to millimetres (mm); volumes in mm^3.",
-        "Geometric feasibility checks do not constitute structural FEA or manufacturability certification.",
+        "Geometric validation and mass calculations do not imply structural safety, FEA, or fatigue certification.",
     ]
 
     if normalized.model_type == "cylinder":
@@ -63,6 +90,46 @@ def analyze_design(spec: DesignSpecification) -> AnalysisResponse:
         gross_vol = cylinder_volume_mm3(radius, height)
         removed_vol = 0.0
         net_vol = gross_vol
+        assumptions.append(f"Bounding envelope: D={radius * 2.0:.2f} mm x H={height:.2f} mm.")
+
+    elif normalized.model_type == "l_bracket":
+        length = float(p.length or 0.0)
+        width = float(p.width or 0.0)
+        height = float(p.height or 0.0)
+        thickness = float(p.thickness or 0.0)
+        area_mm2 = rectangular_area_mm2(length, width)
+        area_meaning = "L-bracket horizontal XY base footprint area (length * width)"
+        base_vol = rectangular_solid_volume_mm3(length, width, thickness)
+        vertical_vol = rectangular_solid_volume_mm3(thickness, width, height)
+        overlap_vol = thickness * width * thickness
+        gross_vol = base_vol + vertical_vol - overlap_vol
+        removed_vol = 0.0
+        net_vol = l_bracket_volume_mm3(length, width, height, thickness)
+        assumptions.append(
+            f"Bounding envelope: {length:.2f} x {width:.2f} x {height:.2f} mm (uniform thickness {thickness:.2f} mm); "
+            f"overlap corner={overlap_vol:.2f} mm^3 subtracted once."
+        )
+
+    elif normalized.model_type == "circular_flange":
+        od = float(p.outer_diameter if p.outer_diameter is not None else (p.diameter or 0.0))
+        id_val = float(p.inner_diameter if p.inner_diameter is not None else (p.bore_diameter or 0.0))
+        thk = float(p.thickness if p.thickness is not None else (p.height or 0.0))
+        bolt_count = int(p.bolt_hole_count if p.bolt_hole_count is not None else (p.hole_count or 0))
+        bolt_dia = float(p.bolt_hole_diameter if p.bolt_hole_diameter is not None else (p.hole_diameter or 0.0))
+
+        area_mm2 = circular_area_mm2(od / 2.0) - circular_area_mm2(id_val / 2.0)
+        area_meaning = "Flange annular face area excluding central bore"
+        gross_vol, removed_vol, net_vol = flange_net_volume_mm3(
+            outer_diameter=od,
+            inner_diameter=id_val,
+            thickness=thk,
+            bolt_hole_count=bolt_count,
+            bolt_hole_diameter=bolt_dia,
+        )
+        assumptions.append(
+            f"Flange OD={od:.2f} mm, bore ID={id_val:.2f} mm, thickness={thk:.2f} mm, bolt holes={bolt_count}."
+        )
+
     elif normalized.model_type in ("rectangular_plate", "box", "mounting_plate"):
         length = float(p.length or 0.0)
         width = float(p.width or 0.0)
@@ -85,9 +152,10 @@ def analyze_design(spec: DesignSpecification) -> AnalysisResponse:
             removed_vol = 0.0
 
         net_vol = gross_vol - removed_vol
+        assumptions.append(f"Bounding envelope: {length:.2f} x {width:.2f} x {thickness:.2f} mm.")
     else:
         raise EngineeringValidationError(
-            [f"Engineering analysis is not yet implemented for model_type '{normalized.model_type}'."]
+            [f"Engineering analysis is not supported for model_type '{normalized.model_type}'."]
         )
 
     material_prop = lookup_material(normalized.material)
@@ -114,5 +182,6 @@ def analyze_design(spec: DesignSpecification) -> AnalysisResponse:
         material=normalized.material,
         material_density_kg_m3=density,
         estimated_mass_grams=mass_g,
+        warnings=warnings,
         assumptions=assumptions,
     )

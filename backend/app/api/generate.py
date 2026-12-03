@@ -1,25 +1,100 @@
-"""Natural-language generation endpoint wired to Member 3's TextInterpreter and Day 3+ stubs."""
+"""Generation, clarification, sketch interpretation, and modification endpoints."""
 
+import asyncio
 import logging
-from fastapi import APIRouter, Depends, HTTPException, status
+from pathlib import Path
+from fastapi import APIRouter, Depends, File, Form, UploadFile, status
 from fastapi.responses import JSONResponse
 
+from app.ai.clarification import (
+    ClarificationService,
+    ModificationService,
+    apply_missing_dimension_checks,
+)
 from app.ai.gemini_service import GeminiConfigurationError, GeminiProviderError
+from app.ai.image_processing import SUPPORTED_IMAGE_EXTENSIONS, ImageValidationError
 from app.ai.ollama_service import OllamaConfigurationError, OllamaProviderError
+from app.ai.provider_factory import get_ai_provider
 from app.ai.text_interpreter import TextInterpreter
+from app.ai.vision_service import VisionService
+from app.config import get_settings
 from app.engineering.validator import validate_design_specification
 from app.schemas.design import DesignSpecification
-from app.schemas.requests import TextGenerationRequest
+from app.schemas.requests import (
+    ClarificationRequest,
+    ModificationRequest,
+    TextGenerationRequest,
+)
 from app.schemas.responses import DesignResponse, ErrorResponse
 
 logger = logging.getLogger("designsim.api.generate")
 
 router = APIRouter(tags=["Generation"])
 
+_PROVIDER_EXCEPTIONS = (
+    GeminiConfigurationError,
+    OllamaConfigurationError,
+    GeminiProviderError,
+    OllamaProviderError,
+)
+
 
 def get_text_interpreter() -> TextInterpreter:
     """FastAPI dependency factory for Member 3's TextInterpreter."""
     return TextInterpreter()
+
+
+def get_clarification_service() -> ClarificationService:
+    """FastAPI dependency factory for Member 3's ClarificationService."""
+    try:
+        provider = get_ai_provider()
+    except Exception:
+        provider = None
+    return ClarificationService(provider=provider)
+
+
+def get_modification_service() -> ModificationService:
+    """FastAPI dependency factory for Member 3's ModificationService."""
+    try:
+        provider = get_ai_provider()
+    except Exception:
+        provider = None
+    return ModificationService(provider=provider)
+
+
+def get_vision_service() -> VisionService:
+    """FastAPI dependency factory for Member 3's VisionService."""
+    return VisionService()
+
+
+def _finalize_spec_for_response(spec: DesignSpecification) -> DesignResponse:
+    """
+    Enforce deterministic engineering validation so invalid or incomplete specs
+    are never returned with status='ready'.
+    """
+    checked = apply_missing_dimension_checks(spec.model_copy(deep=True))
+    if checked.status == "ready":
+        validation = validate_design_specification(checked)
+        if not validation.valid:
+            checked = validation.specification.model_copy(
+                update={
+                    "status": "invalid",
+                    "clarification_questions": validation.errors,
+                }
+            )
+        else:
+            checked = validation.specification
+    return DesignResponse.model_validate(checked.model_dump())
+
+
+def _provider_error_response(exc: Exception, operation: str) -> JSONResponse:
+    logger.warning("AI provider unavailable during %s: %s", operation, type(exc).__name__)
+    err = ErrorResponse(
+        error_code="AI_PROVIDER_UNAVAILABLE",
+        message="Configured AI provider is unavailable or failed to respond.",
+        details=[str(exc)],
+    )
+    return JSONResponse(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, content=err.model_dump())
 
 
 @router.post(
@@ -29,9 +104,10 @@ def get_text_interpreter() -> TextInterpreter:
         422: {"model": ErrorResponse},
         502: {"model": ErrorResponse},
         503: {"model": ErrorResponse},
+        504: {"model": ErrorResponse},
     },
 )
-def generate_from_text(
+async def generate_from_text(
     request: TextGenerationRequest,
     interpreter: TextInterpreter = Depends(get_text_interpreter),
 ) -> DesignResponse | JSONResponse:
@@ -40,20 +116,20 @@ def generate_from_text(
     apply deterministic validation, and return the shared DesignResponse contract.
     """
     try:
-        result = interpreter.interpret_text(request.prompt)
-    except (
-        GeminiConfigurationError,
-        OllamaConfigurationError,
-        GeminiProviderError,
-        OllamaProviderError,
-    ) as exc:
-        logger.warning("AI provider unavailable during /generate/text: %s", type(exc).__name__)
+        if hasattr(interpreter, "ainterpret_text"):
+            result = await interpreter.ainterpret_text(request.prompt)  # type: ignore[attr-defined]
+        else:
+            result = await asyncio.to_thread(interpreter.interpret_text, request.prompt)
+    except _PROVIDER_EXCEPTIONS as exc:
+        return _provider_error_response(exc, "/generate/text")
+    except TimeoutError as exc:
+        logger.warning("Upstream timeout during /generate/text: %s", type(exc).__name__)
         err = ErrorResponse(
-            error_code="AI_PROVIDER_UNAVAILABLE",
-            message="Configured AI provider is unavailable or failed to respond.",
-            details=[str(exc)],
+            error_code="AI_PROVIDER_TIMEOUT",
+            message="AI provider timed out while interpreting the prompt.",
+            details=[],
         )
-        return JSONResponse(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, content=err.model_dump())
+        return JSONResponse(status_code=status.HTTP_504_GATEWAY_TIMEOUT, content=err.model_dump())
     except ValueError as exc:
         logger.warning("Malformed AI output or invalid input during /generate/text: %s", exc)
         err = ErrorResponse(
@@ -63,41 +139,220 @@ def generate_from_text(
         )
         return JSONResponse(status_code=status.HTTP_502_BAD_GATEWAY, content=err.model_dump())
 
-    spec: DesignSpecification = result.specification
+    return _finalize_spec_for_response(result.specification)
 
-    # Enforce deterministic validation so incomplete/invalid specs are never returned as "ready".
-    if spec.status == "ready":
-        validation = validate_design_specification(spec)
-        if not validation.valid:
-            spec = validation.specification.model_copy(
-                update={
-                    "status": "invalid",
-                    "clarification_questions": validation.errors,
-                }
+
+@router.post(
+    "/clarify",
+    response_model=DesignResponse,
+    responses={
+        400: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+        502: {"model": ErrorResponse},
+        503: {"model": ErrorResponse},
+    },
+)
+async def clarify_specification(
+    request: ClarificationRequest,
+    service: ClarificationService = Depends(get_clarification_service),
+) -> DesignResponse | JSONResponse:
+    """
+    Merge user clarification answers into an incomplete DesignSpecification while preserving
+    existing context and re-running deterministic engineering validation.
+    """
+    non_empty_pairs = [
+        (k.strip(), v.strip())
+        for k, v in request.answers.items()
+        if isinstance(v, str) and v.strip()
+    ]
+    if not non_empty_pairs:
+        err = ErrorResponse(
+            error_code="INVALID_CLARIFICATION_ANSWERS",
+            message="Clarification request must include at least one non-empty answer.",
+            details=["Provide 'answers' mapping missing parameter names or 'answer' text."],
+        )
+        return JSONResponse(status_code=status.HTTP_400_BAD_REQUEST, content=err.model_dump())
+
+    if len(non_empty_pairs) == 1 and non_empty_pairs[0][0].lower() in ("answer", "clarification", "reply"):
+        combined_answer = non_empty_pairs[0][1]
+    elif len(non_empty_pairs) == 1 and len(request.specification.missing_parameters) == 1 and non_empty_pairs[0][0] == request.specification.missing_parameters[0]:
+        # E.g. {"thickness": "5 mm"} -> "thickness is 5 mm"
+        combined_answer = f"{non_empty_pairs[0][0]} is {non_empty_pairs[0][1]}"
+    else:
+        combined_answer = ", ".join(
+            f"{k} is {v}" if k.lower() not in ("answer", "clarification", "reply") else v
+            for k, v in non_empty_pairs
+        )
+
+    original_prompt = (
+        request.original_prompt.strip()
+        if isinstance(request.original_prompt, str) and request.original_prompt.strip()
+        else f"Model {request.specification.model_type} in {request.specification.units}"
+    )
+
+    try:
+        updated_spec, _ = await asyncio.to_thread(
+            service.apply_clarification,
+            original_prompt,
+            request.specification,
+            combined_answer,
+        )
+    except _PROVIDER_EXCEPTIONS as exc:
+        return _provider_error_response(exc, "/clarify")
+    except ValueError as exc:
+        err = ErrorResponse(
+            error_code="CLARIFICATION_FAILED",
+            message="Could not process clarification response safely.",
+            details=[str(exc)],
+        )
+        return JSONResponse(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, content=err.model_dump())
+
+    return _finalize_spec_for_response(updated_spec)
+
+
+@router.post(
+    "/generate/image",
+    response_model=DesignResponse,
+    responses={
+        400: {"model": ErrorResponse},
+        413: {"model": ErrorResponse},
+        415: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+        503: {"model": ErrorResponse},
+    },
+)
+async def generate_from_image(
+    file: UploadFile = File(...),
+    prompt: str | None = Form(default=None),
+    vision_service: VisionService = Depends(get_vision_service),
+) -> DesignResponse | JSONResponse:
+    """
+    Validate and preprocess an uploaded sketch image (.png/.jpg/.jpeg), detect visual features,
+    and run vision-provider interpretation when supported without fabricating missing scale/thickness.
+    """
+    settings = get_settings()
+    max_bytes = settings.max_upload_size_mb * 1024 * 1024
+
+    try:
+        filename = (file.filename or "sketch.png").strip()
+        ext = Path(filename).suffix.lower()
+        if ext and ext not in SUPPORTED_IMAGE_EXTENSIONS:
+            err = ErrorResponse(
+                error_code="UNSUPPORTED_MEDIA_TYPE",
+                message=f"Unsupported sketch file extension '{ext}'. Allowed: PNG, JPG, JPEG.",
+                details=[],
             )
+            return JSONResponse(status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, content=err.model_dump())
 
-    return DesignResponse.model_validate(spec.model_dump())
+        raw_bytes = await file.read()
+        if not raw_bytes:
+            err = ErrorResponse(
+                error_code="INVALID_IMAGE",
+                message="Uploaded sketch file is empty.",
+                details=[],
+            )
+            return JSONResponse(status_code=status.HTTP_400_BAD_REQUEST, content=err.model_dump())
+
+        if len(raw_bytes) > max_bytes:
+            err = ErrorResponse(
+                error_code="PAYLOAD_TOO_LARGE",
+                message=f"Uploaded sketch exceeds maximum size of {settings.max_upload_size_mb} MB.",
+                details=[],
+            )
+            return JSONResponse(status_code=status.HTTP_413_CONTENT_TOO_LARGE, content=err.model_dump())
+
+        vision_result = await asyncio.to_thread(vision_service.interpret_image, raw_bytes, prompt)
+    except ImageValidationError as exc:
+        msg = str(exc)
+        status_code = (
+            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE
+            if "Unsupported" in msg
+            else status.HTTP_422_UNPROCESSABLE_CONTENT
+        )
+        err = ErrorResponse(
+            error_code="INVALID_IMAGE",
+            message="Uploaded sketch failed image validation.",
+            details=[msg],
+        )
+        return JSONResponse(status_code=status_code, content=err.model_dump())
+    except _PROVIDER_EXCEPTIONS as exc:
+        return _provider_error_response(exc, "/generate/image")
+    except ValueError as exc:
+        err = ErrorResponse(
+            error_code="AI_INTERPRETATION_ERROR",
+            message="Sketch interpretation output failed contract validation.",
+            details=[str(exc)],
+        )
+        return JSONResponse(status_code=status.HTTP_502_BAD_GATEWAY, content=err.model_dump())
+    finally:
+        await file.close()
+
+    if not vision_result.supports_vision or vision_result.specification is None:
+        unsupported_spec = DesignSpecification(
+            schema_version="1.0",
+            status="unsupported",
+            model_type="unsupported",
+            units="mm",
+            material="unspecified",
+            missing_parameters=[],
+            clarification_questions=[vision_result.message],
+        )
+        return DesignResponse.model_validate(unsupported_spec.model_dump())
+
+    return _finalize_spec_for_response(vision_result.specification)
 
 
-@router.post("/generate/image", tags=["Planned (Days 2-6)"])
-def generate_from_image_stub() -> None:
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="Sketch-to-CAD endpoint (POST /generate/image) is scheduled for Day 3.",
-    )
+@router.post(
+    "/modify",
+    response_model=DesignResponse,
+    responses={
+        422: {"model": ErrorResponse},
+        502: {"model": ErrorResponse},
+        503: {"model": ErrorResponse},
+    },
+)
+async def modify_specification(
+    request: ModificationRequest,
+    service: ModificationService = Depends(get_modification_service),
+) -> DesignResponse | JSONResponse:
+    """
+    Apply explicit parameter edits to an existing DesignSpecification, preserve unchanged
+    parameters, and validate deterministically before returning the updated design.
+    """
+    try:
+        updated_spec, _ = await asyncio.to_thread(
+            service.apply_modification,
+            request.specification,
+            request.instruction,
+        )
+    except _PROVIDER_EXCEPTIONS as exc:
+        return _provider_error_response(exc, "/modify")
+    except ValueError as exc:
+        err = ErrorResponse(
+            error_code="MODIFICATION_FAILED",
+            message="Could not apply design modification safely.",
+            details=[str(exc)],
+        )
+        return JSONResponse(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, content=err.model_dump())
 
+    checked = apply_missing_dimension_checks(updated_spec.model_copy(deep=True), source_prompt=request.instruction)
+    if checked.status == "invalid":
+        err = ErrorResponse(
+            error_code="ENGINEERING_VALIDATION_FAILED",
+            message="Requested modification violates engineering constraints; original specification preserved.",
+            details=checked.clarification_questions,
+        )
+        return JSONResponse(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, content=err.model_dump())
 
-@router.post("/clarify", tags=["Planned (Days 2-6)"])
-def clarify_stub() -> None:
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="Clarification follow-up endpoint (POST /clarify) is scheduled for Day 3.",
-    )
+    if checked.status == "ready":
+        validation = validate_design_specification(checked)
+        if not validation.valid:
+            err = ErrorResponse(
+                error_code="ENGINEERING_VALIDATION_FAILED",
+                message="Requested modification violates engineering constraints; original specification preserved.",
+                details=validation.errors,
+            )
+            return JSONResponse(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, content=err.model_dump())
+        checked = validation.specification
 
-
-@router.post("/modify", tags=["Planned (Days 2-6)"])
-def modify_stub() -> None:
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="Conversational CAD editing endpoint (POST /modify) is scheduled for Day 4.",
-    )
+    return DesignResponse.model_validate(checked.model_dump())

@@ -63,3 +63,21 @@ Run each command in a clean area or separate drawing and verify with `MASSPROP` 
 - [ ] **Cross-Member Contract Compatibility**
   - Verify `DesignSpecification` JSON matches Member 1 C# models (`ApiModels.cs`), Member 2 CAD parameters (`CadSpecificationMapper.cs`), and Member 4 validation/analysis (`validator.py`, `calculations.py`).
 
+---
+
+## 5. Member 4 Backend API, Swagger & Engineering Analysis Cases (`DEFERRED — COMBINED DAY 2 MANUAL TESTING`)
+- [ ] **Backend Startup & Swagger UI** (`http://127.0.0.1:8000/docs`)
+  - Verify `GET /health` returns `status="healthy"`, `configured_model="gemma4:latest"`, `provider_ready=true`, zero API secrets exposed.
+  - Confirm `/docs` and `/openapi.json` list `/`, `/health`, `/generate/text`, `/validate`, `/analyze`, `/clarify`, `/generate/image`, `/modify` (implemented) alongside `501` placeholders (`/report`, `/history`).
+- [ ] **Deterministic Validation (`POST /validate`) & Calculations (`POST /analyze`)**
+  - Rectangular plate (`100×60×5 mm`) -> `30,000.0 mm³`; (`135×75×7 mm`) -> `70,875.0 mm³`.
+  - Mounting plate (`100×60×5 mm`, 4×Ø`8 mm` @ `10 mm`, aluminium `2700 kg/m³`) -> `28,994.6904 mm³`, `78.2857 g`.
+  - L-bracket (`80×50×60×5 mm`, aluminium) -> `33,750.0 mm³`, `91.125 g`.
+  - Cylinder (`R=20, H=50 mm`) -> `62,831.8531 mm³`; (`D=30, H=40 mm`) -> `28,274.3339 mm³`.
+  - Invalid inputs (`thickness=-5`, overlapping holes, duplicate holes, `thickness >= height` L-bracket, conflicting radius/diameter) -> `valid=false` on `/validate` and `422 ENGINEERING_VALIDATION_FAILED` on `/analyze`.
+- [ ] **Multi-Round Clarification (`POST /clarify`) & Modification (`POST /modify`)**
+  - Verify partial clarification leaves remaining missing parameters in `needs_clarification`; second answer completes to `ready`.
+  - Verify `POST /modify` (`"Increase the thickness to 8 mm."`) updates mounting plate to `46,391.5046 mm³`, while invalid edit (`thickness=-5`) returns `422`.
+- [ ] **End-to-End Comparison**: Compare Python `net_volume_mm3` from `POST /analyze` against native AutoCAD `MASSPROP` volume for each generated `Solid3d`.
+
+

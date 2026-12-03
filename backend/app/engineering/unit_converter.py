@@ -20,7 +20,10 @@ LINEAR_DIMENSION_FIELDS = (
     "hole_diameter",
     "edge_offset",
     "outer_diameter",
+    "inner_diameter",
     "bore_diameter",
+    "bolt_hole_diameter",
+    "bolt_circle_diameter",
 )
 
 

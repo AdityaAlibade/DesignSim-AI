@@ -17,13 +17,14 @@ SupportedModelType = Literal[
 SupportedUnit = Literal["mm", "cm", "m", "in", "inch"]
 
 
-def _ensure_finite_number(value: float | int | None, field_name: str) -> float | int | None:
+def _ensure_finite_number(value: object, field_name: str) -> object:
     if value is None:
         return None
     if isinstance(value, bool):
         raise ValueError(f"Parameter '{field_name}' must be a number, not a boolean.")
-    if math.isnan(float(value)) or math.isinf(float(value)):
-        raise ValueError(f"Parameter '{field_name}' must be a finite number.")
+    if isinstance(value, (int, float)):
+        if math.isnan(float(value)) or math.isinf(float(value)):
+            raise ValueError(f"Parameter '{field_name}' must be a finite number.")
     return value
 
 
@@ -42,6 +43,12 @@ class DesignParameters(BaseModel):
     hole_count: int | None = None
     edge_offset: float | None = None
     hole_positions: list[dict[str, float]] | None = None
+    outer_diameter: float | None = None
+    inner_diameter: float | None = None
+    bore_diameter: float | None = None
+    bolt_hole_diameter: float | None = None
+    bolt_hole_count: int | None = None
+    bolt_circle_diameter: float | None = None
 
     @field_validator(
         "length",
@@ -52,19 +59,24 @@ class DesignParameters(BaseModel):
         "diameter",
         "hole_diameter",
         "edge_offset",
-        mode="after",
+        "outer_diameter",
+        "inner_diameter",
+        "bore_diameter",
+        "bolt_hole_diameter",
+        "bolt_circle_diameter",
+        mode="before",
     )
     @classmethod
-    def _validate_finite_float(cls, value: float | None, info) -> float | None:
-        return _ensure_finite_number(value, info.field_name)  # type: ignore[return-value]
+    def _validate_finite_float(cls, value: object, info) -> object:
+        return _ensure_finite_number(value, info.field_name)
 
-    @field_validator("hole_count", mode="before")
+    @field_validator("hole_count", "bolt_hole_count", mode="before")
     @classmethod
-    def _validate_hole_count_type(cls, value: object) -> object:
+    def _validate_hole_count_type(cls, value: object, info) -> object:
         if isinstance(value, bool):
-            raise ValueError("Parameter 'hole_count' must be an integer, not a boolean.")
+            raise ValueError(f"Parameter '{info.field_name}' must be an integer, not a boolean.")
         if isinstance(value, float) and (math.isnan(value) or math.isinf(value) or not value.is_integer()):
-            raise ValueError("Parameter 'hole_count' must be a finite integer.")
+            raise ValueError(f"Parameter '{info.field_name}' must be a finite integer.")
         return value
 
 
