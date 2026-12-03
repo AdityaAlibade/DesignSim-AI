@@ -572,4 +572,43 @@ public sealed class CadEngineTests
         Assert.IsNotNull(plan);
         Assert.AreEqual(33_750.0, plan.ExpectedVolume, VolTol);
     }
+
+    [TestMethod]
+    public void TestX_SharedRepoFixtures_MatchPythonContractAndVolumes()
+    {
+        string? dir = AppContext.BaseDirectory;
+        while (dir is not null && !Directory.Exists(Path.Combine(dir, "contracts")))
+        {
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+        Assert.IsNotNull(dir, "Could not locate DesignSim-AI repository root containing 'contracts/'.");
+        string repoRoot = dir!;
+
+        string mpJson = File.ReadAllText(Path.Combine(repoRoot, "contracts", "examples", "mounting_plate.json"));
+        var mpSpec = JsonSerializer.Deserialize<DesignSpecification>(mpJson);
+        var (mpVal, mpPlan) = CadSpecificationMapper.TryMap(mpSpec);
+        Assert.IsTrue(mpVal.IsValid);
+        Assert.IsNotNull(mpPlan);
+        Assert.AreEqual(28_994.690351, mpPlan.ExpectedVolume, VolTol);
+
+        string plateJson = File.ReadAllText(Path.Combine(repoRoot, "test-data", "backend", "valid_rectangular_plate.json"));
+        var plateSpec = JsonSerializer.Deserialize<DesignSpecification>(plateJson);
+        var (plateVal, platePlan) = CadSpecificationMapper.TryMap(plateSpec);
+        Assert.IsTrue(plateVal.IsValid);
+        Assert.IsNotNull(platePlan);
+        Assert.AreEqual(30_000.0, platePlan.ExpectedVolume, VolTol);
+
+        string cylJson = File.ReadAllText(Path.Combine(repoRoot, "test-data", "backend", "valid_cylinder.json"));
+        var cylSpec = JsonSerializer.Deserialize<DesignSpecification>(cylJson);
+        var (cylVal, cylPlan) = CadSpecificationMapper.TryMap(cylSpec);
+        Assert.IsTrue(cylVal.IsValid);
+        Assert.IsNotNull(cylPlan);
+        Assert.AreEqual(62_831.853072, cylPlan.ExpectedVolume, VolTol);
+
+        string clarJson = File.ReadAllText(Path.Combine(repoRoot, "contracts", "examples", "clarification_response.json"));
+        var clarSpec = JsonSerializer.Deserialize<DesignSpecification>(clarJson);
+        var clarVal = _validationService.Validate(clarSpec);
+        Assert.IsFalse(clarVal.IsValid);
+        Assert.AreEqual(CadErrorCodes.InvalidStatus, clarVal.ErrorCode);
+    }
 }

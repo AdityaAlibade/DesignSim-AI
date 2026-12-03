@@ -152,15 +152,27 @@ async Task<int> RunAsync()
             mapMp.Plan.MountingPlate?.HoleDiameter == 8 &&
             mapMp.Plan.MountingPlate?.EdgeOffset == 10);
 
-        var mapLBracket = CadParameterMapper.TryMap(new DesignSpecification
+        var mapLBracketIncomplete = CadParameterMapper.TryMap(new DesignSpecification
         {
             Status = "ready",
             ModelType = "l_bracket",
             Units = "mm",
             Parameters = new DesignParameters { Length = 80, Width = 50, Thickness = 6 }
         });
-        Assert("CadParameterMapper reports l_bracket pending Member 2 CAD support",
-            !mapLBracket.IsSupported && (mapLBracket.ErrorMessage?.Contains("l_bracket") ?? false));
+        Assert("CadParameterMapper rejects L-bracket missing height",
+            !mapLBracketIncomplete.IsSupported && (mapLBracketIncomplete.ErrorMessage?.Contains("height") ?? false));
+
+        var mapLBracketValid = CadParameterMapper.TryMap(new DesignSpecification
+        {
+            Status = "ready",
+            ModelType = "l_bracket",
+            Units = "mm",
+            Parameters = new DesignParameters { Length = 80, Width = 50, Height = 60, Thickness = 5 }
+        });
+        Assert("CadParameterMapper maps complete L-bracket cleanly",
+            mapLBracketValid.IsSupported &&
+            mapLBracketValid.Plan?.Operation == CadOperationKind.LBracket &&
+            mapLBracketValid.Plan.LBracket?.Height == 60);
     }
 
     // 5. Test E: Missing dimensions + clarification fallback when POST /clarify returns 501

@@ -25,7 +25,9 @@ public enum CadOperationKind
     Box,
     MountingPlate,
     PlateWithSingleHole,
-    Cylinder
+    Cylinder,
+    LBracket,
+    CircularFlange
 }
 
 public sealed record CadBuildPlan(
@@ -33,7 +35,9 @@ public sealed record CadBuildPlan(
     BoxParameters? Box = null,
     MountingPlateParameters? MountingPlate = null,
     PlateWithHoleParameters? SingleHolePlate = null,
-    CylinderParameters? Cylinder = null);
+    CylinderParameters? Cylinder = null,
+    LBracketParameters? LBracket = null,
+    FlangeParameters? Flange = null);
 
 public sealed record CadMappingResult(
     bool IsSupported,
@@ -142,27 +146,34 @@ public static class CadParameterMapper
                             new CadBuildPlan(CadOperationKind.MountingPlate, MountingPlate: mp));
                     }
 
-                    if (holeCount == 1 && p.HolePositions is { Count: 1 })
+                    if (p.HolePositions is { Count: > 0 } holePositions)
                     {
-                        var pos = p.HolePositions[0];
-                        var single = new PlateWithHoleParameters(
+                        if (holeCount > 0 && holeCount != holePositions.Count)
+                        {
+                            return new CadMappingResult(
+                                false,
+                                $"Hole count ({holeCount}) does not match explicit hole_positions ({holePositions.Count}).",
+                                null);
+                        }
+
+                        var pts = holePositions.Select(hp => new Point2D(hp.X, hp.Y)).ToArray();
+                        var mpExplicit = MountingPlateParameters.WithExplicitHoles(
                             new Point3D(0, 0, 0),
                             len,
                             wid,
                             thk,
                             holeDia,
-                            pos.X,
-                            pos.Y);
-                        GeometryValidator.ValidatePlateWithHole(single);
+                            pts);
+                        GeometryValidator.ResolveMountingPlateHoles(mpExplicit);
                         return new CadMappingResult(
                             true,
                             null,
-                            new CadBuildPlan(CadOperationKind.PlateWithSingleHole, SingleHolePlate: single));
+                            new CadBuildPlan(CadOperationKind.MountingPlate, MountingPlate: mpExplicit));
                     }
 
                     return new CadMappingResult(
                         false,
-                        $"CAD engine currently supports 0, 4 (with edge_offset), or 1 (with hole_positions) holes; hole_count={holeCount} is not yet supported.",
+                        $"CAD engine supports 0 holes, 4 holes with edge_offset, or explicit hole_positions; hole_count={holeCount} without hole_positions cannot be mapped.",
                         null);
                 }
 
@@ -173,23 +184,60 @@ public static class CadParameterMapper
                         return new CadMappingResult(false, "Missing required 'height' for cylinder.", null);
                     }
 
-                    double? radius = p.Radius ?? (p.Diameter.HasValue ? p.Diameter.Value / 2.0 : null);
-                    if (radius is not double rad)
+                    if (!p.Radius.HasValue && !p.Diameter.HasValue)
                     {
                         return new CadMappingResult(false, "Missing required 'radius' or 'diameter' for cylinder.", null);
                     }
 
+                    double rad = GeometryValidator.ResolveConsistentCylinderRadius(p.Radius, p.Diameter);
                     var cyl = new CylinderParameters(new Point3D(0, 0, 0), rad, height);
                     GeometryValidator.ValidateCylinder(cyl);
                     return new CadMappingResult(true, null, new CadBuildPlan(CadOperationKind.Cylinder, Cylinder: cyl));
                 }
 
                 case "l_bracket":
-                case "circular_flange":
+                {
+                    if (p.Length is not double len || p.Width is not double wid ||
+                        p.Height is not double hgt || p.Thickness is not double thk)
+                    {
+                        return new CadMappingResult(
+                            false,
+                            "Missing required L-bracket dimensions (length, width, height, thickness).",
+                            null);
+                    }
+
+                    var lBracket = new LBracketParameters(new Point3D(0, 0, 0), len, wid, hgt, thk);
+                    GeometryValidator.ValidateLBracket(lBracket);
                     return new CadMappingResult(
-                        false,
-                        $"Model type '{modelType}' is recognized by the backend, but native CAD generation in DesignSim.CadEngine is pending Member 2's Day 3 implementation.",
-                        null);
+                        true,
+                        null,
+                        new CadBuildPlan(CadOperationKind.LBracket, LBracket: lBracket));
+                }
+
+                case "circular_flange":
+                case "flange":
+                {
+                    double? odVal = p.OuterDiameter ?? p.Diameter;
+                    double? idVal = p.InnerDiameter ?? p.BoreDiameter;
+                    double? thkVal = p.Thickness ?? p.Height;
+                    if (odVal is not double od || idVal is not double id || thkVal is not double thk)
+                    {
+                        return new CadMappingResult(
+                            false,
+                            "Missing required flange dimensions (outer_diameter, inner_diameter/bore_diameter, thickness).",
+                            null);
+                    }
+
+                    int boltCount = p.BoltHoleCount ?? p.HoleCount ?? 0;
+                    double boltDia = p.BoltHoleDiameter ?? p.HoleDiameter ?? 0.0;
+                    double pcd = p.BoltCircleDiameter ?? 0.0;
+                    var flange = new FlangeParameters(new Point3D(0, 0, 0), od, id, thk, boltCount, boltDia, pcd);
+                    GeometryValidator.ValidateFlange(flange);
+                    return new CadMappingResult(
+                        true,
+                        null,
+                        new CadBuildPlan(CadOperationKind.CircularFlange, Flange: flange));
+                }
 
                 default:
                     return new CadMappingResult(
@@ -198,7 +246,7 @@ public static class CadParameterMapper
                         null);
             }
         }
-        catch (Exception ex) when (ex is ArgumentException or ArgumentOutOfRangeException)
+        catch (Exception ex) when (ex is ArgumentException or ArgumentOutOfRangeException or InvalidOperationException)
         {
             return new CadMappingResult(false, ex.Message, null);
         }
@@ -260,6 +308,8 @@ public sealed class CadIntegrationService : ICadIntegrationService
                 CadOperationKind.MountingPlate => _cadEngine.CreateMountingPlate(doc, plan.MountingPlate!),
                 CadOperationKind.PlateWithSingleHole => _cadEngine.CreatePlateWithHole(doc, plan.SingleHolePlate!),
                 CadOperationKind.Cylinder => _cadEngine.CreateCylinder(doc, plan.Cylinder!),
+                CadOperationKind.LBracket => _cadEngine.CreateLBracket(doc, plan.LBracket!),
+                CadOperationKind.CircularFlange => _cadEngine.CreateFlange(doc, plan.Flange!),
                 _ => throw new NotSupportedException($"Unsupported CAD operation: {plan.Operation}")
             };
 

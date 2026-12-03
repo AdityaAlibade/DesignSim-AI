@@ -84,3 +84,11 @@
      - `Create an aluminium mounting plate of length 100 mm, width 60 mm and thickness 5 mm with four circular through-holes of diameter 8 mm. Position each hole centre 10 mm from its adjacent edges.` (`MASSPROP` ≈ `28,994.69 mm³`)
      - Missing thickness prompt + **Submit Clarification** (`5 mm`)
      - Invalid (`-5 mm`) & unsupported (`jet engine`) prompts, backend stop/restart recovery, and sketch upload.
+
+---
+
+## 7. Master Day 2 Integration Update
+- Updated `CadIntegrationService.cs` (`CadParameterMapper.TryMap` and `ExecuteBuildPlan`) to bridge completed Member 2 `LBracketParameters`, `FlangeParameters` (secondary), multi-hole `HolePositions`, and consistent cylinder radius/diameter validation cleanly into `CadEngineService`.
+- Updated `DesignSim.Plugin.Tests/Program.cs` to validate both complete `l_bracket` mapping and missing-`height` rejection (`15 passed, 0 failed`).
+- Rebuilt `DesignSim.Plugin.dll` (`95,744` bytes) under `plugin/DesignSim.Plugin/bin/x64/Debug/net10.0-windows/` with `0 Error(s)`.
+
