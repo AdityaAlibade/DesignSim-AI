@@ -1,14 +1,16 @@
 using Autodesk.AutoCAD.ApplicationServices;
 using Autodesk.AutoCAD.DatabaseServices;
+using DesignSim.CadEngine.Generators;
 using DesignSim.CadEngine.Geometry;
 using DesignSim.CadEngine.Models;
+using DesignSim.CadEngine.Services;
 using DesignSim.Core.Models;
 
 namespace DesignSim.CadEngine;
 
 /// <summary>
-/// Public CAD engine facade exposing reusable native AutoCAD 2D/3D geometry,
-/// extrusion, and Boolean operations independent of WPF UI or backend services.
+/// Public facade for all DesignSim native AutoCAD 2D/3D geometry, extrusion, Boolean,
+/// and parametric specification-driven CAD operations.
 /// </summary>
 public sealed class CadEngineService
 {
@@ -16,6 +18,12 @@ public sealed class CadEngineService
     private readonly Geometry3D _geometry3D = new();
     private readonly ExtrusionService _extrusionService = new();
     private readonly BooleanService _booleanService = new();
+    private readonly RectangularPlateGenerator _plateGenerator = new();
+    private readonly MountingPlateGenerator _mountingPlateGenerator = new();
+    private readonly CylinderGenerator _cylinderGenerator = new();
+    private readonly LBracketGenerator _lBracketGenerator = new();
+    private readonly FlangeGenerator _flangeGenerator = new();
+    private readonly CadGenerationService _generationService = new();
 
     public CadOperationResult CreateLine(Document document, LineParameters parameters) =>
         _geometry2D.CreateLine(document, parameters);
@@ -29,14 +37,14 @@ public sealed class CadEngineService
     public CadOperationResult CreateBox(Document document, BoxParameters parameters) =>
         _geometry3D.CreateBox(document, parameters);
 
-    /// <summary>
-    /// Compatibility overload returning the generated Solid3d ObjectId (default 100 x 60 x 5 mm).
-    /// </summary>
     public ObjectId CreateBox(Document document, double length = 100.0, double width = 60.0, double height = 5.0) =>
         _geometry3D.CreateBox(document, new BoxParameters(new Point3D(0, 0, 0), length, width, height)).EntityId;
 
+    public CadOperationResult CreateRectangularPlate(Document document, RectangularPlateParameters parameters) =>
+        _plateGenerator.Generate(document, parameters);
+
     public CadOperationResult CreateCylinder(Document document, CylinderParameters parameters) =>
-        _geometry3D.CreateCylinder(document, parameters);
+        _cylinderGenerator.Generate(document, parameters);
 
     public CadOperationResult ExtrudeProfile(Document document, Curve profile, double height) =>
         _extrusionService.ExtrudeProfile(document, profile, height);
@@ -48,26 +56,37 @@ public sealed class CadEngineService
         _booleanService.CreatePlateWithHole(document, parameters);
 
     public CadOperationResult CreateMountingPlate(Document document, MountingPlateParameters parameters) =>
-        _booleanService.CreateMountingPlate(document, parameters);
+        _mountingPlateGenerator.Generate(document, parameters);
 
-    /// <summary>
-    /// Day 1 specification bridge: creates the base envelope solid from validated parameters.
-    /// Day 2 expands this into multi-hole mounting plates, brackets, and flanges.
-    /// </summary>
+    public CadOperationResult CreateLBracket(Document document, LBracketParameters parameters) =>
+        _lBracketGenerator.Generate(document, parameters);
+
+    public CadOperationResult CreateFlange(Document document, FlangeParameters parameters) =>
+        _flangeGenerator.Generate(document, parameters);
+
+    public GeometryValidationResult ValidateSpecification(DesignSpecification? specification) =>
+        _generationService.ValidateSpecification(specification);
+
+    public CadGenerationResult Generate(Document? document, DesignSpecification? specification) =>
+        _generationService.Generate(document, specification);
+
+    public CadGenerationResult Regenerate(
+        Document? document,
+        DesignSpecification? specification,
+        ObjectId? previousEntityId = null) =>
+        _generationService.Regenerate(document, specification, previousEntityId);
+
     public ObjectId GenerateFromSpecification(Document document, DesignSpecification specification)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(specification);
 
-        if (specification.Parameters.Length is not double length ||
-            specification.Parameters.Width is not double width ||
-            specification.Parameters.Thickness is not double thickness)
+        (GeometryValidationResult validation, CadGenerationPlan? plan) = CadSpecificationMapper.TryMap(specification);
+        if (!validation.IsValid || plan is null)
         {
-            throw new ArgumentException(
-                "Specification must supply positive length, width, and thickness values.",
-                nameof(specification));
+            throw new InvalidOperationException(validation.ErrorMessage ?? "Invalid design specification.");
         }
 
-        return CreateBox(document, length, width, thickness);
+        return _generationService.DispatchPlan(document, plan).EntityId;
     }
 }

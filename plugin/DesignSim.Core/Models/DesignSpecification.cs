@@ -79,6 +79,24 @@ public sealed class DesignParameters
     [JsonPropertyName("hole_positions")]
     public List<HolePosition>? HolePositions { get; set; }
 
+    [JsonPropertyName("outer_diameter")]
+    public double? OuterDiameter { get; set; }
+
+    [JsonPropertyName("inner_diameter")]
+    public double? InnerDiameter { get; set; }
+
+    [JsonPropertyName("bore_diameter")]
+    public double? BoreDiameter { get; set; }
+
+    [JsonPropertyName("bolt_hole_diameter")]
+    public double? BoltHoleDiameter { get; set; }
+
+    [JsonPropertyName("bolt_hole_count")]
+    public int? BoltHoleCount { get; set; }
+
+    [JsonPropertyName("bolt_circle_diameter")]
+    public double? BoltCircleDiameter { get; set; }
+
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? AdditionalParameters { get; set; }
 }

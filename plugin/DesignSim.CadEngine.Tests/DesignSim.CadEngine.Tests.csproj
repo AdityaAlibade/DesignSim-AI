@@ -1,15 +1,30 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <OutputType>Exe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
     <PlatformTarget>x64</PlatformTarget>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
     <AssemblyName>DesignSim.CadEngine.Tests</AssemblyName>
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="..\DesignSim.CadEngine\Models\GeometryParameters.cs" Link="GeometryParameters.cs" />
-    <Compile Include="..\DesignSim.CadEngine\Utilities\GeometryValidator.cs" Link="GeometryValidator.cs" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.10.0-preview-24080-01" />
+    <PackageReference Include="MSTest.TestAdapter" Version="3.1.1" />
+    <PackageReference Include="MSTest.TestFramework" Version="3.1.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\DesignSim.Core\DesignSim.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\DesignSim.CadEngine\Models\GeometryParameters.cs" Link="Engine\GeometryParameters.cs" />
+    <Compile Include="..\DesignSim.CadEngine\Models\CadGenerationModels.cs" Link="Engine\CadGenerationModels.cs" />
+    <Compile Include="..\DesignSim.CadEngine\Utilities\GeometryLimits.cs" Link="Engine\GeometryLimits.cs" />
+    <Compile Include="..\DesignSim.CadEngine\Utilities\GeometryValidator.cs" Link="Engine\GeometryValidator.cs" />
+    <Compile Include="..\DesignSim.CadEngine\Services\CadSpecificationMapper.cs" Link="Engine\CadSpecificationMapper.cs" />
+    <Compile Include="..\DesignSim.CadEngine\Validation\GeometryValidationService.cs" Link="Engine\GeometryValidationService.cs" />
   </ItemGroup>
 </Project>

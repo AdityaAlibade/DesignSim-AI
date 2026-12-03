@@ -1,5 +1,6 @@
 using Autodesk.AutoCAD.Runtime;
 using DesignSim.CadEngine.Models;
+using DesignSim.Core.Models;
 using AcApp = Autodesk.AutoCAD.ApplicationServices.Application;
 
 [assembly: CommandClass(typeof(DesignSim.CadEngine.Commands.CadTestCommands))]
@@ -7,7 +8,7 @@ using AcApp = Autodesk.AutoCAD.ApplicationServices.Application;
 namespace DesignSim.CadEngine.Commands;
 
 /// <summary>
-/// Standalone AutoCAD test commands for verifying Day 1 Member 2 CAD engine operations
+/// Standalone AutoCAD diagnostic commands for verifying Day 1 & Day 2 Member 2 CAD engine operations
 /// independently of the WPF sidebar and Python backend.
 /// </summary>
 public sealed class CadTestCommands
@@ -15,42 +16,42 @@ public sealed class CadTestCommands
     [CommandMethod("DSLINE")]
     public void TestLine()
     {
-        ExecuteCommand("DSLINE", (doc, engine) =>
+        ExecuteOperationCommand("DSLINE", (doc, engine) =>
             engine.CreateLine(doc, new LineParameters(new Point3D(0, 0, 0), new Point3D(100, 50, 0))));
     }
 
     [CommandMethod("DSRECTANGLE")]
     public void TestRectangle()
     {
-        ExecuteCommand("DSRECTANGLE", (doc, engine) =>
+        ExecuteOperationCommand("DSRECTANGLE", (doc, engine) =>
             engine.CreateRectangle(doc, new RectangleParameters(new Point3D(0, 0, 0), 100.0, 60.0)));
     }
 
     [CommandMethod("DSCIRCLE")]
     public void TestCircle()
     {
-        ExecuteCommand("DSCIRCLE", (doc, engine) =>
+        ExecuteOperationCommand("DSCIRCLE", (doc, engine) =>
             engine.CreateCircle(doc, new CircleParameters(new Point3D(0, 0, 0), 25.0)));
     }
 
     [CommandMethod("CREATEBOX")]
     public void TestBox()
     {
-        ExecuteCommand("CREATEBOX", (doc, engine) =>
+        ExecuteOperationCommand("CREATEBOX", (doc, engine) =>
             engine.CreateBox(doc, new BoxParameters(new Point3D(0, 0, 0), 100.0, 60.0, 5.0)));
     }
 
     [CommandMethod("DSCYLINDER")]
     public void TestCylinder()
     {
-        ExecuteCommand("DSCYLINDER", (doc, engine) =>
+        ExecuteOperationCommand("DSCYLINDER", (doc, engine) =>
             engine.CreateCylinder(doc, new CylinderParameters(new Point3D(0, 0, 0), 20.0, 50.0)));
     }
 
     [CommandMethod("DSEXTRUDE")]
     public void TestExtrude()
     {
-        ExecuteCommand("DSEXTRUDE", (doc, engine) =>
+        ExecuteOperationCommand("DSEXTRUDE", (doc, engine) =>
             engine.ExtrudeRectangle(
                 doc,
                 new RectangleParameters(new Point3D(0, 0, 0), 100.0, 60.0),
@@ -60,7 +61,7 @@ public sealed class CadTestCommands
     [CommandMethod("DSBOOLEAN")]
     public void TestBooleanPlateWithHole()
     {
-        ExecuteCommand("DSBOOLEAN", (doc, engine) =>
+        ExecuteOperationCommand("DSBOOLEAN", (doc, engine) =>
             engine.CreatePlateWithHole(
                 doc,
                 new PlateWithHoleParameters(
@@ -73,7 +74,94 @@ public sealed class CadTestCommands
                     HoleCenterY: 30.0)));
     }
 
-    private static void ExecuteCommand(
+    [CommandMethod("DSPLATE")]
+    public void TestRectangularPlate()
+    {
+        var spec = new DesignSpecification
+        {
+            SchemaVersion = "1.0",
+            Status = "ready",
+            ModelType = "rectangular_plate",
+            Units = "mm",
+            Parameters = new DesignParameters
+            {
+                Length = 100.0,
+                Width = 60.0,
+                Thickness = 5.0,
+            }
+        };
+
+        ExecuteGenerationCommand("DSPLATE", spec);
+    }
+
+    [CommandMethod("DSMOUNTINGPLATE")]
+    public void TestMountingPlate()
+    {
+        var spec = new DesignSpecification
+        {
+            SchemaVersion = "1.0",
+            Status = "ready",
+            ModelType = "mounting_plate",
+            Units = "mm",
+            Parameters = new DesignParameters
+            {
+                Length = 100.0,
+                Width = 60.0,
+                Thickness = 5.0,
+                HoleCount = 4,
+                HoleDiameter = 8.0,
+                EdgeOffset = 10.0,
+            }
+        };
+
+        ExecuteGenerationCommand("DSMOUNTINGPLATE", spec);
+    }
+
+    [CommandMethod("DSLBRACKET")]
+    public void TestLBracket()
+    {
+        var spec = new DesignSpecification
+        {
+            SchemaVersion = "1.0",
+            Status = "ready",
+            ModelType = "l_bracket",
+            Units = "mm",
+            Parameters = new DesignParameters
+            {
+                Length = 80.0,
+                Width = 50.0,
+                Height = 60.0,
+                Thickness = 5.0,
+            }
+        };
+
+        ExecuteGenerationCommand("DSLBRACKET", spec);
+    }
+
+    [CommandMethod("DSFLANGE")]
+    public void TestCircularFlange()
+    {
+        var spec = new DesignSpecification
+        {
+            SchemaVersion = "1.0",
+            Status = "ready",
+            ModelType = "circular_flange",
+            Units = "mm",
+            Parameters = new DesignParameters
+            {
+                OuterDiameter = 100.0,
+                InnerDiameter = 40.0,
+                Thickness = 10.0,
+                BoltHoleCount = 4,
+                BoltHoleDiameter = 8.0,
+                BoltCircleDiameter = 70.0,
+            }
+        };
+
+        ExecuteGenerationCommand("DSFLANGE", spec);
+    }
+
+    private static void ExecuteOperationCommand(
         string commandName,
         Func<Autodesk.AutoCAD.ApplicationServices.Document, CadEngineService, CadOperationResult> action)
     {
@@ -102,6 +190,41 @@ public sealed class CadTestCommands
         catch (System.Exception ex)
         {
             doc.Editor.WriteMessage($"\n[DesignSim CAD] {commandName} failed: {ex.Message}\n");
+        }
+    }
+
+    private static void ExecuteGenerationCommand(string commandName, DesignSpecification specification)
+    {
+        var doc = AcApp.DocumentManager.MdiActiveDocument;
+        if (doc is null)
+        {
+            return;
+        }
+
+        var engine = new CadEngineService();
+        CadGenerationResult result = engine.Generate(doc, specification);
+
+        if (!result.Success)
+        {
+            doc.Editor.WriteMessage(
+                $"\n[DesignSim CAD] {commandName} failed [{result.ErrorCode}]: {result.ErrorMessage}\n");
+            return;
+        }
+
+        string volumeInfo = result.MeasuredVolume.HasValue
+            ? $" | Measured Volume: {result.MeasuredVolume.Value:F2} mm^3"
+            : string.Empty;
+
+        string expectedInfo = result.ExpectedVolume.HasValue
+            ? $" (Expected: {result.ExpectedVolume.Value:F2} mm^3)"
+            : string.Empty;
+
+        doc.Editor.WriteMessage(
+            $"\n[DesignSim CAD] {commandName} ({result.ModelType}): {result.Summary} ObjectId={result.EntityId}{volumeInfo}{expectedInfo}\n");
+
+        foreach (string warning in result.Warnings)
+        {
+            doc.Editor.WriteMessage($"\n[DesignSim CAD] WARNING ({commandName}): {warning}\n");
         }
     }
 }
