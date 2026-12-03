@@ -7,7 +7,7 @@ namespace DesignSim.Core.Models;
 /// Shared CAD design specification contract exchanged between the AutoCAD plugin,
 /// FastAPI backend, and AI interpreter.
 /// </summary>
-public sealed class DesignSpecification
+public class DesignSpecification
 {
     [JsonPropertyName("schema_version")]
     public string SchemaVersion { get; set; } = "1.0";

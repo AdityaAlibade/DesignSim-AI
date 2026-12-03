@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using DesignSim.Plugin.Services;
 using DesignSim.Plugin.ViewModels;
 using Microsoft.Win32;
 
@@ -10,12 +11,13 @@ namespace DesignSim.Plugin.Views;
 /// </summary>
 public partial class MainPalette : UserControl
 {
-    public MainPaletteViewModel ViewModel { get; }
+    public MainViewModel ViewModel { get; }
 
     public MainPalette()
     {
         InitializeComponent();
-        ViewModel = new MainPaletteViewModel();
+        var cadService = new CadIntegrationService(Dispatcher);
+        ViewModel = new MainViewModel(new ApiClient(), cadService);
         DataContext = ViewModel;
         Loaded += MainPalette_Loaded;
     }
@@ -40,9 +42,24 @@ public partial class MainPalette : UserControl
         }
     }
 
-    private void GenerateCadButton_Click(object sender, RoutedEventArgs e)
+    private void RemoveSketchButton_Click(object sender, RoutedEventArgs e)
     {
-        ViewModel.HandleGenerateCad();
+        ViewModel.RemoveSketch();
+    }
+
+    private async void GenerateCadButton_Click(object sender, RoutedEventArgs e)
+    {
+        await ViewModel.GenerateCadAsync();
+    }
+
+    private async void SubmitClarificationButton_Click(object sender, RoutedEventArgs e)
+    {
+        await ViewModel.SubmitClarificationAsync();
+    }
+
+    private void CancelRequestButton_Click(object sender, RoutedEventArgs e)
+    {
+        ViewModel.CancelCurrentRequest();
     }
 
     private async void RetryHealthButton_Click(object sender, RoutedEventArgs e)

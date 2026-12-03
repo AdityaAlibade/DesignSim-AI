@@ -111,7 +111,8 @@ dotnet build plugin/DesignSim.sln -c Debug
 cd backend
 .\.venv\Scripts\python.exe -m pytest -v
 
-# CAD Engine pure C# validation & volume tests (15 tests)
+# CAD Engine & Plugin C# unit tests (29 tests total)
+dotnet run --project plugin/DesignSim.Plugin.Tests/DesignSim.Plugin.Tests.csproj
 dotnet run --project plugin/DesignSim.CadEngine.Tests/DesignSim.CadEngine.Tests.csproj
 ```
 
