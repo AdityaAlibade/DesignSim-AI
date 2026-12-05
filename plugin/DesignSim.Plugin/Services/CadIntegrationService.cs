@@ -1,3 +1,5 @@
+using Autodesk.AutoCAD.ApplicationServices;
+using Autodesk.AutoCAD.DatabaseServices;
 using System.Windows.Threading;
 using DesignSim.CadEngine;
 using DesignSim.CadEngine.Models;
@@ -13,11 +15,19 @@ public sealed record CadGenerationOutcome(
     string Message,
     string? EntityId = null,
     double? MeasuredVolume = null,
-    double? ExpectedVolume = null);
+    double? ExpectedVolume = null,
+    string? DocumentKey = null,
+    bool PreviousEntityMissing = false,
+    IReadOnlyList<string>? Warnings = null,
+    IReadOnlyList<string>? EntityIds = null);
 
 public interface ICadIntegrationService
 {
     CadGenerationOutcome GenerateGeometry(DesignSpecification specification);
+    CadGenerationOutcome RegenerateGeometry(
+        DesignSpecification specification,
+        string? expectedDocumentKey = null,
+        string? previousEntityId = null);
 }
 
 public enum CadOperationKind
@@ -80,7 +90,6 @@ public static class CadParameterMapper
             switch (modelType)
             {
                 case "rectangular_plate":
-                case "box":
                 {
                     if (p.Length is not double len || p.Width is not double wid || p.Thickness is not double thk)
                     {
@@ -95,6 +104,31 @@ public static class CadParameterMapper
                     return new CadMappingResult(true, null, new CadBuildPlan(CadOperationKind.Box, Box: box));
                 }
 
+                case "box":
+                {
+                    double? zDim = p.Height ?? p.Thickness;
+                    if (p.Length is not double len || p.Width is not double wid || zDim is not double hgt)
+                    {
+                        return new CadMappingResult(
+                            false,
+                            "Missing required box dimensions (length, width, height/thickness).",
+                            null);
+                    }
+
+                    if (p.Height.HasValue && p.Thickness.HasValue &&
+                        Math.Abs(p.Height.Value - p.Thickness.Value) > GeometryLimits.ToleranceMm)
+                    {
+                        return new CadMappingResult(
+                            false,
+                            $"Conflicting box dimensions: height ({p.Height.Value}) conflicts with thickness ({p.Thickness.Value}).",
+                            null);
+                    }
+
+                    var box = new BoxParameters(new Point3D(0, 0, 0), len, wid, hgt);
+                    GeometryValidator.ValidateBox(box);
+                    return new CadMappingResult(true, null, new CadBuildPlan(CadOperationKind.Box, Box: box));
+                }
+
                 case "mounting_plate":
                 {
                     if (p.Length is not double len || p.Width is not double wid || p.Thickness is not double thk)
@@ -105,7 +139,7 @@ public static class CadParameterMapper
                             null);
                     }
 
-                    int holeCount = p.HoleCount ?? 0;
+                    int holeCount = p.HoleCount ?? p.HolePositions?.Count ?? 0;
                     if (holeCount == 0)
                     {
                         var box = new BoxParameters(new Point3D(0, 0, 0), len, wid, thk);
@@ -119,31 +153,6 @@ public static class CadParameterMapper
                             false,
                             "Missing required 'hole_diameter' for mounting plate.",
                             null);
-                    }
-
-                    if (holeCount == 4)
-                    {
-                        if (p.EdgeOffset is not double edgeOffset)
-                        {
-                            return new CadMappingResult(
-                                false,
-                                "Missing required 'edge_offset' for 4-corner mounting plate.",
-                                null);
-                        }
-
-                        var mp = new MountingPlateParameters(
-                            new Point3D(0, 0, 0),
-                            len,
-                            wid,
-                            thk,
-                            holeCount,
-                            holeDia,
-                            edgeOffset);
-                        GeometryValidator.ResolveSymmetricCornerHoles(mp);
-                        return new CadMappingResult(
-                            true,
-                            null,
-                            new CadBuildPlan(CadOperationKind.MountingPlate, MountingPlate: mp));
                     }
 
                     if (p.HolePositions is { Count: > 0 } holePositions)
@@ -169,6 +178,31 @@ public static class CadParameterMapper
                             true,
                             null,
                             new CadBuildPlan(CadOperationKind.MountingPlate, MountingPlate: mpExplicit));
+                    }
+
+                    if (holeCount == 4)
+                    {
+                        if (p.EdgeOffset is not double edgeOffset)
+                        {
+                            return new CadMappingResult(
+                                false,
+                                "Missing required 'edge_offset' for 4-corner mounting plate.",
+                                null);
+                        }
+
+                        var mp = new MountingPlateParameters(
+                            new Point3D(0, 0, 0),
+                            len,
+                            wid,
+                            thk,
+                            holeCount,
+                            holeDia,
+                            edgeOffset);
+                        GeometryValidator.ResolveSymmetricCornerHoles(mp);
+                        return new CadMappingResult(
+                            true,
+                            null,
+                            new CadBuildPlan(CadOperationKind.MountingPlate, MountingPlate: mp));
                     }
 
                     return new CadMappingResult(
@@ -270,7 +304,13 @@ public sealed class CadIntegrationService : ICadIntegrationService
         _uiDispatcher = uiDispatcher;
     }
 
-    public CadGenerationOutcome GenerateGeometry(DesignSpecification specification)
+    public CadGenerationOutcome GenerateGeometry(DesignSpecification specification) =>
+        RegenerateGeometry(specification, expectedDocumentKey: null, previousEntityId: null);
+
+    public CadGenerationOutcome RegenerateGeometry(
+        DesignSpecification specification,
+        string? expectedDocumentKey = null,
+        string? previousEntityId = null)
     {
         CadMappingResult mapping = CadParameterMapper.TryMap(specification);
         if (!mapping.IsSupported || mapping.Plan is null)
@@ -283,15 +323,28 @@ public sealed class CadIntegrationService : ICadIntegrationService
 
         if (_uiDispatcher is not null && !_uiDispatcher.CheckAccess())
         {
-            return _uiDispatcher.Invoke(() => ExecuteBuildPlan(mapping.Plan));
+            return _uiDispatcher.Invoke(() =>
+                ExecuteSpecificationOperation(specification, expectedDocumentKey, previousEntityId));
         }
 
-        return ExecuteBuildPlan(mapping.Plan);
+        return ExecuteSpecificationOperation(specification, expectedDocumentKey, previousEntityId);
     }
 
-    private CadGenerationOutcome ExecuteBuildPlan(CadBuildPlan plan)
+    private CadGenerationOutcome ExecuteSpecificationOperation(
+        DesignSpecification specification,
+        string? expectedDocumentKey,
+        string? previousEntityId)
     {
-        var doc = AcApp.DocumentManager.MdiActiveDocument;
+        Document? doc;
+        try
+        {
+            doc = AcApp.DocumentManager.MdiActiveDocument;
+        }
+        catch
+        {
+            doc = null;
+        }
+
         if (doc is null)
         {
             return new CadGenerationOutcome(
@@ -300,18 +353,57 @@ public sealed class CadIntegrationService : ICadIntegrationService
                 Message: "No active AutoCAD drawing is open. Open or create a metric drawing and try again.");
         }
 
+        string activeDocKey = AutoCadDocumentContextProvider.ComputeDocumentKey(doc);
+        if (!string.IsNullOrWhiteSpace(expectedDocumentKey) &&
+            !string.Equals(activeDocKey, expectedDocumentKey, StringComparison.Ordinal))
+        {
+            doc.Editor.WriteMessage("\n[DesignSim AI] Active drawing changed before geometry generation; operation aborted to prevent modifying another drawing.\n");
+            return new CadGenerationOutcome(
+                Succeeded: false,
+                IsUnsupported: false,
+                Message: "Active drawing changed during operation. Generation aborted to prevent creating geometry in the wrong drawing.",
+                DocumentKey: activeDocKey);
+        }
+
+        ObjectId? resolvedPreviousId = null;
+        bool previousEntityMissing = false;
+
+        if (!string.IsNullOrWhiteSpace(previousEntityId))
+        {
+            if (TryResolveLiveEntityId(doc, previousEntityId, out ObjectId parsedId))
+            {
+                resolvedPreviousId = parsedId;
+            }
+            else
+            {
+                previousEntityMissing = true;
+            }
+        }
+
         try
         {
-            CadOperationResult result = plan.Operation switch
+            var options = new CadGenerationOptions(
+                PreservePlacement: true,
+                PreserveVisualProperties: true,
+                AllowMissingEntityRecovery: true,
+                Revision: 1);
+
+            CadGenerationResult result = resolvedPreviousId.HasValue
+                ? _cadEngine.Regenerate(doc, specification, resolvedPreviousId, options)
+                : _cadEngine.Generate(doc, specification, options);
+
+            if (!result.Success)
             {
-                CadOperationKind.Box => _cadEngine.CreateBox(doc, plan.Box!),
-                CadOperationKind.MountingPlate => _cadEngine.CreateMountingPlate(doc, plan.MountingPlate!),
-                CadOperationKind.PlateWithSingleHole => _cadEngine.CreatePlateWithHole(doc, plan.SingleHolePlate!),
-                CadOperationKind.Cylinder => _cadEngine.CreateCylinder(doc, plan.Cylinder!),
-                CadOperationKind.LBracket => _cadEngine.CreateLBracket(doc, plan.LBracket!),
-                CadOperationKind.CircularFlange => _cadEngine.CreateFlange(doc, plan.Flange!),
-                _ => throw new NotSupportedException($"Unsupported CAD operation: {plan.Operation}")
-            };
+                bool isUnsupported = string.Equals(result.ErrorCode, CadErrorCodes.UnsupportedModelType, StringComparison.Ordinal);
+                doc.Editor.WriteMessage($"\n[DesignSim AI] CAD error ({result.ErrorCode}): {result.ErrorMessage}\n");
+                return new CadGenerationOutcome(
+                    Succeeded: false,
+                    IsUnsupported: isUnsupported,
+                    Message: result.ErrorMessage ?? "CAD generation failed.",
+                    DocumentKey: activeDocKey,
+                    PreviousEntityMissing: previousEntityMissing || result.PreviousEntityMissing,
+                    Warnings: result.Warnings);
+            }
 
             doc.Editor.WriteMessage(
                 $"\n[DesignSim AI] {result.Summary} ObjectId={result.EntityId}" +
@@ -321,9 +413,13 @@ public sealed class CadIntegrationService : ICadIntegrationService
                 Succeeded: true,
                 IsUnsupported: false,
                 Message: result.Summary,
-                EntityId: result.EntityId.ToString(),
+                EntityId: result.EntityId,
                 MeasuredVolume: result.MeasuredVolume,
-                ExpectedVolume: result.ExpectedVolume);
+                ExpectedVolume: result.ExpectedVolume,
+                DocumentKey: activeDocKey,
+                PreviousEntityMissing: previousEntityMissing || result.PreviousEntityMissing,
+                Warnings: result.Warnings,
+                EntityIds: result.EntityIds);
         }
         catch (Exception ex)
         {
@@ -331,7 +427,48 @@ public sealed class CadIntegrationService : ICadIntegrationService
             return new CadGenerationOutcome(
                 Succeeded: false,
                 IsUnsupported: false,
-                Message: $"CAD generation failed: {ex.Message}");
+                Message: $"CAD operation failed: {ex.Message}",
+                DocumentKey: activeDocKey,
+                PreviousEntityMissing: previousEntityMissing);
         }
+    }
+
+    private static bool TryResolveLiveEntityId(Document doc, string rawEntityId, out ObjectId liveId)
+    {
+        liveId = ObjectId.Null;
+        string trimmed = rawEntityId.Trim().Trim('(', ')');
+        if (!long.TryParse(trimmed, out long rawPtr) || rawPtr == 0)
+        {
+            return false;
+        }
+
+        var candidate = new ObjectId(new IntPtr(rawPtr));
+        if (candidate.IsNull || !candidate.IsValid || candidate.Database != doc.Database)
+        {
+            return false;
+        }
+
+        try
+        {
+            return TransactionHelper.ExecuteInModelSpace(doc, (_, tr, _) =>
+            {
+                if (tr.GetObject(candidate, OpenMode.ForRead, openErased: false) is Entity ent && !ent.IsErased)
+                {
+                    return true;
+                }
+
+                return false;
+            }) && Assign(candidate, out liveId);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool Assign(ObjectId source, out ObjectId target)
+    {
+        target = source;
+        return true;
     }
 }

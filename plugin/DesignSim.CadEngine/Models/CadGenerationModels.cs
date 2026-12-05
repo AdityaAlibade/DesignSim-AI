@@ -1,7 +1,7 @@
 namespace DesignSim.CadEngine.Models;
 
 /// <summary>
-/// Machine-readable error codes returned by CAD validation and generation pipelines.
+/// Machine-readable error codes returned by CAD validation, regeneration, and placement pipelines.
 /// </summary>
 public static class CadErrorCodes
 {
@@ -16,8 +16,12 @@ public static class CadErrorCodes
     public const string InvalidHoleGeometry = "INVALID_HOLE_GEOMETRY";
     public const string ResourceLimitExceeded = "RESOURCE_LIMIT_EXCEEDED";
     public const string NoActiveDocument = "NO_ACTIVE_DOCUMENT";
+    public const string WrongDocument = "WRONG_DOCUMENT";
+    public const string MissingEntity = "MISSING_ENTITY";
+    public const string UnsupportedPlacementTransform = "UNSUPPORTED_PLACEMENT_TRANSFORM";
     public const string ExtrusionFailed = "EXTRUSION_FAILED";
     public const string BooleanOperationFailed = "BOOLEAN_OPERATION_FAILED";
+    public const string TransactionFailed = "TRANSACTION_FAILED";
     public const string CadOperationFailed = "CAD_OPERATION_FAILED";
 }
 
@@ -33,6 +37,36 @@ public enum CadModelKind
     LBracket,
     CircularFlange
 }
+
+/// <summary>
+/// Explicit rigid placement specification (translation + planar Z rotation).
+/// Non-uniform scaling and mirroring are rejected cleanly by PlacementValidator.
+/// </summary>
+public sealed record PlacementTransform(
+    Point3D Translation,
+    double RotationZDegrees = 0.0,
+    double ScaleX = 1.0,
+    double ScaleY = 1.0,
+    double ScaleZ = 1.0,
+    bool IsMirrored = false)
+{
+    public static PlacementTransform Identity { get; } = new(new Point3D(0, 0, 0));
+
+    public static PlacementTransform Rigid(Point3D translation, double rotationZDegrees = 0.0) =>
+        new(translation, rotationZDegrees, 1.0, 1.0, 1.0, false);
+}
+
+/// <summary>
+/// Controls regeneration behavior such as placement preservation, visual properties,
+/// missing-entity recovery, and tracked revision metadata.
+/// </summary>
+public sealed record CadGenerationOptions(
+    PlacementTransform? Placement = null,
+    bool PreservePlacement = true,
+    bool PreserveVisualProperties = true,
+    bool AllowMissingEntityRecovery = false,
+    int Revision = 1,
+    string? DesignId = null);
 
 /// <summary>
 /// Structured outcome of pre-CAD specification and parameter validation.
@@ -73,7 +107,7 @@ public sealed record CadGenerationPlan(
     FlangeParameters? Flange = null);
 
 /// <summary>
-/// Structured CAD generation response returned by CadGenerationService.
+/// Structured CAD generation/regeneration response returned by CadGenerationService.
 /// </summary>
 public sealed record CadGenerationResult(
     bool Success,
@@ -87,7 +121,12 @@ public sealed record CadGenerationResult(
     IReadOnlyList<string> Warnings,
     double? ExpectedVolume,
     double? MeasuredVolume,
-    IReadOnlyDictionary<string, double> AppliedDimensions)
+    IReadOnlyDictionary<string, double> AppliedDimensions,
+    string? PreviousEntityId = null,
+    bool PlacementPreserved = false,
+    bool PreviousEntityMissing = false,
+    string? DocumentKey = null,
+    int Revision = 0)
 {
     public static CadGenerationResult Succeeded(
         string modelType,
@@ -98,7 +137,12 @@ public sealed record CadGenerationResult(
         double? measuredVolume,
         IReadOnlyList<string>? warnings = null,
         IReadOnlyDictionary<string, double>? appliedDimensions = null,
-        IReadOnlyList<string>? additionalEntityIds = null)
+        IReadOnlyList<string>? additionalEntityIds = null,
+        string? previousEntityId = null,
+        bool placementPreserved = false,
+        bool previousEntityMissing = false,
+        string? documentKey = null,
+        int revision = 0)
     {
         IReadOnlyList<string> ids = additionalEntityIds is { Count: > 0 }
             ? additionalEntityIds
@@ -116,14 +160,23 @@ public sealed record CadGenerationResult(
             Warnings: warnings ?? Array.Empty<string>(),
             ExpectedVolume: expectedVolume,
             MeasuredVolume: measuredVolume,
-            AppliedDimensions: appliedDimensions ?? new Dictionary<string, double>());
+            AppliedDimensions: appliedDimensions ?? new Dictionary<string, double>(),
+            PreviousEntityId: previousEntityId,
+            PlacementPreserved: placementPreserved,
+            PreviousEntityMissing: previousEntityMissing,
+            DocumentKey: documentKey,
+            Revision: revision);
     }
 
     public static CadGenerationResult Failed(
         string modelType,
         string errorCode,
         string errorMessage,
-        IReadOnlyList<string>? warnings = null) =>
+        IReadOnlyList<string>? warnings = null,
+        string? previousEntityId = null,
+        bool previousEntityMissing = false,
+        string? documentKey = null,
+        int revision = 0) =>
         new(
             Success: false,
             ModelType: modelType,
@@ -136,5 +189,10 @@ public sealed record CadGenerationResult(
             Warnings: warnings ?? Array.Empty<string>(),
             ExpectedVolume: null,
             MeasuredVolume: null,
-            AppliedDimensions: new Dictionary<string, double>());
+            AppliedDimensions: new Dictionary<string, double>(),
+            PreviousEntityId: previousEntityId,
+            PlacementPreserved: false,
+            PreviousEntityMissing: previousEntityMissing,
+            DocumentKey: documentKey,
+            Revision: revision);
 }

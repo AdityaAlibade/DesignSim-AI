@@ -22,15 +22,15 @@
     },
     "status": {
       "type": "string",
-      "enum": ["ready", "needs_clarification", "invalid", "unsupported"]
+      "enum": ["ready", "needs_clarification", "invalid", "unsupported", "error"]
     },
     "model_type": {
       "type": "string",
-      "enum": ["mounting_plate", "l_bracket", "circular_flange", "box", "unsupported"]
+      "enum": ["mounting_plate", "rectangular_plate", "box", "cylinder", "l_bracket", "circular_flange", "unsupported"]
     },
     "units": {
       "type": "string",
-      "enum": ["mm", "cm", "m", "in"]
+      "enum": ["mm", "cm", "m", "in", "inch"]
     },
     "parameters": {
       "type": "object",

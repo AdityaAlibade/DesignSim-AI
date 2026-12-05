@@ -32,6 +32,22 @@ public class DesignSpecification
 
     [JsonPropertyName("clarification_questions")]
     public List<string> ClarificationQuestions { get; set; } = new();
+
+    /// <summary>
+    /// Creates an isolated deep copy of this specification so draft edits never mutate
+    /// the last validated snapshot in place.
+    /// </summary>
+    public DesignSpecification DeepClone() => new()
+    {
+        SchemaVersion = SchemaVersion,
+        Status = Status,
+        ModelType = ModelType,
+        Units = Units,
+        Parameters = Parameters?.DeepClone() ?? new DesignParameters(),
+        Material = Material,
+        MissingParameters = new List<string>(MissingParameters),
+        ClarificationQuestions = new List<string>(ClarificationQuestions)
+    };
 }
 
 public sealed class HolePosition
@@ -41,6 +57,8 @@ public sealed class HolePosition
 
     [JsonPropertyName("y")]
     public double Y { get; set; }
+
+    public HolePosition DeepClone() => new() { X = X, Y = Y };
 }
 
 /// <summary>
@@ -99,4 +117,27 @@ public sealed class DesignParameters
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? AdditionalParameters { get; set; }
+
+    public DesignParameters DeepClone() => new()
+    {
+        Length = Length,
+        Width = Width,
+        Thickness = Thickness,
+        Height = Height,
+        Radius = Radius,
+        Diameter = Diameter,
+        HoleDiameter = HoleDiameter,
+        HoleCount = HoleCount,
+        EdgeOffset = EdgeOffset,
+        HolePositions = HolePositions?.Select(h => h.DeepClone()).ToList(),
+        OuterDiameter = OuterDiameter,
+        InnerDiameter = InnerDiameter,
+        BoreDiameter = BoreDiameter,
+        BoltHoleDiameter = BoltHoleDiameter,
+        BoltHoleCount = BoltHoleCount,
+        BoltCircleDiameter = BoltCircleDiameter,
+        AdditionalParameters = AdditionalParameters is null
+            ? null
+            : new Dictionary<string, JsonElement>(AdditionalParameters)
+    };
 }

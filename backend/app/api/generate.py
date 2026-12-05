@@ -3,6 +3,7 @@
 import asyncio
 import logging
 from pathlib import Path
+import threading
 from fastapi import APIRouter, Depends, File, Form, UploadFile, status
 from fastapi.responses import JSONResponse
 
@@ -30,6 +31,42 @@ from app.schemas.responses import DesignResponse, ErrorResponse
 logger = logging.getLogger("designsim.api.generate")
 
 router = APIRouter(tags=["Generation"])
+
+_REVISION_LOCK = threading.Lock()
+_DESIGN_REVISIONS: dict[str, int] = {}
+
+
+def _check_revision_conflict(
+    design_id: str | None,
+    expected_revision: int | None,
+) -> JSONResponse | None:
+    if not design_id or expected_revision is None:
+        return None
+    with _REVISION_LOCK:
+        current_rev = _DESIGN_REVISIONS.get(design_id)
+        if current_rev is not None and expected_revision != current_rev:
+            err = ErrorResponse(
+                error_code="STALE_DESIGN_REVISION",
+                message=(
+                    f"Design '{design_id}' is currently at revision {current_rev}; "
+                    f"expected revision {expected_revision} is stale."
+                ),
+                details=[f"current_revision={current_rev}", f"expected_revision={expected_revision}"],
+            )
+            return JSONResponse(status_code=status.HTTP_409_CONFLICT, content=err.model_dump())
+    return None
+
+
+def _advance_revision(design_id: str | None, expected_revision: int | None) -> int | None:
+    if not design_id:
+        return None
+    with _REVISION_LOCK:
+        base = _DESIGN_REVISIONS.get(design_id)
+        if base is None:
+            base = expected_revision if expected_revision is not None else 0
+        next_rev = base + 1
+        _DESIGN_REVISIONS[design_id] = next_rev
+        return next_rev
 
 _PROVIDER_EXCEPTIONS = (
     GeminiConfigurationError,
@@ -160,6 +197,10 @@ async def clarify_specification(
     Merge user clarification answers into an incomplete DesignSpecification while preserving
     existing context and re-running deterministic engineering validation.
     """
+    conflict_resp = _check_revision_conflict(request.design_id, request.expected_revision)
+    if conflict_resp is not None:
+        return conflict_resp
+
     non_empty_pairs = [
         (k.strip(), v.strip())
         for k, v in request.answers.items()
@@ -207,7 +248,21 @@ async def clarify_specification(
         )
         return JSONResponse(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, content=err.model_dump())
 
-    return _finalize_spec_for_response(updated_spec)
+    final_resp = _finalize_spec_for_response(updated_spec)
+    logger.info(
+        "endpoint=/clarify model_type=%s status=%s missing=%d",
+        final_resp.model_type,
+        final_resp.status,
+        len(final_resp.missing_parameters),
+    )
+    if request.design_id and final_resp.status != "invalid":
+        new_rev = _advance_revision(request.design_id, request.expected_revision)
+        return JSONResponse(
+            status_code=status.HTTP_200_OK,
+            content=final_resp.model_dump(),
+            headers={"X-Design-Id": request.design_id, "X-Design-Revision": str(new_rev)},
+        )
+    return final_resp
 
 
 @router.post(
@@ -307,6 +362,7 @@ async def generate_from_image(
     "/modify",
     response_model=DesignResponse,
     responses={
+        409: {"model": ErrorResponse},
         422: {"model": ErrorResponse},
         502: {"model": ErrorResponse},
         503: {"model": ErrorResponse},
@@ -320,6 +376,10 @@ async def modify_specification(
     Apply explicit parameter edits to an existing DesignSpecification, preserve unchanged
     parameters, and validate deterministically before returning the updated design.
     """
+    conflict_resp = _check_revision_conflict(request.design_id, request.expected_revision)
+    if conflict_resp is not None:
+        return conflict_resp
+
     try:
         updated_spec, _ = await asyncio.to_thread(
             service.apply_modification,
@@ -356,4 +416,17 @@ async def modify_specification(
             return JSONResponse(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, content=err.model_dump())
         checked = validation.specification
 
-    return DesignResponse.model_validate(checked.model_dump())
+    final_resp = DesignResponse.model_validate(checked.model_dump())
+    logger.info(
+        "endpoint=/modify model_type=%s status=%s",
+        final_resp.model_type,
+        final_resp.status,
+    )
+    if request.design_id:
+        new_rev = _advance_revision(request.design_id, request.expected_revision)
+        return JSONResponse(
+            status_code=status.HTTP_200_OK,
+            content=final_resp.model_dump(),
+            headers={"X-Design-Id": request.design_id, "X-Design-Revision": str(new_rev)},
+        )
+    return final_resp

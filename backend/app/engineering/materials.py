@@ -56,6 +56,16 @@ MATERIAL_CATALOG: dict[str, MaterialProperty] = {
         density_kg_m3=4500.0,
         note="Approximate nominal density for titanium alloys (~4,500 kg/m^3).",
     ),
+    "abs_plastic": MaterialProperty(
+        canonical_name="abs_plastic",
+        density_kg_m3=1040.0,
+        note="Approximate nominal density for ABS thermoplastic (~1,040 kg/m^3).",
+    ),
+    "abs": MaterialProperty(
+        canonical_name="abs_plastic",
+        density_kg_m3=1040.0,
+        note="Approximate nominal density for ABS thermoplastic (~1,040 kg/m^3).",
+    ),
 }
 
 

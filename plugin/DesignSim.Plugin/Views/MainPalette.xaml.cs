@@ -17,7 +17,8 @@ public partial class MainPalette : UserControl
     {
         InitializeComponent();
         var cadService = new CadIntegrationService(Dispatcher);
-        ViewModel = new MainViewModel(new ApiClient(), cadService);
+        var docProvider = new AutoCadDocumentContextProvider();
+        ViewModel = new MainViewModel(new ApiClient(), cadService, docProvider);
         DataContext = ViewModel;
         Loaded += MainPalette_Loaded;
     }
@@ -55,6 +56,46 @@ public partial class MainPalette : UserControl
     private async void SubmitClarificationButton_Click(object sender, RoutedEventArgs e)
     {
         await ViewModel.SubmitClarificationAsync();
+    }
+
+    private async void ValidateAndRegenerateButton_Click(object sender, RoutedEventArgs e)
+    {
+        await ViewModel.ValidateAndRegenerateAsync();
+    }
+
+    private async void ApplyModificationButton_Click(object sender, RoutedEventArgs e)
+    {
+        await ViewModel.ApplyModificationAsync();
+    }
+
+    private void ResetDesignButton_Click(object sender, RoutedEventArgs e)
+    {
+        ViewModel.ResetDesign();
+    }
+
+    private void ExportSpecificationButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.LastSuccessfulSpecification is null)
+        {
+            return;
+        }
+
+        string defaultName = string.IsNullOrWhiteSpace(ViewModel.LastSuccessfulSpecification.ModelType)
+            ? "design_specification.json"
+            : $"{ViewModel.LastSuccessfulSpecification.ModelType}_spec.json";
+
+        var dialog = new SaveFileDialog
+        {
+            Title = "Export Validated Design Specification",
+            Filter = "JSON Files (*.json)|*.json|All Files (*.*)|*.*",
+            FileName = defaultName,
+            DefaultExt = ".json"
+        };
+
+        if (dialog.ShowDialog() == true)
+        {
+            ViewModel.ExportSpecificationJson(dialog.FileName, out _);
+        }
     }
 
     private void CancelRequestButton_Click(object sender, RoutedEventArgs e)

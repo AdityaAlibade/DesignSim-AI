@@ -52,6 +52,8 @@ class PreprocessedSketchResult:
     feature_observations: SketchFeatureObservations = field(default_factory=SketchFeatureObservations)
     saved_artifacts: dict[str, str] = field(default_factory=dict)
     dimensions_extracted_from_pixels: bool = False
+    contrast_enhanced: bool = False
+    deskew_angle_deg: float = 0.0
 
 
 def load_sketch_metadata(image_path: str | Path) -> dict[str, int | str]:
@@ -141,6 +143,54 @@ def to_grayscale(image: np.ndarray) -> np.ndarray:
     if image.ndim == 2:
         return image.copy()
     return cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+
+
+def enhance_contrast_if_needed(
+    grayscale: np.ndarray,
+    *,
+    std_threshold: float = 35.0,
+) -> tuple[np.ndarray, bool]:
+    """Apply mild CLAHE contrast normalization only for washed-out low-contrast sketches."""
+    if float(np.std(grayscale)) >= std_threshold:
+        return grayscale, False
+    clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+    return clahe.apply(grayscale), True
+
+
+def deskew_if_tilted(
+    grayscale: np.ndarray,
+    *,
+    min_angle_deg: float = 0.5,
+    max_angle_deg: float = 12.0,
+) -> tuple[np.ndarray, float]:
+    """Conservatively deskew mildly tilted line-art sketches without distorting orthogonal views."""
+    inverted = cv2.bitwise_not(grayscale)
+    _, mask = cv2.threshold(inverted, 0, 255, cv2.THRESH_BINARY | cv2.THRESH_OTSU)
+    coords = np.column_stack(np.where(mask > 0))
+    if len(coords) < 25:
+        return grayscale, 0.0
+
+    rect = cv2.minAreaRect(coords[:, ::-1].astype(np.float32))
+    angle = float(rect[-1])
+    if angle < -45.0:
+        angle = 90.0 + angle
+    elif angle > 45.0:
+        angle = angle - 90.0
+
+    if abs(angle) < min_angle_deg or abs(angle) > max_angle_deg:
+        return grayscale, 0.0
+
+    height, width = grayscale.shape[:2]
+    center = (width / 2.0, height / 2.0)
+    matrix = cv2.getRotationMatrix2D(center, angle, 1.0)
+    rotated = cv2.warpAffine(
+        grayscale,
+        matrix,
+        (width, height),
+        flags=cv2.INTER_CUBIC,
+        borderMode=cv2.BORDER_REPLICATE,
+    )
+    return rotated, round(angle, 2)
 
 
 def reduce_noise(gray_image: np.ndarray, kernel_size: int = 5) -> np.ndarray:
@@ -302,7 +352,9 @@ def preprocess_sketch(
     bgr, meta = validate_and_load_image(image_source)
     resized = resize_preserving_aspect(bgr, max_dimension=max_dimension)
     gray = to_grayscale(resized)
-    blurred = reduce_noise(gray)
+    contrast_gray, contrast_enhanced = enhance_contrast_if_needed(gray)
+    aligned_gray, deskew_angle_deg = deskew_if_tilted(contrast_gray)
+    blurred = reduce_noise(aligned_gray)
     thresholded = apply_threshold(blurred)
     adaptive = apply_adaptive_threshold(blurred)
     edges = detect_edges(blurred)
@@ -318,7 +370,7 @@ def preprocess_sketch(
         edges_path = target_dir / "edges.png"
         thresh_path = target_dir / "threshold.png"
         cv2.imwrite(str(orig_path), bgr)
-        cv2.imwrite(str(gray_path), gray)
+        cv2.imwrite(str(gray_path), aligned_gray)
         cv2.imwrite(str(edges_path), edges)
         cv2.imwrite(str(thresh_path), thresholded)
         saved_artifacts = {
@@ -328,7 +380,7 @@ def preprocess_sketch(
             "threshold": str(thresh_path),
         }
 
-    proc_h, proc_w = gray.shape[:2]
+    proc_h, proc_w = aligned_gray.shape[:2]
     return PreprocessedSketchResult(
         source_name=str(meta["filename"]),
         original_width=int(meta["width"]),
@@ -337,7 +389,7 @@ def preprocess_sketch(
         processed_height=proc_h,
         image_format=str(meta["format"]),
         original_bgr=bgr,
-        grayscale=gray,
+        grayscale=aligned_gray,
         blurred=blurred,
         thresholded=thresholded,
         adaptive_threshold=adaptive,
@@ -346,4 +398,6 @@ def preprocess_sketch(
         feature_observations=features,
         saved_artifacts=saved_artifacts,
         dimensions_extracted_from_pixels=False,
+        contrast_enhanced=contrast_enhanced,
+        deskew_angle_deg=deskew_angle_deg,
     )

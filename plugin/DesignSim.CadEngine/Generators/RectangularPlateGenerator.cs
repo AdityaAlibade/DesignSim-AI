@@ -20,29 +20,45 @@ public sealed class RectangularPlateGenerator
             Solid3d? solid = null;
             try
             {
-                solid = Geometry3D.BuildBoxSolid(db, parameters.ToBoxParameters());
-                BooleanOperationService.ValidateSolidResult(solid, "Rectangular plate creation");
-
+                (solid, string summary, double expectedVolume, double measuredVolume) = BuildSolid(db, parameters);
                 ObjectId id = TransactionHelper.AppendToModelSpace(tr, modelSpace, solid);
-                double measuredVolume = solid.MassProperties.Volume;
-                double expectedVolume = GeometryVolumeCalculator.RectangularPlateVolume(
-                    parameters.Length,
-                    parameters.Width,
-                    parameters.Thickness);
-
                 solid = null;
 
-                return new CadOperationResult(
-                    id,
-                    "Solid3d",
-                    $"Created rectangular plate {parameters.Length} x {parameters.Width} x {parameters.Thickness} mm.",
-                    measuredVolume,
-                    expectedVolume);
+                return new CadOperationResult(id, "Solid3d", summary, measuredVolume, expectedVolume);
             }
             finally
             {
                 solid?.Dispose();
             }
         });
+    }
+
+    internal (Solid3d Solid, string Summary, double ExpectedVolume, double MeasuredVolume) BuildSolid(
+        Database db,
+        RectangularPlateParameters parameters)
+    {
+        GeometryValidator.ValidateRectangularPlate(parameters);
+
+        Solid3d? solid = null;
+        try
+        {
+            solid = Geometry3D.BuildBoxSolid(db, parameters.ToBoxParameters());
+            BooleanOperationService.ValidateSolidResult(solid, "Rectangular plate creation");
+
+            double measuredVolume = solid.MassProperties.Volume;
+            double expectedVolume = GeometryVolumeCalculator.RectangularPlateVolume(
+                parameters.Length,
+                parameters.Width,
+                parameters.Thickness);
+            string summary = $"Created rectangular plate {parameters.Length} x {parameters.Width} x {parameters.Thickness} mm.";
+
+            Solid3d owned = solid;
+            solid = null;
+            return (owned, summary, expectedVolume, measuredVolume);
+        }
+        finally
+        {
+            solid?.Dispose();
+        }
     }
 }

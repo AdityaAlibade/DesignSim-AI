@@ -24,6 +24,7 @@
     <Compile Include="..\DesignSim.CadEngine\Models\CadGenerationModels.cs" Link="Engine\CadGenerationModels.cs" />
     <Compile Include="..\DesignSim.CadEngine\Utilities\GeometryLimits.cs" Link="Engine\GeometryLimits.cs" />
     <Compile Include="..\DesignSim.CadEngine\Utilities\GeometryValidator.cs" Link="Engine\GeometryValidator.cs" />
+    <Compile Include="..\DesignSim.CadEngine\Utilities\PlacementValidator.cs" Link="Engine\PlacementValidator.cs" />
     <Compile Include="..\DesignSim.CadEngine\Services\CadSpecificationMapper.cs" Link="Engine\CadSpecificationMapper.cs" />
     <Compile Include="..\DesignSim.CadEngine\Validation\GeometryValidationService.cs" Link="Engine\GeometryValidationService.cs" />
   </ItemGroup>

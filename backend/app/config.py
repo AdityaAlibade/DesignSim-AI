@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     ollama_base_url: str = Field(default="http://127.0.0.1:11434")
     ollama_model: str = Field(default="")
     ai_timeout_seconds: int = Field(default=60, ge=1, le=600)
+    ai_debug_logging: bool = Field(default=False)
 
     @field_validator("ai_provider", mode="before")
     @classmethod

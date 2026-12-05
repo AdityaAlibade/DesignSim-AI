@@ -285,8 +285,45 @@ def validate_design_specification(spec: DesignSpecification) -> ValidationRespon
                                 f"Adjacent flange bolt holes overlap (chord distance {chord:.2f} mm <= diameter {bolt_dia:.2f} mm)."
                             )
 
+    elif normalized.model_type == "box":
+        for field_name in ("length", "width"):
+            val = getattr(p, field_name)
+            if val is None:
+                errors.append(f"Missing required parameter '{field_name}'.")
+            else:
+                _check_positive_finite_limit(val, field_name, errors)
+
+        z_dim = p.height if p.height is not None else p.thickness
+        if z_dim is None:
+            errors.append("Missing required parameter 'height' (or 'thickness') for box.")
+        else:
+            _check_positive_finite_limit(p.height, "height", errors)
+            _check_positive_finite_limit(p.thickness, "thickness", errors)
+
+        if (
+            p.height is not None
+            and p.thickness is not None
+            and abs(p.height - p.thickness) > GEOMETRY_TOLERANCE_MM
+        ):
+            errors.append(
+                f"Conflicting box dimensions: height ({p.height} mm) conflicts with thickness ({p.thickness} mm)."
+            )
+
+        if (
+            not errors
+            and p.length is not None
+            and p.width is not None
+            and z_dim is not None
+            and z_dim > 0
+        ):
+            if z_dim < THIN_WALL_WARNING_MM:
+                warnings.append(f"Very thin box wall thickness ({z_dim} mm) detected.")
+            aspect = max(p.length, p.width, z_dim) / min(p.length, p.width, z_dim)
+            if aspect > HIGH_ASPECT_RATIO_THRESHOLD:
+                warnings.append(f"Large box aspect ratio ({aspect:.1f}:1) detected.")
+
     else:
-        # mounting_plate, rectangular_plate, box
+        # mounting_plate, rectangular_plate
         for field_name in ("length", "width", "thickness"):
             val = getattr(p, field_name)
             if val is None:
@@ -307,12 +344,17 @@ def validate_design_specification(spec: DesignSpecification) -> ValidationRespon
                 warnings.append(f"Large plate aspect ratio ({aspect:.1f}:1) detected.")
 
     # 2. Mounting-plate / plate hole constraints
-    if p.hole_count is not None:
-        if p.hole_count < 0:
-            errors.append(f"Parameter 'hole_count' cannot be negative (got {p.hole_count}).")
-        elif p.hole_count > MAX_HOLE_COUNT:
+    effective_hole_count = (
+        p.hole_count
+        if p.hole_count is not None
+        else (len(p.hole_positions) if normalized.model_type == "mounting_plate" and p.hole_positions else None)
+    )
+    if effective_hole_count is not None:
+        if effective_hole_count < 0:
+            errors.append(f"Parameter 'hole_count' cannot be negative (got {effective_hole_count}).")
+        elif effective_hole_count > MAX_HOLE_COUNT:
             errors.append(
-                f"Parameter 'hole_count' ({p.hole_count}) exceeds safe modeling limit of {MAX_HOLE_COUNT}."
+                f"Parameter 'hole_count' ({effective_hole_count}) exceeds safe modeling limit of {MAX_HOLE_COUNT}."
             )
 
     if p.hole_diameter is not None:
@@ -321,14 +363,18 @@ def validate_design_specification(spec: DesignSpecification) -> ValidationRespon
     if p.edge_offset is not None and (math.isnan(p.edge_offset) or math.isinf(p.edge_offset) or p.edge_offset < 0):
         errors.append(f"Parameter 'edge_offset' cannot be negative (got {p.edge_offset}).")
 
-    if normalized.model_type == "mounting_plate" and (p.hole_count or 0) > 0 and (p.hole_count or 0) <= MAX_HOLE_COUNT:
+    if (
+        normalized.model_type == "mounting_plate"
+        and (effective_hole_count or 0) > 0
+        and (effective_hole_count or 0) <= MAX_HOLE_COUNT
+    ):
         if p.hole_diameter is None:
             errors.append("Missing required parameter 'hole_diameter' when hole_count > 0.")
         elif p.length is not None and p.width is not None and p.length > 0 and p.width > 0:
             centers, placement_errors = resolve_hole_centers(
                 p.length,
                 p.width,
-                int(p.hole_count or 0),
+                int(effective_hole_count or 0),
                 p.edge_offset,
                 p.hole_positions,
                 warnings=warnings,
@@ -368,6 +414,10 @@ def validate_design_specification(spec: DesignSpecification) -> ValidationRespon
                                 f"Hole {i + 1} and Hole {j + 1} overlap or touch "
                                 f"(center distance {dist:.2f} mm <= diameter {p.hole_diameter:.2f} mm)."
                             )
+
+                remaining_area = (p.length * p.width) - (len(centers) * math.pi * radius * radius)
+                if remaining_area <= GEOMETRY_TOLERANCE_MM:
+                    errors.append("Removed hole area leaves no positive remaining solid cross-section.")
 
     # 3. Non-blocking material advisory warnings
     if not normalized.material or normalized.material.strip().lower() == "unspecified":

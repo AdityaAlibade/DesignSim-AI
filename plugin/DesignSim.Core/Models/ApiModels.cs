@@ -22,6 +22,19 @@ public sealed class ClarificationRequest
 
     [JsonPropertyName("answers")]
     public Dictionary<string, string> Answers { get; set; } = new();
+
+    [JsonPropertyName("original_prompt")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OriginalPrompt { get; set; }
+}
+
+public sealed class ModificationRequest
+{
+    [JsonPropertyName("specification")]
+    public DesignSpecification Specification { get; set; } = new();
+
+    [JsonPropertyName("instruction")]
+    public string Instruction { get; set; } = string.Empty;
 }
 
 public sealed class AnalysisRequest
@@ -107,6 +120,9 @@ public sealed class AnalysisResponse
 
     [JsonPropertyName("estimated_mass_grams")]
     public double? EstimatedMassGrams { get; set; }
+
+    [JsonPropertyName("warnings")]
+    public List<string> Warnings { get; set; } = new();
 
     [JsonPropertyName("assumptions")]
     public List<string> Assumptions { get; set; } = new();

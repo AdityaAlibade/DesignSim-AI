@@ -133,16 +133,24 @@ def analyze_design(spec: DesignSpecification) -> AnalysisResponse:
     elif normalized.model_type in ("rectangular_plate", "box", "mounting_plate"):
         length = float(p.length or 0.0)
         width = float(p.width or 0.0)
-        thickness = float(p.thickness or 0.0)
+        z_dim = (
+            float(p.height if p.height is not None else (p.thickness or 0.0))
+            if normalized.model_type == "box"
+            else float(p.thickness or 0.0)
+        )
         area_mm2 = rectangular_area_mm2(length, width)
         area_meaning = "Gross rectangular XY footprint area (length * width)"
-        gross_vol = rectangular_solid_volume_mm3(length, width, thickness)
+        gross_vol = rectangular_solid_volume_mm3(length, width, z_dim)
 
-        hole_count = int(p.hole_count or 0)
+        hole_count = int(
+            p.hole_count
+            if p.hole_count is not None
+            else (len(p.hole_positions) if p.hole_positions else 0)
+        )
         if normalized.model_type == "mounting_plate" and hole_count > 0 and p.hole_diameter is not None:
             removed_vol = through_hole_removed_volume_mm3(
                 float(p.hole_diameter),
-                thickness,
+                z_dim,
                 hole_count,
             )
             assumptions.append(
@@ -152,7 +160,7 @@ def analyze_design(spec: DesignSpecification) -> AnalysisResponse:
             removed_vol = 0.0
 
         net_vol = gross_vol - removed_vol
-        assumptions.append(f"Bounding envelope: {length:.2f} x {width:.2f} x {thickness:.2f} mm.")
+        assumptions.append(f"Bounding envelope: {length:.2f} x {width:.2f} x {z_dim:.2f} mm.")
     else:
         raise EngineeringValidationError(
             [f"Engineering analysis is not supported for model_type '{normalized.model_type}'."]
@@ -161,9 +169,12 @@ def analyze_design(spec: DesignSpecification) -> AnalysisResponse:
     material_prop = lookup_material(normalized.material)
     density: float | None = None
     mass_g: float | None = None
+    mass_kg: float | None = None
     if material_prop is not None:
         density = material_prop.density_kg_m3
-        mass_g = round(estimated_mass_grams(net_vol, density), 6)
+        raw_mass_g = estimated_mass_grams(net_vol, density)
+        mass_g = round(raw_mass_g, 6)
+        mass_kg = round(raw_mass_g / 1000.0, 9)
         assumptions.append(material_prop.note)
     else:
         assumptions.append(
@@ -179,9 +190,11 @@ def analyze_design(spec: DesignSpecification) -> AnalysisResponse:
         gross_volume_mm3=round(gross_vol, 6),
         removed_volume_mm3=round(removed_vol, 6),
         net_volume_mm3=round(net_vol, 6),
+        volume_cm3=round(net_vol / 1000.0, 6),
         material=normalized.material,
         material_density_kg_m3=density,
         estimated_mass_grams=mass_g,
+        estimated_mass_kg=mass_kg,
         warnings=warnings,
         assumptions=assumptions,
     )

@@ -1,25 +1,39 @@
-"""Missing-dimension, conflict detection, follow-up clarification, and modification services."""
+"""Missing-dimension, conflict detection, multi-round clarification, and deterministic parameter modification."""
 
+import logging
 import math
 import re
+import time
+import uuid
 from typing import Any
 
 from pydantic import ValidationError
 
-from app.ai.json_parser import build_json_repair_prompt, sanitize_specification_payload
-from app.ai.material_normalizer import normalize_material
+from app.ai.diagnostics import AIInvocationTrace, ModificationPatch, emit_ai_diagnostic_log
+from app.ai.json_parser import (
+    JsonParseError,
+    build_json_repair_prompt,
+    parse_raw_json_object,
+    sanitize_specification_payload,
+)
+from app.ai.material_normalizer import detect_material_in_text, normalize_material
 from app.ai.prompt_templates import (
+    CLARIFICATION_SYSTEM_INSTRUCTION,
+    MODIFICATION_SYSTEM_INSTRUCTION,
     SYSTEM_INSTRUCTION,
     build_clarification_prompt,
+    build_modification_patch_repair_prompt,
     build_modification_prompt,
 )
 from app.ai.unit_normalizer import UNIT_TO_MM_FACTOR, canonicalize_unit, normalize_units_to_mm
 from app.schemas.design import DesignParameters, DesignSpecification
 
+logger = logging.getLogger("designsim.ai.clarification")
+
 REQUIRED_PARAMETERS_BY_MODEL: dict[str, tuple[str, ...]] = {
     "mounting_plate": ("length", "width", "thickness"),
     "rectangular_plate": ("length", "width", "thickness"),
-    "box": ("length", "width", "thickness"),
+    "box": ("length", "width"),
     "l_bracket": ("length", "width", "height", "thickness"),
     "circular_flange": ("outer_diameter", "thickness"),
     "cylinder": ("height",),
@@ -40,25 +54,93 @@ POSITIVE_DIMENSION_FIELDS = (
     "bolt_circle_diameter",
 )
 
+INTEGER_PARAMETER_FIELDS = {"hole_count", "bolt_hole_count"}
+SCALAR_EDITABLE_FIELDS = set(POSITIVE_DIMENSION_FIELDS) | INTEGER_PARAMETER_FIELDS | {"edge_offset"}
+
 _UNSUPPORTED_FEATURE_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bblind[\s_-]*holes?\b", re.IGNORECASE), "Blind holes are not yet supported (only through-holes)."),
     (re.compile(r"\bcounters(?:unk|ink)\b", re.IGNORECASE), "Countersunk holes are not yet supported (only plain cylindrical through-holes)."),
     (re.compile(r"\bcounterbor(?:e|ed)\b", re.IGNORECASE), "Counterbored holes are not yet supported (only plain cylindrical through-holes)."),
     (re.compile(r"\bhollow\s+(?:pipe|tube|cylinder)\b", re.IGNORECASE), "Hollow pipes/tubes cannot be mapped to a solid cylinder."),
+    (re.compile(r"\b(?:gear|gears|gear\s+mechanism|spur\s+gear|helical\s+gear|turbine|threaded|threads|screw\s+thread|knurl|chamfer|fillet)\b", re.IGNORECASE), "Complex mechanical features such as gears, threads, fillets, or chamfers are unsupported by current geometry builders."),
 ]
 
+_VAGUE_COMPARATIVE_PATTERN = re.compile(
+    r"\b(?:make\s+it|make\s+the\s+\w+|grow|shrink|enlarge|scale)\s+"
+    r"(?:bigger|smaller|larger|thicker|thinner|longer|shorter|wider|narrower|taller|normal\s+size)\b",
+    re.IGNORECASE,
+)
+
+_FIELD_TOKEN = (
+    r"outer[\s_]diameter|inner[\s_]diameter|bore[\s_]diameter|bolt[\s_]hole[\s_]diameter|"
+    r"bolt[\s_]circle[\s_]diameter|bolt[\s_]hole[\s_]count|hole[\s_]diameter|hole[\s_]count|"
+    r"edge[\s_]offset|length|width|thickness|height|radius|diameter|pcd"
+)
+_UNIT_TOKEN = r"millimetres?|millimeters?|mm|centimetres?|centimeters?|cm|metres?|meters?|m|inches?|inch|in"
+
+_PERCENT_DELTA_PATTERN = re.compile(
+    rf"(?P<verb>increase|grow|expand|add|decrease|reduce|shrink|subtract)\s+"
+    rf"(?:the\s+)?(?P<field>{_FIELD_TOKEN})\s+by\s+"
+    rf"(?P<val>[-+]?\d+(?:\.\d+)?)\s*(?:%|percent\b)",
+    re.IGNORECASE,
+)
+
+_RELATIVE_DELTA_PATTERN = re.compile(
+    rf"(?P<verb>increase|grow|expand|add|decrease|reduce|shrink|subtract)\s+"
+    rf"(?:the\s+)?(?P<field>{_FIELD_TOKEN})\s+by\s+"
+    rf"(?P<val>[-+]?\d+(?:\.\d+)?)(?!\s*(?:%|percent\b))\s*(?:(?P<unit>{_UNIT_TOKEN})\b)?",
+    re.IGNORECASE,
+)
+
+_IMPLICIT_PERCENT_PATTERN = re.compile(
+    rf"\b(?P<field>{_FIELD_TOKEN})\s+by\s+"
+    rf"(?P<val>[-+]?\d+(?:\.\d+)?)\s*(?:%|percent\b)",
+    re.IGNORECASE,
+)
+
+_IMPLICIT_RELATIVE_PATTERN = re.compile(
+    rf"\b(?P<field>{_FIELD_TOKEN})\s+by\s+"
+    rf"(?P<val>[-+]?\d+(?:\.\d+)?)(?!\s*(?:%|percent\b))\s*(?:(?P<unit>{_UNIT_TOKEN})\b)?",
+    re.IGNORECASE,
+)
+
+_POLARITY_VERB_PATTERN = re.compile(
+    r"\b(?P<verb>increase|grow|expand|add|decrease|reduce|shrink|subtract)\b",
+    re.IGNORECASE,
+)
+
 _EDIT_DIM_PATTERN = re.compile(
-    r"(?:change|set|update|increase|decrease|make|thickness|length|width|height|radius|diameter|hole_diameter|hole\s+diameter|edge_offset|edge\s+offset)?\s*"
-    r"(?P<field>length|width|thickness|height|radius|diameter|hole[\s_]diameter|edge[\s_]offset)\s*"
-    r"(?:is|=|:|to|should\s+be|be|of)?\s*(?P<val>[-+]?\d+(?:\.\d+)?)\s*"
-    r"(?P<unit>millimetres?|millimeters?|mm|centimetres?|centimeters?|cm|metres?|meters?|m|inches?|inch|in)?\b",
+    rf"(?:change|set|update|make)?\s*(?:the\s+)?(?P<field>{_FIELD_TOKEN})\s*"
+    rf"(?:to|is|=|:|should\s+be|be|of)?\s*(?P<val>[-+]?\d+(?:\.\d+)?)\s*"
+    rf"(?P<unit>{_UNIT_TOKEN})?\b",
+    re.IGNORECASE,
+)
+
+_POSTFIX_ADJ_PATTERN = re.compile(
+    rf"(?P<val>[-+]?\d+(?:\.\d+)?)\s*(?P<unit>{_UNIT_TOKEN})?\s+"
+    rf"(?P<adj>long|wide|thick|tall|high)\b",
     re.IGNORECASE,
 )
 
 _SINGLE_NUMBER_UNIT_PATTERN = re.compile(
-    r"^\s*(?P<val>[-+]?\d+(?:\.\d+)?)\s*(?P<unit>millimetres?|millimeters?|mm|centimetres?|centimeters?|cm|metres?|meters?|m|inches?|inch|in)?\s*$",
+    rf"^\s*(?:(?:make\s+it|it\s+is|set\s+to|should\s+be)\s+)?(?P<val>[-+]?\d+(?:\.\d+)?)\s*(?P<unit>{_UNIT_TOKEN})?\s*$",
     re.IGNORECASE,
 )
+
+_ADJ_TO_FIELD: dict[str, str] = {
+    "long": "length",
+    "wide": "width",
+    "thick": "thickness",
+    "tall": "height",
+    "high": "height",
+}
+
+
+def _canonical_param_name(raw_field: str) -> str:
+    key = raw_field.strip().lower().replace(" ", "_")
+    if key == "pcd":
+        return "bolt_circle_diameter"
+    return key
 
 
 def detect_semantic_conflicts(spec: DesignSpecification, source_prompt: str | None = None) -> list[str]:
@@ -72,6 +154,14 @@ def detect_semantic_conflicts(spec: DesignSpecification, source_prompt: str | No
                 conflicts.append(
                     f"Conflicting cylinder dimensions: radius={params.radius} {spec.units} "
                     f"(implied diameter {2.0 * params.radius} {spec.units}) conflicts with diameter={params.diameter} {spec.units}."
+                )
+
+    if spec.model_type == "box":
+        if params.height is not None and params.thickness is not None:
+            if abs(params.height - params.thickness) > 1e-4:
+                conflicts.append(
+                    f"Conflicting box dimensions: height={params.height} {spec.units} "
+                    f"conflicts with thickness={params.thickness} {spec.units}."
                 )
 
     if spec.model_type == "l_bracket":
@@ -121,6 +211,10 @@ def detect_missing_parameters(spec: DesignSpecification) -> list[str]:
     """Return required parameter keys that are None for the specification's model_type."""
     required = list(REQUIRED_PARAMETERS_BY_MODEL.get(spec.model_type, ()))
     params_dict = spec.parameters.model_dump()
+
+    if spec.model_type == "box":
+        if params_dict.get("height") is None and params_dict.get("thickness") is None:
+            required.append("height")
 
     if spec.model_type == "cylinder":
         if params_dict.get("radius") is None and params_dict.get("diameter") is None:
@@ -179,12 +273,12 @@ def apply_missing_dimension_checks(
     source_prompt: str | None = None,
 ) -> DesignSpecification:
     """Apply deterministic unsupported, invalid/conflict, and missing-dimension status checks."""
-    # Sanitize junk tokens & bogus 'units' entries first so LLM hallucinations cannot break status
     spec.missing_parameters = [
         item
         for item in spec.missing_parameters
         if item and item.strip().lower() not in {"none", "null", "n/a", "na", "units"}
     ]
+    had_missing_entries = bool(spec.missing_parameters)
 
     if spec.model_type == "unsupported":
         spec.status = "unsupported"
@@ -192,8 +286,12 @@ def apply_missing_dimension_checks(
 
     conflicts = detect_semantic_conflicts(spec, source_prompt=source_prompt)
     if conflicts:
-        # Unsupported sub-features like hollow pipe or blind hole -> unsupported; geometric conflicts -> invalid
-        is_unsupported_feature = any("not yet supported" in c.lower() or "hollow pipes" in c.lower() for c in conflicts)
+        is_unsupported_feature = any(
+            "not yet supported" in c.lower()
+            or "hollow pipes" in c.lower()
+            or "unsupported by current geometry" in c.lower()
+            for c in conflicts
+        )
         spec.status = "unsupported" if is_unsupported_feature else "invalid"
         spec.clarification_questions = conflicts
         return spec
@@ -207,23 +305,18 @@ def apply_missing_dimension_checks(
         ]
         return spec
 
-    missing = detect_missing_parameters(spec)
+    missing = sorted(set(detect_missing_parameters(spec)))
+    spec.missing_parameters = missing
     if missing:
         spec.status = "needs_clarification"
-        # Preserve only real schema missing fields
-        spec.missing_parameters = sorted(set(missing))
-        spec.clarification_questions = build_clarification_questions(
-            spec.missing_parameters, spec.units
-        )
+        spec.clarification_questions = build_clarification_questions(missing, spec.units)
         return spec
 
-    # If AI originally marked needs_clarification for spurious reasons (e.g. missing_parameters=["none"])
-    # while every required parameter is actually present and valid, normalize cleanly to ready!
-    if spec.status == "needs_clarification" and not spec.missing_parameters:
-        spec.status = "ready"
-        spec.clarification_questions = []
+    if spec.status == "needs_clarification":
+        if had_missing_entries or not spec.clarification_questions:
+            spec.status = "ready"
+            spec.clarification_questions = []
     elif spec.status == "ready":
-        spec.missing_parameters = []
         spec.clarification_questions = []
 
     return spec
@@ -235,53 +328,223 @@ def _convert_scalar_to_mm(value: float, unit_text: str | None) -> float:
     return round(float(value) * factor, 6)
 
 
+def _apply_patch_to_specification(
+    base: DesignSpecification,
+    patch: ModificationPatch,
+) -> tuple[DesignSpecification, list[str]]:
+    """Deterministically apply a validated ModificationPatch onto a deep-copied DesignSpecification."""
+    warnings: list[str] = []
+    updated = base.model_copy(deep=True)
+    params_dict = updated.parameters.model_dump()
+
+    for raw_key in (
+        list(patch.changes.keys())
+        + list(patch.relative_deltas.keys())
+        + list(patch.percentage_deltas.keys())
+    ):
+        clean_key = _canonical_param_name(raw_key)
+        if clean_key not in SCALAR_EDITABLE_FIELDS:
+            raise ValueError(f"Modification patch targeted unsupported or forbidden field '{raw_key}'.")
+
+    # 1. Absolute changes
+    for raw_key, raw_val in patch.changes.items():
+        key = _canonical_param_name(raw_key)
+        if raw_val is None:
+            params_dict[key] = None
+        elif key in INTEGER_PARAMETER_FIELDS:
+            params_dict[key] = int(round(float(raw_val)))
+        else:
+            params_dict[key] = _convert_scalar_to_mm(float(raw_val), patch.units)
+
+        if key == "bore_diameter":
+            params_dict["inner_diameter"] = params_dict[key]
+        elif key == "inner_diameter":
+            params_dict["bore_diameter"] = params_dict[key]
+
+    # 2. Relative deltas (+ / - offset in patch.units)
+    for raw_key, delta in patch.relative_deltas.items():
+        key = _canonical_param_name(raw_key)
+        current_val = params_dict.get(key)
+        if current_val is None:
+            updated.status = "needs_clarification"
+            updated.missing_parameters = sorted(set(updated.missing_parameters + [key]))
+            updated.clarification_questions = [
+                f"Cannot apply relative change to '{key}' because its current value is missing. Please state an exact target value in mm."
+            ]
+            return updated, warnings
+
+        if key in INTEGER_PARAMETER_FIELDS:
+            params_dict[key] = int(current_val) + int(round(float(delta)))
+        else:
+            delta_mm = _convert_scalar_to_mm(float(delta), patch.units)
+            params_dict[key] = round(float(current_val) + delta_mm, 6)
+
+    # 3. Percentage deltas (value * (1 + pct / 100))
+    for raw_key, pct in patch.percentage_deltas.items():
+        key = _canonical_param_name(raw_key)
+        current_val = params_dict.get(key)
+        if current_val is None:
+            updated.status = "needs_clarification"
+            updated.missing_parameters = sorted(set(updated.missing_parameters + [key]))
+            updated.clarification_questions = [
+                f"Cannot apply percentage change to '{key}' because its current value is missing. Please state an exact value."
+            ]
+            return updated, warnings
+
+        scaled = round(float(current_val) * (1.0 + (float(pct) / 100.0)), 6)
+        params_dict[key] = int(round(scaled)) if key in INTEGER_PARAMETER_FIELDS else scaled
+
+    # Resolve cylinder radius vs diameter cleanly if user modified only one of them
+    if updated.model_type == "cylinder":
+        changed_keys = {_canonical_param_name(k) for k in list(patch.changes) + list(patch.relative_deltas) + list(patch.percentage_deltas)}
+        if "radius" in changed_keys and "diameter" not in changed_keys:
+            params_dict["diameter"] = None
+        elif "diameter" in changed_keys and "radius" not in changed_keys:
+            params_dict["radius"] = None
+
+    updated.parameters = DesignParameters.model_validate(params_dict)
+    updated.units = "mm"
+
+    if patch.material is not None and patch.material.strip():
+        updated.material = normalize_material(patch.material)
+
+    updated.status = "ready"
+    return updated, warnings
+
+
 def _try_deterministic_parameter_updates(
     spec: DesignSpecification,
     answer: str,
-) -> tuple[dict[str, float] | None, list[str]]:
+) -> tuple[ModificationPatch | None, list[str]]:
     """
-    Parse explicit scalar field assignments or single scalar answer when unambiguous.
-    Returns (updates_in_mm, warnings). Returns (None, []) when LLM clarification should handle it.
+    Deterministically extract unambiguous scalar edits, relative changes, percentage changes,
+    postfix adjectives ('150 mm long and 80 mm wide'), and material changes into a ModificationPatch.
     """
     text = (answer or "").strip()
     if not text:
         return None, []
 
-    updates: dict[str, float] = {}
+    changes: dict[str, float | int | None] = {}
+    relative_deltas: dict[str, float] = {}
+    percentage_deltas: dict[str, float] = {}
     warnings: list[str] = []
 
-    # Case 1: Single missing parameter + bare scalar answer like "5 mm" or "0.5 cm" or "5"
+    # 1. Single bare number + optional unit when 1 missing parameter exists
     single_match = _SINGLE_NUMBER_UNIT_PATTERN.match(text)
     if single_match and len(spec.missing_parameters) == 1:
-        target_field = spec.missing_parameters[0]
+        target_field = _canonical_param_name(spec.missing_parameters[0])
         raw_val = float(single_match.group("val"))
         unit_text = single_match.group("unit")
         if unit_text is None:
             warnings.append(f"No unit stated for '{target_field}'; interpreted as '{spec.units}'.")
             unit_text = spec.units
-        updates[target_field] = _convert_scalar_to_mm(raw_val, unit_text)
-        return updates, warnings
+        val_mm = int(round(raw_val)) if target_field in INTEGER_PARAMETER_FIELDS else _convert_scalar_to_mm(raw_val, unit_text)
+        return ModificationPatch(operation="update_parameters", changes={target_field: val_mm}, units="mm"), warnings
 
-    # Case 2: Explicit named field updates, e.g. "Thickness is 5 mm, and change length to 120 mm."
-    for match in _EDIT_DIM_PATTERN.finditer(text):
-        field = match.group("field").strip().lower().replace(" ", "_")
-        raw_val = float(match.group("val"))
-        unit_text = match.group("unit")
-        if unit_text is None:
-            unit_text = spec.units
-        updates[field] = _convert_scalar_to_mm(raw_val, unit_text)
+    consumed_spans: list[tuple[int, int]] = []
 
-    if updates:
-        return updates, warnings
+    # 2. Percentage deltas ("increase the width by 25%")
+    for m in _PERCENT_DELTA_PATTERN.finditer(text):
+        consumed_spans.append(m.span())
+        field = _canonical_param_name(m.group("field"))
+        verb = m.group("verb").lower()
+        pct = float(m.group("val"))
+        signed_pct = -pct if verb in {"decrease", "reduce", "shrink", "subtract"} else pct
+        percentage_deltas[field] = signed_pct
+
+    # 3. Relative deltas ("increase the length by 20 mm") + compound follow-ons ("and length by 20 mm")
+    for m in _RELATIVE_DELTA_PATTERN.finditer(text):
+        if any(not (m.end() <= s or m.start() >= e) for s, e in consumed_spans):
+            continue
+        consumed_spans.append(m.span())
+        field = _canonical_param_name(m.group("field"))
+        verb = m.group("verb").lower()
+        raw_val = float(m.group("val"))
+        unit_text = m.group("unit") or spec.units
+        signed_mm = _convert_scalar_to_mm(raw_val, unit_text)
+        if verb in {"decrease", "reduce", "shrink", "subtract"}:
+            signed_mm = -signed_mm
+        relative_deltas[field] = signed_mm
+
+    def _prior_negative_polarity(pos: int) -> bool | None:
+        verbs = [vm.group("verb").lower() for vm in _POLARITY_VERB_PATTERN.finditer(text[:pos])]
+        if not verbs:
+            return None
+        return verbs[-1] in {"decrease", "reduce", "shrink", "subtract"}
+
+    for m in _IMPLICIT_PERCENT_PATTERN.finditer(text):
+        if any(not (m.end() <= s or m.start() >= e) for s, e in consumed_spans):
+            continue
+        is_neg = _prior_negative_polarity(m.start())
+        if is_neg is None:
+            continue
+        consumed_spans.append(m.span())
+        field = _canonical_param_name(m.group("field"))
+        pct = float(m.group("val"))
+        percentage_deltas[field] = -pct if is_neg else pct
+
+    for m in _IMPLICIT_RELATIVE_PATTERN.finditer(text):
+        if any(not (m.end() <= s or m.start() >= e) for s, e in consumed_spans):
+            continue
+        is_neg = _prior_negative_polarity(m.start())
+        if is_neg is None:
+            continue
+        consumed_spans.append(m.span())
+        field = _canonical_param_name(m.group("field"))
+        raw_val = float(m.group("val"))
+        unit_text = m.group("unit") or spec.units
+        signed_mm = _convert_scalar_to_mm(raw_val, unit_text)
+        relative_deltas[field] = -signed_mm if is_neg else signed_mm
+
+    # 4. Absolute field edits ("thickness to 8 mm", "hole diameter to 10 mm")
+    for m in _EDIT_DIM_PATTERN.finditer(text):
+        if any(not (m.end() <= s or m.start() >= e) for s, e in consumed_spans):
+            continue
+        consumed_spans.append(m.span())
+        field = _canonical_param_name(m.group("field"))
+        raw_val = float(m.group("val"))
+        unit_text = m.group("unit") or spec.units
+        changes[field] = (
+            int(round(raw_val))
+            if field in INTEGER_PARAMETER_FIELDS
+            else _convert_scalar_to_mm(raw_val, unit_text)
+        )
+
+    # 5. Postfix adjectives ("150 mm long and 80 mm wide", "60 mm high", "0.8 cm thick")
+    for m in _POSTFIX_ADJ_PATTERN.finditer(text):
+        if any(not (m.end() <= s or m.start() >= e) for s, e in consumed_spans):
+            continue
+        consumed_spans.append(m.span())
+        field = _ADJ_TO_FIELD[m.group("adj").lower()]
+        raw_val = float(m.group("val"))
+        unit_text = m.group("unit") or spec.units
+        changes[field] = _convert_scalar_to_mm(raw_val, unit_text)
+
+    # 6. Explicit material update ("Change the material to steel")
+    detected_material = detect_material_in_text(text)
+
+    if changes or relative_deltas or percentage_deltas or detected_material is not None:
+        return (
+            ModificationPatch(
+                operation="update_parameters",
+                changes=changes,
+                relative_deltas=relative_deltas,
+                percentage_deltas=percentage_deltas,
+                units="mm",
+                material=detected_material,
+            ),
+            warnings,
+        )
 
     return None, warnings
 
 
 class ClarificationService:
-    """Processes user clarification follow-ups while preserving original prompt & extracted fields."""
+    """Processes single- and multi-round user clarifications without losing existing design fields."""
 
-    def __init__(self, provider: Any | None = None) -> None:
+    def __init__(self, provider: Any | None = None, max_repair_attempts: int = 2) -> None:
         self._provider = provider
+        self._max_repair_attempts = max(0, max_repair_attempts)
 
     def apply_clarification(
         self,
@@ -289,32 +552,51 @@ class ClarificationService:
         previous_spec: DesignSpecification,
         user_answer: str,
     ) -> tuple[DesignSpecification, list[str]]:
+        if previous_spec is None:
+            raise ValueError("Previous design specification context is required for clarification.")
         if not isinstance(user_answer, str) or not user_answer.strip():
             raise ValueError("Clarification answer must be a non-empty string.")
 
+        request_id = uuid.uuid4().hex[:10]
+        started = time.perf_counter()
         base = previous_spec.model_copy(deep=True)
-        updates, warnings = _try_deterministic_parameter_updates(base, user_answer)
+        patch, warnings = _try_deterministic_parameter_updates(base, user_answer)
 
-        if updates is not None:
-            params_dict = base.parameters.model_dump()
-            for key, val in updates.items():
-                if key in params_dict or hasattr(base.parameters, key):
-                    params_dict[key] = val
-            base.parameters = DesignParameters.model_validate(params_dict)
-            base.units = "mm"
-            base.missing_parameters = [m for m in base.missing_parameters if m not in updates]
-            # Re-run deterministic checks cleanly; preserve existing status intent as ready unless still missing/invalid
-            base.status = "ready"
-            checked = apply_missing_dimension_checks(base, source_prompt=f"{original_prompt}\n{user_answer}")
-            return checked, warnings
+        if patch is not None:
+            merged_spec, patch_warnings = _apply_patch_to_specification(base, patch)
+            merged_spec.missing_parameters = [
+                m for m in base.missing_parameters if m not in patch.changes
+            ]
+            checked = apply_missing_dimension_checks(
+                merged_spec, source_prompt=f"{original_prompt}\n{user_answer}"
+            )
+            emit_ai_diagnostic_log(
+                AIInvocationTrace(
+                    request_id=request_id,
+                    operation="clarification",
+                    provider="deterministic",
+                    model="regex_patch",
+                    latency_ms=(time.perf_counter() - started) * 1000.0,
+                    parse_result="ok",
+                    schema_validation_result="ok",
+                    repair_attempts=0,
+                    final_status=checked.status,
+                ),
+                user_prompt=user_answer,
+                final_spec=checked.model_dump(),
+            )
+            return checked, warnings + patch_warnings
 
         if self._provider is None:
-            # Ambiguous text with no LLM provider configured: ask user cleanly instead of guessing
             ambiguous = base.model_copy(deep=True)
             ambiguous.status = "needs_clarification"
             ambiguous.clarification_questions = [
                 f"Clarification answer '{user_answer.strip()}' was ambiguous. "
-                + (" ".join(build_clarification_questions(base.missing_parameters, base.units)) if base.missing_parameters else "Please state numeric dimensions clearly.")
+                + (
+                    " ".join(build_clarification_questions(base.missing_parameters, base.units))
+                    if base.missing_parameters
+                    else "Please state numeric dimensions clearly."
+                )
             ]
             return ambiguous, ["Clarification answer could not be mapped unambiguously without guessing."]
 
@@ -324,95 +606,271 @@ class ClarificationService:
             missing_parameters=base.missing_parameters,
             user_answer=user_answer,
         )
-        raw_res = self._provider.generate_structured_json(
-            prompt=prompt,
-            system_instruction=SYSTEM_INSTRUCTION,
-            response_schema=DesignSpecification,
-        )
-        sanitized = sanitize_specification_payload(raw_res["parsed_json"])
-        try:
-            updated = DesignSpecification.model_validate(sanitized)
-        except ValidationError as exc:
-            repair_prompt = build_json_repair_prompt(str(sanitized), str(exc))
-            repaired = self._provider.generate_structured_json(
-                prompt=repair_prompt,
-                system_instruction=SYSTEM_INSTRUCTION,
-                response_schema=DesignSpecification,
-            )
-            updated = DesignSpecification.model_validate(sanitize_specification_payload(repaired["parsed_json"]))
+        updated, repair_count, raw_text = self._invoke_with_bounded_repair(prompt)
 
-        # Preserve immutable design identity / untouched parameters from previous_spec unless changed
+        # Preserve immutable design identity & existing non-null dimensions from previous_spec
         merged_params = base.parameters.model_dump()
         for k, v in updated.parameters.model_dump().items():
             if v is not None:
                 merged_params[k] = v
         updated.parameters = DesignParameters.model_validate(merged_params)
-        updated.material = normalize_material(updated.material, source_prompt=f"{original_prompt}\n{user_answer}")
+        if base.model_type != "unsupported":
+            updated.model_type = base.model_type
+
+        updated.material = normalize_material(
+            updated.material, source_prompt=f"{original_prompt}\n{user_answer}"
+        )
         if base.material != "unspecified" and updated.material == "unspecified":
             updated.material = base.material
 
         updated, unit_warnings = normalize_units_to_mm(updated, source_prompt=user_answer)
-        updated = apply_missing_dimension_checks(updated, source_prompt=f"{original_prompt}\n{user_answer}")
-        return updated, warnings + unit_warnings
+        checked = apply_missing_dimension_checks(
+            updated, source_prompt=f"{original_prompt}\n{user_answer}"
+        )
+        emit_ai_diagnostic_log(
+            AIInvocationTrace(
+                request_id=request_id,
+                operation="clarification",
+                provider=str(getattr(self._provider, "provider_name", "unknown")),
+                model=str(getattr(self._provider, "model_name", "")),
+                latency_ms=(time.perf_counter() - started) * 1000.0,
+                parse_result="ok",
+                schema_validation_result="ok",
+                repair_attempts=repair_count,
+                final_status=checked.status,
+            ),
+            system_prompt=CLARIFICATION_SYSTEM_INSTRUCTION,
+            user_prompt=prompt,
+            raw_response=raw_text,
+            final_spec=checked.model_dump(),
+        )
+        return checked, warnings + unit_warnings
+
+    def _invoke_with_bounded_repair(self, prompt: str) -> tuple[DesignSpecification, int, str]:
+        current_prompt = prompt
+        last_raw = ""
+        last_err = ""
+
+        for attempt in range(1 + self._max_repair_attempts):
+            raw_res = self._provider.generate_structured_json(
+                prompt=current_prompt,
+                system_instruction=CLARIFICATION_SYSTEM_INSTRUCTION,
+                response_schema=DesignSpecification,
+            )
+            last_raw = str(raw_res.get("raw_text") or "")
+            raw_payload = raw_res.get("parsed_json")
+            try:
+                if raw_payload is None:
+                    raw_payload = parse_raw_json_object(last_raw)
+                sanitized = sanitize_specification_payload(raw_payload)
+                return DesignSpecification.model_validate(sanitized), attempt, last_raw
+            except (JsonParseError, ValidationError, ValueError) as exc:
+                last_err = str(exc)
+                current_prompt = build_json_repair_prompt(last_raw or str(raw_payload), last_err)
+
+        raise ValueError(f"Clarification response failed schema validation after repair: {last_err}")
 
 
 class ModificationService:
-    """Foundation service for explicit incremental CAD edits (for future POST /modify)."""
+    """Contextual natural-language modification service using deterministic parameter patches."""
 
-    def __init__(self, provider: Any | None = None) -> None:
+    def __init__(self, provider: Any | None = None, max_repair_attempts: int = 2) -> None:
         self._provider = provider
+        self._max_repair_attempts = max(0, max_repair_attempts)
 
     def apply_modification(
         self,
-        existing_spec: DesignSpecification,
+        existing_spec: DesignSpecification | None,
         modification_request: str,
     ) -> tuple[DesignSpecification, list[str]]:
+        if existing_spec is None:
+            raise ValueError("Existing design specification context is required before modifying a design.")
         if not isinstance(modification_request, str) or not modification_request.strip():
             raise ValueError("Modification request must be a non-empty string.")
 
+        request_id = uuid.uuid4().hex[:10]
+        started = time.perf_counter()
+        text = modification_request.strip()
         base = existing_spec.model_copy(deep=True)
-        # Ensure we use deterministic field parsing first for explicit edits like "Increase thickness to 8 mm"
-        updates, warnings = _try_deterministic_parameter_updates(
-            base.model_copy(update={"missing_parameters": []}),
-            modification_request,
-        )
 
-        if updates is not None:
-            params_dict = base.parameters.model_dump()
-            for key, val in updates.items():
-                if key in params_dict or hasattr(base.parameters, key):
-                    params_dict[key] = val
-            base.parameters = DesignParameters.model_validate(params_dict)
-            base.units = "mm"
-            base.status = "ready"
-            checked = apply_missing_dimension_checks(base, source_prompt=modification_request)
-            return checked, warnings
+        # Reject modifying an unsupported base design cleanly without mutating caller state
+        if base.model_type == "unsupported":
+            res = base.model_copy(deep=True)
+            res.status = "unsupported"
+            res.clarification_questions = [
+                "Cannot modify an unsupported geometry specification. Create a supported CAD shape first."
+            ]
+            return res, ["Existing specification is unsupported."]
+
+        # 1. Explicit unsupported mechanism check (gears, threads, blind holes, etc.)
+        for pat, msg in _UNSUPPORTED_FEATURE_PATTERNS:
+            if pat.search(text):
+                res = base.model_copy(deep=True)
+                res.status = "unsupported"
+                res.clarification_questions = [msg]
+                emit_ai_diagnostic_log(
+                    AIInvocationTrace(
+                        request_id=request_id,
+                        operation="modification",
+                        provider="deterministic",
+                        model="unsupported_guard",
+                        latency_ms=(time.perf_counter() - started) * 1000.0,
+                        parse_result="ok",
+                        schema_validation_result="ok",
+                        final_status="unsupported",
+                    ),
+                    user_prompt=text,
+                )
+                return res, [msg]
+
+        # 2. Explicit vague/ambiguous comparative check with no numbers ("Make the plate bigger")
+        if _VAGUE_COMPARATIVE_PATTERN.search(text) and not re.search(r"\d", text):
+            res = base.model_copy(deep=True)
+            res.status = "needs_clarification"
+            res.clarification_questions = [
+                "Modification request is ambiguous. Specify which dimension(s) should change and by how much (e.g. 'Increase thickness to 8 mm' or 'Increase length by 20 mm')."
+            ]
+            return res, ["Ambiguous comparative modification; no scale factor fabricated."]
+
+        # 3. Deterministic NLP patch parsing (relative %, relative mm, multi-field, postfix, material)
+        det_patch, warnings = _try_deterministic_parameter_updates(base, text)
+        if det_patch is not None:
+            merged, patch_warnings = _apply_patch_to_specification(base, det_patch)
+            checked = apply_missing_dimension_checks(merged, source_prompt=text)
+            emit_ai_diagnostic_log(
+                AIInvocationTrace(
+                    request_id=request_id,
+                    operation="modification",
+                    provider="deterministic",
+                    model="regex_patch",
+                    latency_ms=(time.perf_counter() - started) * 1000.0,
+                    parse_result="ok",
+                    schema_validation_result="ok",
+                    final_status=checked.status,
+                ),
+                user_prompt=text,
+                final_spec=checked.model_dump(),
+            )
+            return checked, warnings + patch_warnings
 
         if self._provider is None:
             ambiguous = base.model_copy(deep=True)
             ambiguous.status = "needs_clarification"
             ambiguous.clarification_questions = [
-                f"Modification request '{modification_request.strip()}' is ambiguous. "
-                "Please specify the exact parameter name and numeric value (for example: 'thickness to 8 mm')."
+                f"Modification request '{text}' is ambiguous. "
+                "Please specify the exact parameter name and numeric value (for example: 'Increase thickness to 8 mm')."
             ]
             return ambiguous, ["Ambiguous modification request; preserved existing parameters."]
 
+        # 4. Structured AI ModificationPatch extraction + bounded repair + deterministic merge
+        base_json = base.model_dump_json()
         prompt = build_modification_prompt(
-            previous_spec_json=base.model_dump_json(),
-            modification_request=modification_request,
+            previous_spec_json=base_json,
+            modification_request=text,
         )
-        raw_res = self._provider.generate_structured_json(
-            prompt=prompt,
-            system_instruction=SYSTEM_INSTRUCTION,
-            response_schema=DesignSpecification,
+        patch, repair_count, raw_text = self._invoke_patch_with_repair(
+            prompt,
+            modification_request=text,
+            previous_spec_json=base_json,
         )
-        updated = DesignSpecification.model_validate(sanitize_specification_payload(raw_res["parsed_json"]))
 
-        merged_params = base.parameters.model_dump()
-        for k, v in updated.parameters.model_dump().items():
-            if v is not None:
-                merged_params[k] = v
-        updated.parameters = DesignParameters.model_validate(merged_params)
-        updated, unit_warnings = normalize_units_to_mm(updated, source_prompt=modification_request)
-        updated = apply_missing_dimension_checks(updated, source_prompt=modification_request)
-        return updated, warnings + unit_warnings
+        if patch.operation == "unsupported":
+            res = base.model_copy(deep=True)
+            res.status = "unsupported"
+            res.clarification_questions = patch.clarification_questions or [
+                patch.reason or "Requested modification is unsupported."
+            ]
+            return res, warnings
+
+        if patch.operation == "clarify":
+            res = base.model_copy(deep=True)
+            res.status = "needs_clarification"
+            res.clarification_questions = patch.clarification_questions or [
+                patch.reason or "Please specify which parameters should change and by how much."
+            ]
+            return res, warnings
+
+        if patch.operation == "invalid" and not patch.changes and not patch.relative_deltas and not patch.percentage_deltas:
+            res = base.model_copy(deep=True)
+            res.status = "invalid"
+            res.clarification_questions = patch.clarification_questions or [
+                patch.reason or "Requested modification produces invalid dimensions."
+            ]
+            return res, warnings
+
+        merged, patch_warnings = _apply_patch_to_specification(base, patch)
+        checked = apply_missing_dimension_checks(merged, source_prompt=text)
+        emit_ai_diagnostic_log(
+            AIInvocationTrace(
+                request_id=request_id,
+                operation="modification",
+                provider=str(getattr(self._provider, "provider_name", "unknown")),
+                model=str(getattr(self._provider, "model_name", "")),
+                latency_ms=(time.perf_counter() - started) * 1000.0,
+                parse_result="ok",
+                schema_validation_result="ok",
+                repair_attempts=repair_count,
+                final_status=checked.status,
+            ),
+            system_prompt=MODIFICATION_SYSTEM_INSTRUCTION,
+            user_prompt=prompt,
+            raw_response=raw_text,
+            final_spec=checked.model_dump(),
+        )
+        return checked, warnings + patch_warnings
+
+    def _invoke_patch_with_repair(
+        self,
+        prompt: str,
+        *,
+        modification_request: str = "",
+        previous_spec_json: str = "",
+    ) -> tuple[ModificationPatch, int, str]:
+        current_prompt = prompt
+        last_raw = ""
+        last_err = ""
+
+        for attempt in range(1 + self._max_repair_attempts):
+            raw_res = self._provider.generate_structured_json(
+                prompt=current_prompt,
+                system_instruction=MODIFICATION_SYSTEM_INSTRUCTION,
+                response_schema=ModificationPatch,
+            )
+            last_raw = str(raw_res.get("raw_text") or "")
+            raw_payload = raw_res.get("parsed_json")
+            try:
+                if raw_payload is None:
+                    raw_payload = parse_raw_json_object(last_raw)
+                if not isinstance(raw_payload, dict):
+                    raise ValueError("ModificationPatch output must be a JSON object.")
+                cleaned_patch = dict(raw_payload)
+                if cleaned_patch.get("units") is None:
+                    cleaned_patch["units"] = "mm"
+                if isinstance(cleaned_patch.get("operation"), str):
+                    cleaned_patch["operation"] = cleaned_patch["operation"].strip().lower()
+                patch = ModificationPatch.model_validate(cleaned_patch)
+                if (
+                    patch.operation == "update_parameters"
+                    and not patch.changes
+                    and not patch.relative_deltas
+                    and not patch.percentage_deltas
+                    and not (patch.material and patch.material.strip())
+                ):
+                    raise ValueError(
+                        "ModificationPatch with operation='update_parameters' must include at least one parameter edit, delta, or material change."
+                    )
+                # Verify all patch parameter keys exist in DesignParameters schema
+                for k in list(patch.changes) + list(patch.relative_deltas) + list(patch.percentage_deltas):
+                    if _canonical_param_name(k) not in SCALAR_EDITABLE_FIELDS:
+                        raise ValueError(f"Unauthorized patch field '{k}'.")
+                return patch, attempt, last_raw
+            except (JsonParseError, ValidationError, ValueError) as exc:
+                last_err = str(exc)
+                current_prompt = build_modification_patch_repair_prompt(
+                    last_raw or str(raw_payload),
+                    last_err,
+                    modification_request=modification_request,
+                    previous_spec_json=previous_spec_json,
+                )
+
+        raise ValueError(f"Modification output failed structured patch validation after repair: {last_err}")

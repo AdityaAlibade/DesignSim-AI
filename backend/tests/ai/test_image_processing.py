@@ -389,3 +389,46 @@ def test_sanitize_preserves_arbitrary_unknown_status_for_strict_validation() -> 
     )
     assert sanitized["status"] == "unknown_status_value"
 
+
+def test_day3_low_contrast_clahe_and_tilted_deskew_preserve_original(tmp_path: Path) -> None:
+    # 1. Low-contrast washed-out sketch (pixel std < 35)
+    low = Image.new("RGB", (400, 260), color=(145, 145, 145))
+    draw = ImageDraw.Draw(low)
+    draw.rectangle([50, 40, 350, 220], outline=(90, 90, 90), width=4)
+    low_path = tmp_path / "low_contrast.png"
+    low.save(low_path, format="PNG")
+    low_res = preprocess_sketch(low_path)
+    assert low_res.contrast_enhanced is True
+    assert low_res.contour_count > 0
+    # Original BGR remains unmodified washed-out values (~140 mean)
+    assert float(low_res.original_bgr.mean()) > 130.0
+
+    # 2. Tilted rectangle (~6 deg)
+    base = Image.new("RGB", (440, 320), color=(255, 255, 255))
+    draw_tilt = ImageDraw.Draw(base)
+    draw_tilt.rectangle([80, 70, 360, 250], outline=(0, 0, 0), width=5)
+    tilted = base.rotate(6.0, fillcolor=(255, 255, 255))
+    tilt_path = tmp_path / "tilted.png"
+    tilted.save(tilt_path, format="PNG")
+    tilt_res = preprocess_sketch(tilt_path)
+    assert abs(tilt_res.deskew_angle_deg) >= 0.5
+    assert tilt_res.contour_count > 0
+
+
+def test_day3_synthetic_l_bracket_and_conflicting_fixtures() -> None:
+    sketches_dir = Path(__file__).resolve().parents[3] / "test-data" / "sketches"
+    l_bracket = sketches_dir / "synthetic_l_bracket_80x50x60x5.png"
+    conflicting = sketches_dir / "synthetic_conflicting_dims_sketch.png"
+
+    assert l_bracket.exists(), f"Missing fixture: {l_bracket}"
+    assert conflicting.exists(), f"Missing fixture: {conflicting}"
+
+    res_e = preprocess_sketch(l_bracket)
+    assert res_e.contour_count > 0
+    assert res_e.feature_observations.dimensions_extracted_from_pixels is False
+
+    res_h = preprocess_sketch(conflicting)
+    assert res_h.contour_count > 0
+    assert res_h.feature_observations.dimensions_extracted_from_pixels is False
+
+

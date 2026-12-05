@@ -67,14 +67,18 @@ public sealed class CadEngineService
     public GeometryValidationResult ValidateSpecification(DesignSpecification? specification) =>
         _generationService.ValidateSpecification(specification);
 
-    public CadGenerationResult Generate(Document? document, DesignSpecification? specification) =>
-        _generationService.Generate(document, specification);
+    public CadGenerationResult Generate(
+        Document? document,
+        DesignSpecification? specification,
+        CadGenerationOptions? options = null) =>
+        _generationService.Generate(document, specification, options);
 
     public CadGenerationResult Regenerate(
         Document? document,
         DesignSpecification? specification,
-        ObjectId? previousEntityId = null) =>
-        _generationService.Regenerate(document, specification, previousEntityId);
+        ObjectId? previousEntityId = null,
+        CadGenerationOptions? options = null) =>
+        _generationService.Regenerate(document, specification, previousEntityId, options);
 
     public ObjectId GenerateFromSpecification(Document document, DesignSpecification specification)
     {

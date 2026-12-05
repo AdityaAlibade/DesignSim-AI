@@ -442,8 +442,32 @@ public static class CadSpecificationMapper
         }
 
         int boltCount = p.BoltHoleCount ?? p.HoleCount ?? GetExtraInt(p, "bolt_count") ?? 0;
-        double boltDiameter = p.BoltHoleDiameter ?? p.HoleDiameter ?? 0.0;
-        double boltCircleDiameter = p.BoltCircleDiameter ?? GetExtraDouble(p, "pcd") ?? GetExtraDouble(p, "pitch_circle_diameter") ?? 0.0;
+        double? boltDiameterOpt = p.BoltHoleDiameter ?? p.HoleDiameter;
+        double? boltCircleDiameterOpt = p.BoltCircleDiameter ?? GetExtraDouble(p, "pcd") ?? GetExtraDouble(p, "pitch_circle_diameter");
+
+        if (boltCount > 0)
+        {
+            if (!boltDiameterOpt.HasValue)
+            {
+                return (
+                    GeometryValidationResult.Fail(
+                        CadErrorCodes.MissingParameters,
+                        "'circular_flange' requires 'bolt_hole_diameter' when bolt_hole_count > 0."),
+                    null);
+            }
+
+            if (!boltCircleDiameterOpt.HasValue)
+            {
+                return (
+                    GeometryValidationResult.Fail(
+                        CadErrorCodes.MissingParameters,
+                        "'circular_flange' requires 'bolt_circle_diameter' when bolt_hole_count > 0."),
+                    null);
+            }
+        }
+
+        double boltDiameter = boltDiameterOpt ?? 0.0;
+        double boltCircleDiameter = boltCircleDiameterOpt ?? 0.0;
 
         var flange = new FlangeParameters(
             new Point3D(0, 0, 0),

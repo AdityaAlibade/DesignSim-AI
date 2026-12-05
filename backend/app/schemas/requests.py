@@ -38,6 +38,8 @@ class ClarificationRequest(BaseModel):
     specification: DesignSpecification
     answers: dict[str, str] = Field(default_factory=dict)
     original_prompt: str | None = Field(default=None, max_length=4000)
+    design_id: str | None = Field(default=None, max_length=128)
+    expected_revision: int | None = Field(default=None, ge=0)
 
 
 class ModificationRequest(BaseModel):
@@ -52,6 +54,8 @@ class ModificationRequest(BaseModel):
         max_length=2000,
         description="Explicit engineering parameter modification instruction.",
     )
+    design_id: str | None = Field(default=None, max_length=128)
+    expected_revision: int | None = Field(default=None, ge=0)
 
     @field_validator("instruction")
     @classmethod

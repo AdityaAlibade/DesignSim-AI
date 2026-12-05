@@ -36,6 +36,7 @@ public interface IApiClient : IDisposable
     Task<ApiResult<AnalysisResponse>> AnalyzeAsync(DesignSpecification specification, CancellationToken cancellationToken = default);
     Task<ApiResult<DesignSpecification>> GenerateFromImageAsync(string imagePath, string? additionalPrompt = null, CancellationToken cancellationToken = default);
     Task<ApiResult<DesignSpecification>> ClarifyAsync(DesignSpecification specification, Dictionary<string, string> answers, CancellationToken cancellationToken = default);
+    Task<ApiResult<DesignSpecification>> ClarifyAsync(DesignSpecification specification, Dictionary<string, string> answers, string? originalPrompt, CancellationToken cancellationToken = default);
     Task<ApiResult<DesignSpecification>> ModifyAsync(DesignSpecification specification, string instruction, CancellationToken cancellationToken = default);
 }
 
@@ -198,12 +199,20 @@ public sealed class ApiClient : IApiClient
     public Task<ApiResult<DesignSpecification>> ClarifyAsync(
         DesignSpecification specification,
         Dictionary<string, string> answers,
+        CancellationToken cancellationToken = default) =>
+        ClarifyAsync(specification, answers, originalPrompt: null, cancellationToken);
+
+    public Task<ApiResult<DesignSpecification>> ClarifyAsync(
+        DesignSpecification specification,
+        Dictionary<string, string> answers,
+        string? originalPrompt,
         CancellationToken cancellationToken = default)
     {
         var payload = new ClarificationRequest
         {
             Specification = specification,
-            Answers = answers
+            Answers = answers,
+            OriginalPrompt = string.IsNullOrWhiteSpace(originalPrompt) ? null : originalPrompt.Trim()
         };
         return SendAsync<DesignSpecification>(
             () => new HttpRequestMessage(HttpMethod.Post, "clarify")
@@ -219,7 +228,11 @@ public sealed class ApiClient : IApiClient
         string instruction,
         CancellationToken cancellationToken = default)
     {
-        var payload = new { specification, instruction };
+        var payload = new ModificationRequest
+        {
+            Specification = specification,
+            Instruction = instruction
+        };
         return SendAsync<DesignSpecification>(
             () => new HttpRequestMessage(HttpMethod.Post, "modify")
             {
@@ -349,8 +362,13 @@ public sealed class ApiClient : IApiClient
     {
         if (err is not null && !string.IsNullOrWhiteSpace(err.Message))
         {
-            string details = err.Details.Count > 0 ? $" ({string.Join("; ", err.Details)})" : string.Empty;
-            return $"{err.Message}{details}";
+            var cleanDetails = err.Details
+                .Select(SanitizeSingleLineDetail)
+                .Where(d => !string.IsNullOrWhiteSpace(d))
+                .Take(3)
+                .ToList();
+            string details = cleanDetails.Count > 0 ? $" ({string.Join("; ", cleanDetails)})" : string.Empty;
+            return $"{SanitizeSingleLineDetail(err.Message)}{details}";
         }
 
         if (!string.IsNullOrWhiteSpace(rawBody))
@@ -380,6 +398,24 @@ public sealed class ApiClient : IApiClient
             HttpStatusCode.GatewayTimeout => "HTTP 504: AI service request timed out.",
             _ => $"HTTP {(int)statusCode}: Backend request failed."
         };
+    }
+
+    private static string SanitizeSingleLineDetail(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return string.Empty;
+        }
+
+        if (raw.Contains("validation errors for DesignSpecification", StringComparison.OrdinalIgnoreCase) ||
+            raw.Contains("Traceback (most recent call last)", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Interpretation output failed schema contract validation.";
+        }
+
+        string firstLine = raw.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim()
+            ?? string.Empty;
+        return firstLine.Length <= 220 ? firstLine : firstLine[..217] + "...";
     }
 
     public void Dispose()

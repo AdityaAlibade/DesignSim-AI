@@ -161,6 +161,64 @@ public sealed class CadTestCommands
         ExecuteGenerationCommand("DSFLANGE", spec);
     }
 
+    [CommandMethod("DSREGENERATE")]
+    public void TestRegenerateSelectedSolid()
+    {
+        var doc = AcApp.DocumentManager.MdiActiveDocument;
+        if (doc is null)
+        {
+            return;
+        }
+
+        var promptOpts = new Autodesk.AutoCAD.EditorInput.PromptEntityOptions(
+            "\n[DesignSim CAD] Select a DesignSim 3D solid to regenerate (as 100x60x8 mm mounting plate): ");
+        promptOpts.SetRejectMessage("\nSelected object must be a 3D Solid.");
+        promptOpts.AddAllowedClass(typeof(Autodesk.AutoCAD.DatabaseServices.Solid3d), exactMatch: true);
+
+        var promptRes = doc.Editor.GetEntity(promptOpts);
+        if (promptRes.Status != Autodesk.AutoCAD.EditorInput.PromptStatus.OK)
+        {
+            doc.Editor.WriteMessage("\n[DesignSim CAD] DSREGENERATE cancelled.\n");
+            return;
+        }
+
+        var updatedSpec = new DesignSpecification
+        {
+            SchemaVersion = "1.0",
+            Status = "ready",
+            ModelType = "mounting_plate",
+            Units = "mm",
+            Material = "aluminium",
+            Parameters = new DesignParameters
+            {
+                Length = 100.0,
+                Width = 60.0,
+                Thickness = 8.0,
+                HoleCount = 4,
+                HoleDiameter = 8.0,
+                EdgeOffset = 10.0,
+            }
+        };
+
+        var engine = new CadEngineService();
+        CadGenerationResult result = engine.Regenerate(
+            doc,
+            updatedSpec,
+            promptRes.ObjectId,
+            new CadGenerationOptions(PreservePlacement: true, PreserveVisualProperties: true, Revision: 2));
+
+        if (!result.Success)
+        {
+            doc.Editor.WriteMessage(
+                $"\n[DesignSim CAD] DSREGENERATE failed [{result.ErrorCode}]: {result.ErrorMessage}\n");
+            return;
+        }
+
+        string volInfo = result.MeasuredVolume.HasValue ? $" | Measured Volume: {result.MeasuredVolume.Value:F2} mm^3" : string.Empty;
+        doc.Editor.WriteMessage(
+            $"\n[DesignSim CAD] DSREGENERATE replaced {result.PreviousEntityId} -> {result.EntityId} (PlacementPreserved={result.PlacementPreserved}){volInfo}\n");
+    }
+
     private static void ExecuteOperationCommand(
         string commandName,
         Func<Autodesk.AutoCAD.ApplicationServices.Document, CadEngineService, CadOperationResult> action)

@@ -4,11 +4,13 @@ from dataclasses import asdict
 import logging
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import cv2
 from pydantic import BaseModel, Field, ValidationError
 
 from app.ai.clarification import apply_missing_dimension_checks
+from app.ai.diagnostics import AIInvocationTrace, emit_ai_diagnostic_log
 from app.ai.image_processing import PreprocessedSketchResult, preprocess_sketch
 from app.ai.json_parser import (
     JsonParseError,
@@ -107,6 +109,8 @@ class VisionService:
             "processed_size": [preprocessed.processed_width, preprocessed.processed_height],
             "contour_count": preprocessed.contour_count,
             "dimensions_extracted_from_pixels": False,
+            "contrast_enhanced": preprocessed.contrast_enhanced,
+            "deskew_angle_deg": preprocessed.deskew_angle_deg,
         }
 
         request_preview = {
@@ -152,8 +156,10 @@ class VisionService:
         raw_text = ""
         spec: DesignSpecification | None = None
         repair_warnings: list[str] = []
+        repair_attempts = 0
 
         for attempt in range(1 + self._max_repair_attempts):
+            repair_attempts = attempt
             current_prompt = (
                 prompt
                 if attempt == 0
@@ -243,17 +249,39 @@ class VisionService:
         elif not spec.material:
             spec.material = "unspecified"
         spec = apply_missing_dimension_checks(spec, source_prompt=note_text or None)
+        all_warnings = repair_warnings + warnings
+        provider_name = str(provider_result.get("provider", self._provider.provider_name))
+        model_name = str(provider_result.get("model", self._provider.model_name))
+        latency_ms = float(provider_result.get("latency_ms", 0.0))
+
+        emit_ai_diagnostic_log(
+            AIInvocationTrace(
+                request_id=uuid4().hex[:12],
+                operation="sketch_vision",
+                provider=provider_name,
+                model=model_name,
+                latency_ms=latency_ms,
+                parse_result="ok",
+                schema_validation_result="ok",
+                repair_attempts=repair_attempts,
+                final_status=spec.status,
+            ),
+            system_prompt=SKETCH_SYSTEM_INSTRUCTION,
+            user_prompt=prompt,
+            raw_response=raw_text or provider_result.get("parsed_json"),
+            final_spec=spec.model_dump(mode="json"),
+        )
 
         return VisionInterpretationResult(
             status=spec.status,
-            provider=str(provider_result.get("provider", self._provider.provider_name)),
-            model=str(provider_result.get("model", self._provider.model_name)),
+            provider=provider_name,
+            model=model_name,
             supports_vision=True,
             image_metadata=image_meta,
             feature_observations=features_dict,
             multimodal_request_preview=request_preview,
             message="Sketch validated, preprocessed, and interpreted using vision-capable provider.",
-            warnings=repair_warnings + warnings,
+            warnings=all_warnings,
             specification=spec,
         )
 

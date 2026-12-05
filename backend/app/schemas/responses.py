@@ -27,6 +27,8 @@ class HealthResponse(BaseModel):
     gemini_model_configured: bool = False
     ollama_configured: bool = False
     provider_ready: bool | None = None
+    provider_available: bool | None = None
+    provider_status: str = ""
     environment: str = "development"
 
 
@@ -54,9 +56,11 @@ class AnalysisResponse(BaseModel):
     gross_volume_mm3: float
     removed_volume_mm3: float
     net_volume_mm3: float
+    volume_cm3: float | None = None
     material: str
     material_density_kg_m3: float | None = None
     estimated_mass_grams: float | None = None
+    estimated_mass_kg: float | None = None
     warnings: list[str] = Field(default_factory=list)
     assumptions: list[str] = Field(default_factory=list)
 

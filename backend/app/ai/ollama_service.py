@@ -77,15 +77,43 @@ _VISION_OLLAMA_SCHEMA: dict[str, Any] = {
 }
 
 
+_MODIFICATION_PATCH_OLLAMA_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "required": [
+        "operation",
+        "changes",
+        "relative_deltas",
+        "percentage_deltas",
+        "units",
+        "material",
+        "reason",
+        "clarification_questions",
+    ],
+    "additionalProperties": False,
+    "properties": {
+        "operation": {
+            "type": "string",
+            "enum": ["update_parameters", "clarify", "invalid", "unsupported"],
+        },
+        "changes": {"type": "object"},
+        "relative_deltas": {"type": "object"},
+        "percentage_deltas": {"type": "object"},
+        "units": {"type": "string", "enum": ["mm", "cm", "m", "in", "inch"]},
+        "material": {"type": ["string", "null"]},
+        "reason": {"type": ["string", "null"]},
+        "clarification_questions": {"type": "array", "items": {"type": "string"}},
+    },
+}
+
+
 def _strict_ollama_schema(
     response_schema: type[Any] | None,
     has_images: bool = False,
 ) -> LiteralOrSchema:
     """
-    For multimodal vision requests, enforce a compact flat JSON Schema constraining
-    status/model_type/units enums cleanly (preventing 'complete' or 'null' strings)
-    without deeply nested $defs/anyOf parameter unions.
-    For text requests, use lightweight 'json' grammar paired with Pydantic validation.
+    Use compact flat JSON schemas for vision requests and ModificationPatch edits
+    so Ollama constrains enums/top-level structure deterministically without nested $defs issues.
+    For general text requests, use lightweight 'json' grammar paired with Pydantic validation.
     """
     if has_images and response_schema is not None:
         return _VISION_OLLAMA_SCHEMA
