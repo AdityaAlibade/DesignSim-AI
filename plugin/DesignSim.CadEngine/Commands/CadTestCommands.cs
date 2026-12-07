@@ -219,6 +219,46 @@ public sealed class CadTestCommands
             $"\n[DesignSim CAD] DSREGENERATE replaced {result.PreviousEntityId} -> {result.EntityId} (PlacementPreserved={result.PlacementPreserved}){volInfo}\n");
     }
 
+    [CommandMethod("DSEXPORT")]
+    public void TestExportSelectedSolid()
+    {
+        var doc = AcApp.DocumentManager.MdiActiveDocument;
+        if (doc is null)
+        {
+            return;
+        }
+
+        var promptOpts = new Autodesk.AutoCAD.EditorInput.PromptEntityOptions(
+            "\n[DesignSim CAD] Select a DesignSim 3D solid to export as isolated DWG: ");
+        promptOpts.SetRejectMessage("\nSelected object must be a 3D Solid.");
+        promptOpts.AddAllowedClass(typeof(Autodesk.AutoCAD.DatabaseServices.Solid3d), exactMatch: true);
+
+        var promptRes = doc.Editor.GetEntity(promptOpts);
+        if (promptRes.Status != Autodesk.AutoCAD.EditorInput.PromptStatus.OK)
+        {
+            doc.Editor.WriteMessage("\n[DesignSim CAD] DSEXPORT cancelled.\n");
+            return;
+        }
+
+        string fileName = $"designsim_export_{DateTime.Now:yyyyMMdd_HHmmss}.dwg";
+        string outputPath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), fileName);
+        var engine = new CadEngineService();
+        CadExportResult exportResult = engine.ExportDesign(
+            doc,
+            promptRes.ObjectId,
+            outputPath,
+            CadExportFormat.Dwg,
+            overwrite: true);
+
+        if (!exportResult.Success)
+        {
+            doc.Editor.WriteMessage($"\n[DesignSim CAD] DSEXPORT failed [{exportResult.ErrorCode}]: {exportResult.ErrorMessage}\n");
+            return;
+        }
+
+        doc.Editor.WriteMessage($"\n[DesignSim CAD] DSEXPORT wrote {exportResult.ExportScope} ({exportResult.Format}) to: {exportResult.OutputPath}\n");
+    }
+
     private static void ExecuteOperationCommand(
         string commandName,
         Func<Autodesk.AutoCAD.ApplicationServices.Document, CadEngineService, CadOperationResult> action)

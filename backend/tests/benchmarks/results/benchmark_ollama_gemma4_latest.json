@@ -1,0 +1,392 @@
+{
+  "executed_at_utc": "2026-12-06T16:59:37.534716+00:00",
+  "provider": "ollama",
+  "model": "gemma4:latest",
+  "supports_vision": true,
+  "dataset_version": "day4-v1.0",
+  "prompt_version": "day4-v1",
+  "text": {
+    "skipped": false,
+    "executed": 12,
+    "raw_json_parse_success_pct": 100.0,
+    "final_schema_compliance_pct": 100.0,
+    "model_classification_accuracy_pct": 100.0,
+    "required_parameter_accuracy_pct": 100.0,
+    "exact_spec_match_pct": 100.0,
+    "missing_detection_accuracy_pct": 100.0,
+    "missing_precision_pct": 100.0,
+    "missing_recall_pct": 100.0,
+    "conflict_invalid_detection_pct": 100.0,
+    "unsupported_detection_pct": 100.0,
+    "hallucination_rate_pct": 0.0,
+    "repair_frequency_pct": 0.0,
+    "repair_success_rate_pct": null,
+    "provider_failure_rate_pct": 0.0,
+    "latency": {
+      "sample_count": 12,
+      "avg_ms": 1897.8,
+      "median_ms": 1820.3,
+      "p95_ms": 2913.9,
+      "cold_start_ms": 2232.7,
+      "warm_avg_ms": 1867.3
+    },
+    "details": [
+      {
+        "id": "T01_rect_plate",
+        "ok": true,
+        "ms": 2232.7,
+        "model": "rectangular_plate",
+        "status": "ready",
+        "missing": []
+      },
+      {
+        "id": "T02_mounting_plate",
+        "ok": true,
+        "ms": 1946.8,
+        "model": "mounting_plate",
+        "status": "ready",
+        "missing": []
+      },
+      {
+        "id": "T03_cylinder",
+        "ok": true,
+        "ms": 1557.6,
+        "model": "cylinder",
+        "status": "ready",
+        "missing": []
+      },
+      {
+        "id": "T04_l_bracket",
+        "ok": true,
+        "ms": 1638.6,
+        "model": "l_bracket",
+        "status": "ready",
+        "missing": []
+      },
+      {
+        "id": "T05_mixed_units",
+        "ok": true,
+        "ms": 1672.2,
+        "model": "rectangular_plate",
+        "status": "ready",
+        "missing": []
+      },
+      {
+        "id": "T06_incomplete_plate",
+        "ok": true,
+        "ms": 1964.0,
+        "model": "rectangular_plate",
+        "status": "needs_clarification",
+        "missing": [
+          "thickness"
+        ]
+      },
+      {
+        "id": "T07_conflicting_cylinder",
+        "ok": true,
+        "ms": 2190.9,
+        "model": "cylinder",
+        "status": "invalid",
+        "missing": []
+      },
+      {
+        "id": "T08_negative_thickness",
+        "ok": true,
+        "ms": 1693.8,
+        "model": "rectangular_plate",
+        "status": "invalid",
+        "missing": []
+      },
+      {
+        "id": "T09_unsupported_v8",
+        "ok": true,
+        "ms": 1373.7,
+        "model": "unsupported",
+        "status": "unsupported",
+        "missing": []
+      },
+      {
+        "id": "T10_non_default_135x75x7",
+        "ok": true,
+        "ms": 1599.0,
+        "model": "rectangular_plate",
+        "status": "ready",
+        "missing": []
+      },
+      {
+        "id": "T11_explicit_holes",
+        "ok": true,
+        "ms": 2913.9,
+        "model": "mounting_plate",
+        "status": "ready",
+        "missing": []
+      },
+      {
+        "id": "T12_circular_flange",
+        "ok": true,
+        "ms": 1990.4,
+        "model": "circular_flange",
+        "status": "ready",
+        "missing": []
+      }
+    ]
+  },
+  "vision": {
+    "skipped": false,
+    "executed": 10,
+    "raw_json_parse_success_pct": 100.0,
+    "final_schema_compliance_pct": 100.0,
+    "model_classification_accuracy_pct": 100.0,
+    "required_parameter_accuracy_pct": 80.0,
+    "exact_spec_match_pct": 80.0,
+    "hallucination_rate_pct": 0.0,
+    "provider_failure_rate_pct": 0.0,
+    "latency": {
+      "sample_count": 10,
+      "avg_ms": 1750.6,
+      "median_ms": 1637.1,
+      "p95_ms": 2431.1,
+      "cold_start_ms": 1385.8,
+      "warm_avg_ms": 1791.2
+    },
+    "details": [
+      {
+        "id": "V01_clean_rect_plate",
+        "sketch_kind": "synthetic_digital",
+        "ok": true,
+        "ms": 1385.8,
+        "model": "rectangular_plate",
+        "status": "ready",
+        "params": {
+          "length": 100.0,
+          "width": 60.0,
+          "thickness": 5.0
+        }
+      },
+      {
+        "id": "V02_clean_mounting_plate",
+        "sketch_kind": "synthetic_digital",
+        "ok": true,
+        "ms": 1443.9,
+        "model": "mounting_plate",
+        "status": "ready",
+        "params": {
+          "length": 100.0,
+          "width": 60.0,
+          "thickness": 5.0,
+          "hole_diameter": 8.0,
+          "hole_count": 4,
+          "edge_offset": 10.0
+        }
+      },
+      {
+        "id": "V03_plate_no_thickness",
+        "sketch_kind": "synthetic_digital",
+        "ok": true,
+        "ms": 1452.3,
+        "model": "rectangular_plate",
+        "status": "needs_clarification",
+        "params": {
+          "length": 100.0,
+          "width": 60.0
+        }
+      },
+      {
+        "id": "V04_undimensioned_plate",
+        "sketch_kind": "synthetic_digital",
+        "ok": true,
+        "ms": 1885.3,
+        "model": "rectangular_plate",
+        "status": "needs_clarification",
+        "params": {
+          "hole_count": 2
+        }
+      },
+      {
+        "id": "V05_handwritten_style_plate",
+        "sketch_kind": "synthetic_handwritten_style",
+        "ok": true,
+        "ms": 1330.4,
+        "model": "rectangular_plate",
+        "status": "ready",
+        "params": {
+          "length": 100.0,
+          "width": 60.0,
+          "thickness": 5.0
+        }
+      },
+      {
+        "id": "V06_ambiguous_blurry_thickness",
+        "sketch_kind": "synthetic_degraded_blur",
+        "ok": true,
+        "ms": 1409.4,
+        "model": "rectangular_plate",
+        "status": "needs_clarification",
+        "params": {
+          "length": 100.0,
+          "width": 60.0
+        }
+      },
+      {
+        "id": "V07_conflicting_dims_sketch",
+        "sketch_kind": "synthetic_digital",
+        "ok": true,
+        "ms": 2005.0,
+        "model": "rectangular_plate",
+        "status": "needs_clarification",
+        "params": {
+          "length": 120.0,
+          "width": 60.0,
+          "thickness": 5.0
+        }
+      },
+      {
+        "id": "V08_l_bracket_sketch",
+        "sketch_kind": "synthetic_digital",
+        "ok": false,
+        "ms": 1821.9,
+        "model": "l_bracket",
+        "status": "needs_clarification",
+        "params": {
+          "width": 60.0,
+          "thickness": 5.0
+        }
+      },
+      {
+        "id": "V09_unrecognizable_sketch",
+        "sketch_kind": "synthetic_digital",
+        "ok": true,
+        "ms": 2431.1,
+        "model": "unsupported",
+        "status": "unsupported",
+        "params": {}
+      },
+      {
+        "id": "V10_explicit_holes_sketch",
+        "sketch_kind": "synthetic_digital",
+        "ok": false,
+        "ms": 2341.1,
+        "model": "mounting_plate",
+        "status": "needs_clarification",
+        "params": {
+          "length": 100.0,
+          "width": 60.0,
+          "hole_diameter": 8.0,
+          "hole_count": 4,
+          "hole_positions": []
+        }
+      }
+    ]
+  },
+  "modification": {
+    "skipped": false,
+    "executed": 14,
+    "final_schema_compliance_pct": 100.0,
+    "modification_target_accuracy_pct": 100.0,
+    "unchanged_parameter_preservation_pct": 100.0,
+    "status_accuracy_pct": 100.0,
+    "provider_failure_rate_pct": 0.0,
+    "latency": {
+      "sample_count": 14,
+      "avg_ms": 0.5,
+      "median_ms": 0.6,
+      "p95_ms": 0.7,
+      "cold_start_ms": 0.6,
+      "warm_avg_ms": 0.5
+    },
+    "details": [
+      {
+        "id": "M01_abs_thickness_8",
+        "ok": true,
+        "ms": 0.6,
+        "status": "ready"
+      },
+      {
+        "id": "M02_rel_thickness_plus3",
+        "ok": true,
+        "ms": 0.6,
+        "status": "ready"
+      },
+      {
+        "id": "M03_pct_thickness_plus20",
+        "ok": true,
+        "ms": 0.5,
+        "status": "ready"
+      },
+      {
+        "id": "M04_double_thickness",
+        "ok": true,
+        "ms": 0.5,
+        "status": "ready"
+      },
+      {
+        "id": "M05_halve_thickness",
+        "ok": true,
+        "ms": 0.6,
+        "status": "ready"
+      },
+      {
+        "id": "M06_abs_length_120",
+        "ok": true,
+        "ms": 0.7,
+        "status": "ready"
+      },
+      {
+        "id": "M07_abs_hole_dia_10",
+        "ok": true,
+        "ms": 0.7,
+        "status": "ready"
+      },
+      {
+        "id": "M08_material_steel",
+        "ok": true,
+        "ms": 0.7,
+        "status": "ready"
+      },
+      {
+        "id": "M09_multi_length_thickness",
+        "ok": true,
+        "ms": 0.6,
+        "status": "ready"
+      },
+      {
+        "id": "M10_ambiguous_bigger",
+        "ok": true,
+        "ms": 0.1,
+        "status": "needs_clarification"
+      },
+      {
+        "id": "M11_ambiguous_stronger",
+        "ok": true,
+        "ms": 0.0,
+        "status": "needs_clarification"
+      },
+      {
+        "id": "M12_invalid_negative_thickness",
+        "ok": true,
+        "ms": 0.6,
+        "status": "invalid"
+      },
+      {
+        "id": "M13_invalid_hole_boundary",
+        "ok": true,
+        "ms": 0.7,
+        "status": "invalid"
+      },
+      {
+        "id": "M14_unsupported_fillet",
+        "ok": true,
+        "ms": 0.6,
+        "status": "unsupported"
+      }
+    ]
+  },
+  "overall_ai_latency": {
+    "sample_count": 22,
+    "avg_ms": 1830.9,
+    "median_ms": 1757.8,
+    "p95_ms": 2431.1,
+    "cold_start_ms": 2232.7,
+    "warm_avg_ms": 1811.8
+  }
+}

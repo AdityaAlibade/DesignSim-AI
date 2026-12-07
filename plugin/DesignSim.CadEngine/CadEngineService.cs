@@ -24,6 +24,7 @@ public sealed class CadEngineService
     private readonly LBracketGenerator _lBracketGenerator = new();
     private readonly FlangeGenerator _flangeGenerator = new();
     private readonly CadGenerationService _generationService = new();
+    private readonly CadExportService _exportService = new();
 
     public CadOperationResult CreateLine(Document document, LineParameters parameters) =>
         _geometry2D.CreateLine(document, parameters);
@@ -79,6 +80,39 @@ public sealed class CadEngineService
         ObjectId? previousEntityId = null,
         CadGenerationOptions? options = null) =>
         _generationService.Regenerate(document, specification, previousEntityId, options);
+
+    public CadGenerationResult RestoreRevision(
+        Document? document,
+        DesignSpecification? historicalSpecification,
+        ObjectId? currentEntityId,
+        int targetRevision,
+        CadGenerationOptions? options = null) =>
+        _generationService.RestoreRevision(document, historicalSpecification, currentEntityId, targetRevision, options);
+
+    public CadGenerationResult UndoLastGeometryChange(
+        Document? document,
+        DesignSpecification? previousSpecification,
+        ObjectId? currentEntityId,
+        int targetRevision,
+        CadGenerationOptions? options = null) =>
+        _generationService.UndoLastGeometryChange(document, previousSpecification, currentEntityId, targetRevision, options);
+
+    public CadEntityMetadata? TryReadEntityMetadata(Document? document, ObjectId entityId) =>
+        _generationService.TryReadEntityMetadata(document, entityId);
+
+    public CadExportResult ExportDesign(
+        Document? document,
+        ObjectId entityId,
+        string outputPath,
+        CadExportFormat format = CadExportFormat.Dwg,
+        bool overwrite = false) =>
+        _exportService.ExportEntity(document, entityId, outputPath, format, overwrite);
+
+    public CadExportResult SaveDrawingAs(
+        Document? document,
+        string outputPath,
+        bool overwrite = false) =>
+        _exportService.SaveDrawingAs(document, outputPath, overwrite);
 
     public ObjectId GenerateFromSpecification(Document document, DesignSpecification specification)
     {

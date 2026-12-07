@@ -21,6 +21,20 @@ class ImageValidationError(ValueError):
 
 
 @dataclass
+class ImageQualityReport:
+    """Deterministic OpenCV image quality indicators and actionable recovery guidance."""
+
+    is_acceptable: bool = True
+    issues: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    recovery_instructions: list[str] = field(default_factory=list)
+    laplacian_variance: float = 0.0
+    luminance_std: float = 0.0
+    edge_density_pct: float = 0.0
+    min_side_px: int = 0
+
+
+@dataclass
 class SketchFeatureObservations:
     """Non-metric visual hints extracted from OpenCV geometry contours (pixels only)."""
 
@@ -54,6 +68,7 @@ class PreprocessedSketchResult:
     dimensions_extracted_from_pixels: bool = False
     contrast_enhanced: bool = False
     deskew_angle_deg: float = 0.0
+    quality_report: ImageQualityReport = field(default_factory=ImageQualityReport)
 
 
 def load_sketch_metadata(image_path: str | Path) -> dict[str, int | str]:
@@ -217,6 +232,63 @@ def detect_edges(blurred_gray: np.ndarray, low_threshold: int = 50, high_thresho
     return cv2.Canny(blurred_gray, low_threshold, high_threshold)
 
 
+def assess_image_quality(
+    bgr: np.ndarray,
+    gray: np.ndarray,
+    edges: np.ndarray,
+    *,
+    contrast_enhanced: bool = False,
+    deskew_angle_deg: float = 0.0,
+) -> ImageQualityReport:
+    """Assess sketch readability deterministically without fabricating confidence scores."""
+    h, w = bgr.shape[:2]
+    min_side = min(h, w)
+    luminance_std = float(np.std(gray))
+    lap_var = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+    edge_density_pct = 100.0 * float(np.mean(edges > 0)) if edges.size > 0 else 0.0
+
+    issues: list[str] = []
+    warnings: list[str] = []
+    recovery: list[str] = []
+
+    if min_side < 32:
+        issues.append("very_low_resolution")
+        recovery.append("Upload a higher-resolution sketch image (at least 120x120 px) with legible dimensions.")
+
+    if luminance_std < 1.5 and edge_density_pct < 0.02:
+        issues.append("blank_or_uniform_image")
+        recovery.append("Uploaded image appears blank or lacks visible engineering geometry lines; upload a clear dimensioned sketch.")
+
+    if not issues and min_side < 120:
+        warnings.append(f"Low sketch resolution ({w}x{h}); small dimension numerals may be misread.")
+        recovery.append("Upload a clearer high-resolution sketch if dimension numbers are misread.")
+
+    if not issues and lap_var < 25.0 and edge_density_pct < 0.5:
+        warnings.append("Sketch appears blurry or out of focus; verify extracted dimensions carefully.")
+        recovery.append("Retake or upload a sharper image with legible labels.")
+
+    if contrast_enhanced:
+        warnings.append("Low initial contrast detected; applied mild CLAHE normalization.")
+
+    if abs(deskew_angle_deg) >= 0.5:
+        warnings.append(f"Detected slight sketch tilt ({deskew_angle_deg:+.2f} deg); retake from directly above for best accuracy.")
+
+    dark_ratio = float(np.mean(gray < 40)) if gray.size > 0 else 0.0
+    if not issues and dark_ratio > 0.65:
+        warnings.append("Heavy dark regions/shadows detected across sketch; ensure even lighting.")
+
+    return ImageQualityReport(
+        is_acceptable=len(issues) == 0,
+        issues=issues,
+        warnings=warnings,
+        recovery_instructions=recovery,
+        laplacian_variance=round(lap_var, 2),
+        luminance_std=round(luminance_std, 2),
+        edge_density_pct=round(edge_density_pct, 3),
+        min_side_px=min_side,
+    )
+
+
 def detect_contours(edge_image: np.ndarray) -> list[np.ndarray]:
     contours, _ = cv2.findContours(edge_image, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
     return list(contours)
@@ -360,6 +432,13 @@ def preprocess_sketch(
     edges = detect_edges(blurred)
     contours = detect_contours(edges)
     features = detect_sketch_features(blurred, edges)
+    quality_report = assess_image_quality(
+        bgr,
+        aligned_gray,
+        edges,
+        contrast_enhanced=contrast_enhanced,
+        deskew_angle_deg=deskew_angle_deg,
+    )
 
     saved_artifacts: dict[str, str] = {}
     if save_outputs:
@@ -400,4 +479,5 @@ def preprocess_sketch(
         dimensions_extracted_from_pixels=False,
         contrast_enhanced=contrast_enhanced,
         deskew_angle_deg=deskew_angle_deg,
+        quality_report=quality_report,
     )

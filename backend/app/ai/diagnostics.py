@@ -30,6 +30,7 @@ class ModificationPatch(BaseModel):
     percentage_deltas: dict[str, float] = Field(default_factory=dict)
     units: str = "mm"
     material: str | None = None
+    hole_positions: list[dict[str, float]] | None = None
     reason: str | None = None
     clarification_questions: list[str] = Field(default_factory=list)
 

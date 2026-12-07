@@ -66,8 +66,50 @@ _UNSUPPORTED_FEATURE_PATTERNS: list[tuple[re.Pattern[str], str]] = [
 ]
 
 _VAGUE_COMPARATIVE_PATTERN = re.compile(
-    r"\b(?:make\s+it|make\s+the\s+\w+|grow|shrink|enlarge|scale)\s+"
-    r"(?:bigger|smaller|larger|thicker|thinner|longer|shorter|wider|narrower|taller|normal\s+size)\b",
+    r"(?:\b(?:make\s+it|make\s+the\s+\w+|grow|shrink|enlarge|scale)\s+"
+    r"(?:bigger|smaller|larger|thicker|thinner|longer|shorter|wider|narrower|taller|stronger|lighter|normal\s+size)\b"
+    r"|\bmove\s+(?:the\s+)?holes?\s+(?:outward|inward|closer|farther|further)\b"
+    r"|\bimprove\s+(?:the\s+)?design\b)",
+    re.IGNORECASE,
+)
+
+_CORRECTION_MARKER_PATTERN = re.compile(
+    r"\b(?:actually|instead|rather|correct(?:ed)?\s+to|replace\s+with|override)\b",
+    re.IGNORECASE,
+)
+
+_INLINE_CONFLICT_DIM_PATTERN = re.compile(
+    r"(?:overall\s+|total\s+)?(?P<field>"
+    r"outer[\s_]diameter|inner[\s_](?:bore[\s_])?diameter|bore[\s_]diameter|bolt[\s_]hole[\s_]diameter|"
+    r"bolt[\s_]circle[\s_]diameter|hole[\s_]diameter|edge[\s_]offset|"
+    r"length|width|thickness|height|radius|diameter"
+    r")\s*"
+    r"(?:is|of|=|:|to)?\s*(?P<val>[-+]?\d+(?:\.\d+)?)\s*"
+    r"(?P<unit>millimetres?|millimeters?|mm|centimetres?|centimeters?|cm|metres?|meters?|m|inches?|inch|in)?\b",
+    re.IGNORECASE,
+)
+
+_DOUBLE_PATTERN = re.compile(
+    r"\bdouble\s+(?:the\s+)?(?P<field>"
+    r"outer[\s_]diameter|inner[\s_]diameter|bore[\s_]diameter|bolt[\s_]hole[\s_]diameter|"
+    r"bolt[\s_]circle[\s_]diameter|hole[\s_]diameter|edge[\s_]offset|length|width|thickness|height|radius|diameter"
+    r")\b",
+    re.IGNORECASE,
+)
+
+_HALVE_PATTERN = re.compile(
+    r"(?:\bhalve\s+(?:the\s+)?(?P<field>"
+    r"outer[\s_]diameter|inner[\s_]diameter|bore[\s_]diameter|bolt[\s_]hole[\s_]diameter|"
+    r"bolt[\s_]circle[\s_]diameter|hole[\s_]diameter|edge[\s_]offset|length|width|thickness|height|radius|diameter"
+    r")\b|\b(?:reduce|cut|decrease)\s+(?:the\s+)?(?P<field2>"
+    r"outer[\s_]diameter|inner[\s_]diameter|bore[\s_]diameter|bolt[\s_]hole[\s_]diameter|"
+    r"bolt[\s_]circle[\s_]diameter|hole[\s_]diameter|edge[\s_]offset|length|width|thickness|height|radius|diameter"
+    r")\s+(?:by\s+half|in\s+half)\b)",
+    re.IGNORECASE,
+)
+
+_HOLE_COORD_EDIT_PATTERN = re.compile(
+    r"\b(?:move|set|change|update)\s+hole\s+(?P<idx>\d+)\s+(?:to|at)\s*\(\s*(?P<x>[-+]?\d+(?:\.\d+)?)\s*,\s*(?P<y>[-+]?\d+(?:\.\d+)?)\s*\)(?:\s*(?P<unit>mm|cm|m|in|inch))?",
     re.IGNORECASE,
 )
 
@@ -137,10 +179,43 @@ _ADJ_TO_FIELD: dict[str, str] = {
 
 
 def _canonical_param_name(raw_field: str) -> str:
-    key = raw_field.strip().lower().replace(" ", "_")
+    key = re.sub(r"[\s_]+", "_", raw_field.strip().lower())
     if key == "pcd":
         return "bolt_circle_diameter"
+    if key == "inner_bore_diameter":
+        return "bore_diameter"
     return key
+
+
+def _detect_inline_prompt_conflicts(source_prompt: str | None) -> list[str]:
+    """
+    Detect contradictory values for the same dimension inside a single text/sketch note
+    when no explicit correction ('actually', 'instead') resolves them.
+    """
+    if not source_prompt or _CORRECTION_MARKER_PATTERN.search(source_prompt):
+        return []
+
+    observed: dict[str, list[tuple[float, str]]] = {}
+    for match in _INLINE_CONFLICT_DIM_PATTERN.finditer(source_prompt):
+        raw_field = _canonical_param_name(match.group("field"))
+        val = float(match.group("val"))
+        unit = canonicalize_unit(match.group("unit") or "mm")
+        mm_val = round(val * UNIT_TO_MM_FACTOR.get(unit, 1.0), 4)
+        label = f"{val:g} {unit}"
+        observed.setdefault(raw_field, []).append((mm_val, label))
+
+    conflicts: list[str] = []
+    for field, entries in observed.items():
+        distinct_mm: list[tuple[float, str]] = []
+        for mm_v, lbl in entries:
+            if not any(abs(mm_v - ex_v) <= 1e-4 for ex_v, _ in distinct_mm):
+                distinct_mm.append((mm_v, lbl))
+        if len(distinct_mm) >= 2:
+            labels = " vs ".join(lbl for _, lbl in distinct_mm)
+            conflicts.append(
+                f"Conflicting values detected for '{field}' ({labels}). Which value should be used?"
+            )
+    return conflicts
 
 
 def detect_semantic_conflicts(spec: DesignSpecification, source_prompt: str | None = None) -> list[str]:
@@ -284,6 +359,12 @@ def apply_missing_dimension_checks(
         spec.status = "unsupported"
         return spec
 
+    inline_conflicts = _detect_inline_prompt_conflicts(source_prompt)
+    if inline_conflicts:
+        spec.status = "needs_clarification"
+        spec.clarification_questions = inline_conflicts
+        return spec
+
     conflicts = detect_semantic_conflicts(spec, source_prompt=source_prompt)
     if conflicts:
         is_unsupported_feature = any(
@@ -313,7 +394,8 @@ def apply_missing_dimension_checks(
         return spec
 
     if spec.status == "needs_clarification":
-        if had_missing_entries or not spec.clarification_questions:
+        is_vague_prompt = bool(source_prompt and _VAGUE_COMPARATIVE_PATTERN.search(source_prompt))
+        if (had_missing_entries or not spec.clarification_questions or (source_prompt and not is_vague_prompt)):
             spec.status = "ready"
             spec.clarification_questions = []
     elif spec.status == "ready":
@@ -401,6 +483,19 @@ def _apply_patch_to_specification(
             params_dict["diameter"] = None
         elif "diameter" in changed_keys and "radius" not in changed_keys:
             params_dict["radius"] = None
+
+    if patch.hole_positions is not None:
+        converted_holes: list[dict[str, float]] = []
+        for pt in patch.hole_positions:
+            converted_holes.append(
+                {
+                    "x": _convert_scalar_to_mm(float(pt["x"]), patch.units),
+                    "y": _convert_scalar_to_mm(float(pt["y"]), patch.units),
+                }
+            )
+        params_dict["hole_positions"] = converted_holes
+        params_dict["hole_count"] = len(converted_holes)
+        params_dict["edge_offset"] = None
 
     updated.parameters = DesignParameters.model_validate(params_dict)
     updated.units = "mm"
@@ -520,10 +615,36 @@ def _try_deterministic_parameter_updates(
         unit_text = m.group("unit") or spec.units
         changes[field] = _convert_scalar_to_mm(raw_val, unit_text)
 
+    # 5b. Multiplier phrasing: "double the thickness", "halve the length", "reduce thickness by half"
+    for m in _DOUBLE_PATTERN.finditer(text):
+        consumed_spans.append(m.span())
+        field = _canonical_param_name(m.group("field"))
+        percentage_deltas[field] = 100.0
+
+    for m in _HALVE_PATTERN.finditer(text):
+        consumed_spans.append(m.span())
+        field = _canonical_param_name(m.group("field") or m.group("field2"))
+        percentage_deltas[field] = -50.0
+
+    # 5c. Explicit indexed hole coordinate update ("move hole 1 to (20, 20)")
+    hole_positions_patch: list[dict[str, float]] | None = None
+    for m in _HOLE_COORD_EDIT_PATTERN.finditer(text):
+        existing_holes = spec.parameters.hole_positions
+        idx = int(m.group("idx")) - 1
+        if existing_holes is None or idx < 0 or idx >= len(existing_holes):
+            return None, warnings
+        if hole_positions_patch is None:
+            hole_positions_patch = [{"x": float(p["x"]), "y": float(p["y"])} for p in existing_holes]
+        unit_text = m.group("unit") or spec.units
+        hole_positions_patch[idx] = {
+            "x": _convert_scalar_to_mm(float(m.group("x")), unit_text),
+            "y": _convert_scalar_to_mm(float(m.group("y")), unit_text),
+        }
+
     # 6. Explicit material update ("Change the material to steel")
     detected_material = detect_material_in_text(text)
 
-    if changes or relative_deltas or percentage_deltas or detected_material is not None:
+    if changes or relative_deltas or percentage_deltas or hole_positions_patch is not None or detected_material is not None:
         return (
             ModificationPatch(
                 operation="update_parameters",
@@ -532,6 +653,7 @@ def _try_deterministic_parameter_updates(
                 percentage_deltas=percentage_deltas,
                 units="mm",
                 material=detected_material,
+                hole_positions=hole_positions_patch,
             ),
             warnings,
         )

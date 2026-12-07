@@ -18,7 +18,7 @@ public sealed class PluginEntry : IExtensionApplication
 
     public void Terminate()
     {
-        // Clean up UI resources when AutoCAD exits if needed.
+        DesignSim.Plugin.Commands.PluginCommands.Cleanup();
     }
 }
 

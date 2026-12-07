@@ -943,6 +943,154 @@ async Task<int> RunAsync()
             commandsValid);
     }
 
+    // 14. Day 4 UI & Session Features: Health AI availability, Sketch Review (unlocked file), Hole Coordinates, Diff, History/Undo/Restore, 409 Conflict, and 501 Report
+    {
+        byte[] samplePng = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");
+        string sketchTemp = Path.Combine(Path.GetTempPath(), $"designsim_d4_sketch_{Guid.NewGuid():N}.png");
+        await File.WriteAllBytesAsync(sketchTemp, samplePng);
+
+        bool return409NextModify = false;
+        var handler = new StubHttpHandler(async (req, _) =>
+        {
+            string path = req.RequestUri!.AbsolutePath;
+            if (path == "/health")
+            {
+                return JsonResp(HttpStatusCode.OK, """{"status":"healthy","service":"DesignSim AI Backend","version":"0.1.0","ai_provider":"ollama","configured_model":"gemma4:latest","ollama_configured":true,"provider_ready":false,"provider_available":false,"provider_status":"unreachable"}""");
+            }
+            if (path == "/generate/image")
+            {
+                return JsonResp(HttpStatusCode.OK, """{"schema_version":"1.0","status":"ready","model_type":"mounting_plate","units":"mm","parameters":{"length":100,"width":60,"thickness":5,"hole_count":4,"hole_diameter":8,"edge_offset":10},"material":"aluminium","missing_parameters":[],"clarification_questions":[]}""");
+            }
+            if (path == "/validate")
+            {
+                string body = await req.Content!.ReadAsStringAsync();
+                return JsonResp(HttpStatusCode.OK, $"{{\"valid\":true,\"errors\":[],\"warnings\":[],\"specification\":{body}}}");
+            }
+            if (path == "/modify")
+            {
+                if (return409NextModify)
+                {
+                    return409NextModify = false;
+                    return JsonResp(HttpStatusCode.Conflict, """{"status":"error","error_code":"STALE_DESIGN_REVISION","message":"Design revision is stale.","details":[]}""");
+                }
+                string rawBody = await req.Content!.ReadAsStringAsync();
+                var modReq = JsonSerializer.Deserialize<ModificationRequest>(rawBody, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+                DesignSpecification next = modReq.Specification.DeepClone();
+                next.Parameters.Thickness = 8.0;
+                var resp = JsonResp(HttpStatusCode.OK, JsonSerializer.Serialize(next));
+                resp.Headers.Add("X-Design-Revision", "2");
+                return resp;
+            }
+            if (path == "/analyze")
+            {
+                string body = await req.Content!.ReadAsStringAsync();
+                double netVol = body.Contains("\"thickness\":8", StringComparison.OrdinalIgnoreCase) ? 46391.5046 : 28994.6904;
+                double mass = netVol * 2700.0 / 1_000_000.0;
+                return JsonResp(HttpStatusCode.OK, $"{{\"valid\":true,\"model_type\":\"mounting_plate\",\"units\":\"mm\",\"area_mm2\":6000,\"area_meaning\":\"Footprint\",\"gross_volume_mm3\":30000,\"removed_volume_mm3\":1005.31,\"net_volume_mm3\":{netVol.ToString(System.Globalization.CultureInfo.InvariantCulture)},\"material\":\"aluminium\",\"material_density_kg_m3\":2700,\"estimated_mass_grams\":{mass.ToString(System.Globalization.CultureInfo.InvariantCulture)},\"warnings\":[],\"assumptions\":[]}}");
+            }
+            if (path == "/report")
+            {
+                return JsonResp(HttpStatusCode.NotImplemented, """{"detail":"Engineering report endpoint scheduled for Day 5."}""");
+            }
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        using var api = new ApiClient("http://127.0.0.1:8000", handler);
+        var cad = new FakeCadService();
+        using var vm = new MainViewModel(api, cad);
+
+        // Health distinguishes backend alive vs AI unreachable
+        await vm.CheckBackendHealthAsync();
+        Assert("Day 4 Health: Distinguishes connected backend from unavailable AI provider",
+            vm.IsBackendConnected && !vm.IsAiProviderAvailable && vm.BackendStatusText.Contains("unavailable"));
+
+        // Select sketch into memory & verify zero file lock by deleting source before interpreting
+        vm.SelectSketch(sketchTemp);
+        Assert("Day 4 Sketch Preview: Loads preview thumbnail into memory",
+            vm.HasSketch && vm.SketchPreviewImage is not null);
+        // Copy temp sketch back right before upload while confirming prior read didn't lock file
+        File.Delete(sketchTemp);
+        await File.WriteAllBytesAsync(sketchTemp, samplePng);
+
+        try
+        {
+            // Interpret sketch for review -> Review stage pauses CAD & populates editable params
+            await vm.InterpretSketchForReviewAsync();
+            bool reviewedBeforeCad = vm.WorkflowStage == DesignWorkflowStage.ParametersExtractedReview &&
+                vm.IsReviewPending &&
+                vm.CanEditOrRegenerate &&
+                vm.EditThickness == "5" &&
+                cad.CallCount == 0;
+            Assert("Day 4 Sketch Review: Extracts validated parameters into draft before CAD generation", reviewedBeforeCad);
+
+            // Switch to editable explicit hole coordinates, edit, reject invalid coord, discard edits
+            vm.SwitchToExplicitHoleCoordinates();
+            vm.EditableHoleCoordinates[0].XText = "15";
+            bool explicitEdited = vm.HasExplicitHolePositions &&
+                vm.EditableHoleCoordinates.Count == 4 &&
+                vm.HasPendingDraftEdits;
+
+            vm.EditableHoleCoordinates[0].XText = "-5";
+            await vm.ValidateAndRegenerateAsync();
+            bool negativeHoleRejected = vm.HasDraftValidationError && cad.CallCount == 0;
+
+            vm.DiscardDraftEdits();
+            bool editsDiscarded = !vm.HasPendingDraftEdits && vm.EditThickness == "5" && vm.EditableHoleCoordinates.Count == 0;
+            Assert("Day 4 Parameter Editing: Explicit hole coords, invalid rejection, diff & DiscardDraftEdits work cleanly",
+                explicitEdited && negativeHoleRejected && editsDiscarded);
+
+            // Commit reviewed sketch -> Rev 1
+            await vm.ValidateAndRegenerateAsync();
+            bool rev1Committed = vm.DesignRevision == 1 && vm.RevisionHistory.Count == 1 && vm.LastSuccessfulSpecification?.Parameters.Thickness == 5;
+
+            // Modify -> Rev 2 (Thickness 5 -> 8) & verify Parameter Comparison Diff
+            vm.ModificationInstructionText = "Increase thickness to 8 mm.";
+            await vm.ApplyModificationAsync();
+            bool rev2Modified = vm.DesignRevision == 2 &&
+                vm.RevisionHistory.Count == 2 &&
+                vm.LastSuccessfulSpecification?.Parameters.Thickness == 8 &&
+                vm.ParameterDiffText.Contains("5 mm -> 8 mm", StringComparison.OrdinalIgnoreCase);
+            Assert("Day 4 Modification & Diff: Tracks Rev 2 and formats Parameter Comparison accurately", rev1Committed && rev2Modified);
+
+            // Stale 409 Conflict rollback preserves Rev 2
+            return409NextModify = true;
+            vm.ModificationInstructionText = "Increase length by 10 mm.";
+            await vm.ApplyModificationAsync();
+            Assert("Day 4 Concurrency: 409 Conflict preserves Rev 2 and previous committed spec",
+                vm.DesignRevision == 2 && vm.LastSuccessfulSpecification?.Parameters.Thickness == 8 && vm.RevisionHistory.Count == 2);
+
+            // Undo Last Modification -> restores thickness 5 as Rev 3
+            await vm.UndoLastModificationAsync();
+            Assert("Day 4 Undo Modification: Restores thickness 5 mm cleanly via Validate + Regenerate",
+                vm.DesignRevision == 3 && vm.LastSuccessfulSpecification?.Parameters.Thickness == 5 && vm.RevisionHistory.Count == 3);
+
+            // Restore Selected Revision (Rev 2) -> succeeds, then simulated CAD failure keeps current design intact
+            vm.SelectedRevisionEntry = vm.RevisionHistory[1];
+            await vm.RestoreSelectedRevisionAsync();
+            bool restoredRev2 = vm.DesignRevision == 4 && vm.LastSuccessfulSpecification?.Parameters.Thickness == 8;
+
+            cad.SimulateFailureNextCall = true;
+            vm.SelectedRevisionEntry = vm.RevisionHistory[0];
+            await vm.RestoreSelectedRevisionAsync();
+            bool failurePreservedRev4 = vm.CurrentState == SidebarState.ErrorOccurred &&
+                vm.DesignRevision == 4 &&
+                vm.LastSuccessfulSpecification?.Parameters.Thickness == 8;
+            Assert("Day 4 Revision Restore: Validates & restores selected revision and rolls back cleanly on CAD failure",
+                restoredRev2 && failurePreservedRev4);
+
+            // Honest HTTP 501 handling for POST /report + ClearInputs preserves committed geometry
+            var (reportOk, reportMsg) = await vm.ExportEngineeringReportAsync(Path.Combine(Path.GetTempPath(), "unused_report.json"));
+            vm.PromptText = "extra input to clear";
+            vm.ClearInputs();
+            Assert("Day 4 Report & ClearInputs: Handles 501 /report honestly and clears inputs without erasing tracked design",
+                !reportOk && reportMsg.Contains("501") && string.IsNullOrEmpty(vm.PromptText) && vm.DesignRevision == 4);
+        }
+        finally
+        {
+            if (File.Exists(sketchTemp)) File.Delete(sketchTemp);
+        }
+    }
+
     if (args.Contains("--live-backend", StringComparer.OrdinalIgnoreCase))
     {
         string targetLiveUrl = Environment.GetEnvironmentVariable("DESIGNSIM_BACKEND_URL") ?? "http://127.0.0.1:8000";
@@ -991,21 +1139,43 @@ async Task<int> RunAsync()
         liveVm.PromptText = "Create an aluminium mounting plate of length 100 mm, width 60 mm, thickness 5 mm with four 8 mm holes 10 mm from edges.";
         await liveVm.GenerateCadAsync();
         bool liveGenOk = liveVm.CurrentState == SidebarState.CadGeneratedSuccessfully && liveCad.CallCount == 1;
+        if (!liveGenOk)
+        {
+            Console.WriteLine($"  [DIAG] After GenerateCadAsync: state={liveVm.CurrentState} stage={liveVm.WorkflowStage} calls={liveCad.CallCount} msg={liveVm.StatusMessage}");
+        }
 
         liveVm.EditThickness = "8";
         await liveVm.ValidateAndRegenerateAsync();
-        Assert("Live HTTP MainViewModel: Generate + Validate & Regenerate thickness 5->8 passes end-to-end",
-            liveGenOk &&
+        bool liveRegenOk = liveGenOk &&
             liveVm.CurrentState == SidebarState.CadGeneratedSuccessfully &&
             liveVm.LastSuccessfulSpecification?.Parameters.Thickness == 8 &&
             liveVm.AnalysisNetVolumeDisplay.Contains("46,391.5046") &&
-            liveCad.CallCount == 2);
+            liveCad.CallCount == 2;
+        if (!liveRegenOk)
+        {
+            Console.WriteLine($"  [DIAG] After ValidateAndRegenerateAsync: state={liveVm.CurrentState} vol={liveVm.AnalysisNetVolumeDisplay} calls={liveCad.CallCount} err={liveVm.DraftValidationError} msg={liveVm.StatusMessage}");
+        }
+        Assert("Live HTTP MainViewModel: Generate + Validate & Regenerate thickness 5->8 passes end-to-end", liveRegenOk);
 
-        // Live modification via POST /modify
+        // Live modification via POST /modify & Undo + Report 501 check
         liveVm.ModificationInstructionText = "Increase the thickness to 10 mm.";
         await liveVm.ApplyModificationAsync();
-        Assert("Live HTTP MainViewModel: POST /modify responds cleanly without crashing",
-            liveVm.CurrentState is SidebarState.CadGeneratedSuccessfully or SidebarState.ValidationFailed or SidebarState.ErrorOccurred);
+        bool liveModOk = liveVm.CurrentState == SidebarState.CadGeneratedSuccessfully &&
+            liveVm.LastSuccessfulSpecification?.Parameters.Thickness == 10 &&
+            liveVm.RevisionHistory.Count >= 3;
+        if (!liveModOk)
+        {
+            Console.WriteLine($"  [DIAG] After ApplyModificationAsync: state={liveVm.CurrentState} t={liveVm.LastSuccessfulSpecification?.Parameters.Thickness} revCount={liveVm.RevisionHistory.Count} msg={liveVm.StatusMessage}");
+        }
+        await liveVm.UndoLastModificationAsync();
+        var (liveRepOk, liveRepMsg) = await liveVm.ExportEngineeringReportAsync();
+        bool liveSyncOk = liveVm.BackendSyncStatusText.Contains("Synced (SQLite", StringComparison.OrdinalIgnoreCase);
+        bool liveUndoRepOk = liveModOk && liveSyncOk && liveVm.LastSuccessfulSpecification?.Parameters.Thickness == 8 && liveRepOk && liveRepMsg.Contains("Received engineering report payload");
+        if (!liveUndoRepOk)
+        {
+            Console.WriteLine($"  [DIAG] After Undo/Report: t={liveVm.LastSuccessfulSpecification?.Parameters.Thickness} sync={liveVm.BackendSyncStatusText} repOk={liveRepOk} repMsg={liveRepMsg} msg={liveVm.StatusMessage}");
+        }
+        Assert("Live HTTP MainViewModel: POST /modify, Restore, SQLite /confirm sync, and /report (HTTP 200) behave cleanly", liveUndoRepOk);
     }
 
     Console.WriteLine($"\nSummary: {passed} passed, {failed} failed.");
@@ -1050,6 +1220,7 @@ sealed class FakeCadService : ICadIntegrationService
     public string? LastPreviousEntityId { get; private set; }
     public string? LastExpectedDocumentKey { get; private set; }
     public bool SimulatePreviousEntityDeletedNextCall { get; set; }
+    public bool SimulateFailureNextCall { get; set; }
 
     public CadGenerationOutcome GenerateGeometry(DesignSpecification specification) =>
         RegenerateGeometry(specification, expectedDocumentKey: null, previousEntityId: null);
@@ -1066,6 +1237,18 @@ sealed class FakeCadService : ICadIntegrationService
 
         bool wasMissing = SimulatePreviousEntityDeletedNextCall;
         SimulatePreviousEntityDeletedNextCall = false;
+
+        if (SimulateFailureNextCall)
+        {
+            SimulateFailureNextCall = false;
+            return new CadGenerationOutcome(
+                Succeeded: false,
+                IsUnsupported: false,
+                Message: "Simulated CAD transaction failure (original entity preserved).",
+                EntityId: previousEntityId,
+                DocumentKey: expectedDocumentKey);
+        }
+
         string entityId = $"({++_nextId})";
 
         return new CadGenerationOutcome(

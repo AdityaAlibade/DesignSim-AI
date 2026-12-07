@@ -22,6 +22,8 @@ public static class CadErrorCodes
     public const string ExtrusionFailed = "EXTRUSION_FAILED";
     public const string BooleanOperationFailed = "BOOLEAN_OPERATION_FAILED";
     public const string TransactionFailed = "TRANSACTION_FAILED";
+    public const string RevisionRestoreFailed = "REVISION_RESTORE_FAILED";
+    public const string ExportFailed = "EXPORT_FAILED";
     public const string CadOperationFailed = "CAD_OPERATION_FAILED";
 }
 
@@ -66,7 +68,36 @@ public sealed record CadGenerationOptions(
     bool PreserveVisualProperties = true,
     bool AllowMissingEntityRecovery = false,
     int Revision = 1,
-    string? DesignId = null);
+    string? DesignId = null,
+    bool AllowUnitlessDrawing = true,
+    bool SkipReplacementIfGeometryUnchanged = true);
+
+public enum CadExportFormat
+{
+    Dwg,
+    Dxf
+}
+
+public sealed record CadEntityMetadata(
+    string SchemaVersion,
+    string ModelType,
+    string Units,
+    string Material,
+    int Revision,
+    string? DesignId,
+    double ExpectedVolume,
+    Point3D CanonicalCentroid,
+    PlacementTransform Placement,
+    string GeometrySignature);
+
+public sealed record CadExportResult(
+    bool Success,
+    string OutputPath,
+    CadExportFormat Format,
+    string ExportScope,
+    string? EntityId,
+    string? ErrorCode,
+    string? ErrorMessage);
 
 /// <summary>
 /// Structured outcome of pre-CAD specification and parameter validation.
@@ -126,7 +157,14 @@ public sealed record CadGenerationResult(
     bool PlacementPreserved = false,
     bool PreviousEntityMissing = false,
     string? DocumentKey = null,
-    int Revision = 0)
+    int Revision = 0,
+    string? OperationId = null,
+    string? DesignId = null,
+    string? Material = null,
+    bool GeometryReplaced = true,
+    PlacementTransform? AppliedPlacement = null,
+    bool OriginalGeometryPreserved = false,
+    double? VolumeDeviationMm3 = null)
 {
     public static CadGenerationResult Succeeded(
         string modelType,
@@ -142,7 +180,14 @@ public sealed record CadGenerationResult(
         bool placementPreserved = false,
         bool previousEntityMissing = false,
         string? documentKey = null,
-        int revision = 0)
+        int revision = 0,
+        string? operationId = null,
+        string? designId = null,
+        string? material = null,
+        bool geometryReplaced = true,
+        PlacementTransform? appliedPlacement = null,
+        bool originalGeometryPreserved = false,
+        double? volumeDeviationMm3 = null)
     {
         IReadOnlyList<string> ids = additionalEntityIds is { Count: > 0 }
             ? additionalEntityIds
@@ -165,7 +210,14 @@ public sealed record CadGenerationResult(
             PlacementPreserved: placementPreserved,
             PreviousEntityMissing: previousEntityMissing,
             DocumentKey: documentKey,
-            Revision: revision);
+            Revision: revision,
+            OperationId: operationId,
+            DesignId: designId,
+            Material: material,
+            GeometryReplaced: geometryReplaced,
+            AppliedPlacement: appliedPlacement,
+            OriginalGeometryPreserved: originalGeometryPreserved,
+            VolumeDeviationMm3: volumeDeviationMm3);
     }
 
     public static CadGenerationResult Failed(
@@ -176,7 +228,10 @@ public sealed record CadGenerationResult(
         string? previousEntityId = null,
         bool previousEntityMissing = false,
         string? documentKey = null,
-        int revision = 0) =>
+        int revision = 0,
+        string? operationId = null,
+        string? designId = null,
+        bool originalGeometryPreserved = false) =>
         new(
             Success: false,
             ModelType: modelType,
@@ -194,5 +249,8 @@ public sealed record CadGenerationResult(
             PlacementPreserved: false,
             PreviousEntityMissing: previousEntityMissing,
             DocumentKey: documentKey,
-            Revision: revision);
+            Revision: revision,
+            OperationId: operationId,
+            DesignId: designId,
+            OriginalGeometryPreserved: originalGeometryPreserved);
 }

@@ -8,9 +8,9 @@ from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from app.api.planned import planned_router
 from app.api.routes import router
 from app.config import get_settings
+from app.db.database import DatabaseError, initialize_database
 from app.schemas.responses import ErrorResponse
 
 
@@ -35,6 +35,11 @@ async def lifespan(application: FastAPI):
         settings.ai_provider,
         settings.ollama_model if settings.ai_provider == "ollama" else settings.gemini_model,
     )
+    try:
+        schema_ver = initialize_database()
+        logger.info("SQLite database initialized (schema_version=%d)", schema_ver)
+    except DatabaseError as exc:
+        logger.error("SQLite initialization warning: %s", exc)
     try:
         yield
     finally:
@@ -107,7 +112,6 @@ def create_app() -> FastAPI:
         )
 
     application.include_router(router)
-    application.include_router(planned_router)
     return application
 
 

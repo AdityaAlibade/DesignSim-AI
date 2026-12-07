@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Globalization;
 using System.Windows.Media;
 using DesignSim.Core.Models;
@@ -11,10 +12,265 @@ public enum DesignWorkflowStage
 {
     Draft,
     ClarificationRequired,
+    ParametersExtractedReview,
     Validated,
     Generated,
     ModifiedAwaitingValidation,
     FailedOperation
+}
+
+/// <summary>
+/// Bindable X/Y coordinate pair for explicit mounting-plate hole editing in the UI.
+/// </summary>
+public sealed class EditableHoleCoordinateItem : INotifyPropertyChanged
+{
+    private string _xText;
+    private string _yText;
+    private readonly Action _onEdited;
+
+    public EditableHoleCoordinateItem(int holeNumber, double x, double y, Action onEdited)
+        : this(holeNumber, FormatNum(x), FormatNum(y), onEdited)
+    {
+    }
+
+    public EditableHoleCoordinateItem(int holeNumber, string xText, string yText, Action onEdited)
+    {
+        HoleNumber = holeNumber;
+        _xText = xText;
+        _yText = yText;
+        _onEdited = onEdited;
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public int HoleNumber { get; }
+    public string HoleLabel => $"Hole {HoleNumber} (X, Y mm):";
+
+    public string XText
+    {
+        get => _xText;
+        set
+        {
+            if (_xText != value)
+            {
+                _xText = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(XText)));
+                _onEdited();
+            }
+        }
+    }
+
+    public string YText
+    {
+        get => _yText;
+        set
+        {
+            if (_yText != value)
+            {
+                _yText = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(YText)));
+                _onEdited();
+            }
+        }
+    }
+
+    private static string FormatNum(double v) => v.ToString("0.######", CultureInfo.InvariantCulture);
+}
+
+/// <summary>
+/// Immutable snapshot of a committed design revision in the current AutoCAD session.
+/// </summary>
+public sealed class DesignRevisionEntry
+{
+    public DesignRevisionEntry(
+        int revision,
+        DateTimeOffset timestamp,
+        string operationType,
+        string summary,
+        string? instruction,
+        DesignSpecification specification,
+        AnalysisResponse? analysis,
+        bool isCurrent,
+        string? backendRevisionId = null)
+    {
+        Revision = revision;
+        Timestamp = timestamp;
+        OperationType = operationType;
+        Summary = summary;
+        Instruction = instruction;
+        Specification = specification.DeepClone();
+        Analysis = analysis;
+        IsCurrent = isCurrent;
+        BackendRevisionId = backendRevisionId;
+    }
+
+    public int Revision { get; }
+    public DateTimeOffset Timestamp { get; }
+    public string OperationType { get; }
+    public string Summary { get; }
+    public string? Instruction { get; }
+    public DesignSpecification Specification { get; }
+    public AnalysisResponse? Analysis { get; }
+    public bool IsCurrent { get; set; }
+    public string? BackendRevisionId { get; set; }
+
+    public string DisplayTitle =>
+        $"Rev {Revision} — {OperationType}{(IsCurrent ? " (Current)" : string.Empty)}";
+
+    public string DisplayDetail =>
+        $"{Timestamp.LocalDateTime:HH:mm:ss} | {Summary}";
+}
+
+/// <summary>
+/// Compares typed CAD specifications cleanly with tolerance to highlight real parameter differences.
+/// </summary>
+public static class ParameterComparisonHelper
+{
+    private const double Tolerance = 1e-6;
+
+    public static string BuildComparisonSummary(
+        DesignSpecification? baseline,
+        DesignSpecification? candidate,
+        bool includeUnchanged = true)
+    {
+        if (candidate is null)
+        {
+            return string.Empty;
+        }
+
+        if (baseline is null)
+        {
+            return $"New {candidate.ModelType} specification ready for review ({candidate.Units}).";
+        }
+
+        DesignParameters a = baseline.Parameters ?? new DesignParameters();
+        DesignParameters b = candidate.Parameters ?? new DesignParameters();
+        string units = string.IsNullOrWhiteSpace(candidate.Units) ? "mm" : candidate.Units;
+
+        var lines = new List<string>();
+        bool anyChange = false;
+
+        void CompareNum(string label, double? v1, double? v2)
+        {
+            if (!v1.HasValue && !v2.HasValue)
+            {
+                return;
+            }
+
+            if (v1.HasValue && v2.HasValue && Math.Abs(v1.Value - v2.Value) <= Tolerance)
+            {
+                if (includeUnchanged)
+                {
+                    lines.Add($"{label}: Unchanged");
+                }
+                return;
+            }
+
+            anyChange = true;
+            string s1 = v1.HasValue ? $"{v1.Value.ToString("0.###", CultureInfo.InvariantCulture)} {units}" : "None";
+            string s2 = v2.HasValue ? $"{v2.Value.ToString("0.###", CultureInfo.InvariantCulture)} {units}" : "None";
+            lines.Add($"{label}: {s1} -> {s2}");
+        }
+
+        void CompareInt(string label, int? v1, int? v2)
+        {
+            if (!v1.HasValue && !v2.HasValue)
+            {
+                return;
+            }
+
+            if (v1 == v2)
+            {
+                if (includeUnchanged)
+                {
+                    lines.Add($"{label}: Unchanged");
+                }
+                return;
+            }
+
+            anyChange = true;
+            string s1 = v1?.ToString(CultureInfo.InvariantCulture) ?? "None";
+            string s2 = v2?.ToString(CultureInfo.InvariantCulture) ?? "None";
+            lines.Add($"{label}: {s1} -> {s2}");
+        }
+
+        CompareNum("Length", a.Length, b.Length);
+        CompareNum("Width", a.Width, b.Width);
+        CompareNum("Thickness", a.Thickness, b.Thickness);
+        CompareNum("Height", a.Height, b.Height);
+        CompareNum("Radius", a.Radius, b.Radius);
+        CompareNum("Diameter", a.Diameter, b.Diameter);
+        CompareInt("Hole count", a.HoleCount, b.HoleCount);
+        CompareNum("Hole diameter", a.HoleDiameter, b.HoleDiameter);
+        CompareNum("Edge offset", a.EdgeOffset, b.EdgeOffset);
+        CompareNum("Outer diameter", a.OuterDiameter, b.OuterDiameter);
+        CompareNum("Inner diameter", a.InnerDiameter ?? a.BoreDiameter, b.InnerDiameter ?? b.BoreDiameter);
+        CompareInt("Bolt hole count", a.BoltHoleCount, b.BoltHoleCount);
+        CompareNum("Bolt hole diameter", a.BoltHoleDiameter, b.BoltHoleDiameter);
+        CompareNum("Bolt circle diameter", a.BoltCircleDiameter, b.BoltCircleDiameter);
+
+        bool holesChanged = !HoleListsEqual(a.HolePositions, b.HolePositions);
+        if (holesChanged)
+        {
+            anyChange = true;
+            lines.Add($"Hole positions: {(a.HolePositions?.Count ?? 0)} pts -> {(b.HolePositions?.Count ?? 0)} pts");
+        }
+        else if (a.HolePositions is { Count: > 0 } && includeUnchanged)
+        {
+            lines.Add("Hole positions: Unchanged");
+        }
+
+        string m1 = (baseline.Material ?? "unspecified").Trim();
+        string m2 = (candidate.Material ?? "unspecified").Trim();
+        if (!string.Equals(m1, m2, StringComparison.OrdinalIgnoreCase))
+        {
+            anyChange = true;
+            lines.Add($"Material: {m1} -> {m2}");
+        }
+        else if (includeUnchanged)
+        {
+            lines.Add("Material: Unchanged");
+        }
+
+        if (!anyChange)
+        {
+            return "No parameter changes detected compared to committed design.";
+        }
+
+        return string.Join("\n", lines);
+    }
+
+    public static string BuildCompactChangeNote(DesignSpecification? previous, DesignSpecification current)
+    {
+        if (previous is null)
+        {
+            return $"Initial {current.ModelType} ({current.Material})";
+        }
+
+        string full = BuildComparisonSummary(previous, current, includeUnchanged: false);
+        var changedLines = full
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Where(l => l.Contains("->", StringComparison.Ordinal))
+            .ToList();
+
+        return changedLines.Count > 0
+            ? string.Join("; ", changedLines.Take(3))
+            : $"Updated {current.ModelType} ({current.Material})";
+    }
+
+    private static bool HoleListsEqual(List<HolePosition>? a, List<HolePosition>? b)
+    {
+        if (a is null && b is null) return true;
+        if (a is null || b is null || a.Count != b.Count) return false;
+        for (int i = 0; i < a.Count; i++)
+        {
+            if (Math.Abs(a[i].X - b[i].X) > Tolerance || Math.Abs(a[i].Y - b[i].Y) > Tolerance)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
 }
 
 /// <summary>
@@ -38,6 +294,7 @@ public sealed class EditableParameterDraft
     public string HoleDiameter { get; set; } = string.Empty;
     public string EdgeOffset { get; set; } = string.Empty;
     public List<HolePosition>? PreservedHolePositions { get; set; }
+    public List<(string X, string Y)> HolePositionTextPairs { get; set; } = new();
 
     public string OuterDiameter { get; set; } = string.Empty;
     public string InnerDiameter { get; set; } = string.Empty;
@@ -71,6 +328,12 @@ public sealed class EditableParameterDraft
         HoleDiameter = FormatOpt(p.HoleDiameter);
         EdgeOffset = FormatOpt(p.EdgeOffset);
         PreservedHolePositions = p.HolePositions?.Select(h => h.DeepClone()).ToList();
+        if (PreservedHolePositions is { Count: > 0 })
+        {
+            HolePositionTextPairs = PreservedHolePositions
+                .Select(h => (FormatOpt(h.X), FormatOpt(h.Y)))
+                .ToList();
+        }
 
         OuterDiameter = FormatOpt(p.OuterDiameter ?? (ModelType == "circular_flange" ? p.Diameter : null));
         InnerDiameter = FormatOpt(p.InnerDiameter ?? p.BoreDiameter);
@@ -97,6 +360,7 @@ public sealed class EditableParameterDraft
         HoleDiameter = string.Empty;
         EdgeOffset = string.Empty;
         PreservedHolePositions = null;
+        HolePositionTextPairs.Clear();
         OuterDiameter = string.Empty;
         InnerDiameter = string.Empty;
         BoltHoleCount = string.Empty;
@@ -111,7 +375,7 @@ public sealed class EditableParameterDraft
 
 /// <summary>
 /// Isolated per-drawing design context tracking prompt, validated state, draft edits,
-/// tracked AutoCAD entity ID, engineering analysis, and rollback snapshot.
+/// tracked AutoCAD entity ID, engineering analysis, session revision history, and rollback snapshot.
 /// </summary>
 public sealed class DesignSessionState
 {
@@ -119,15 +383,23 @@ public sealed class DesignSessionState
     {
         DocumentKey = documentKey;
         DocumentName = documentName;
+        DesignId = $"{documentKey}-{Guid.NewGuid().ToString("N")[..8]}";
     }
 
     public string DocumentKey { get; set; }
     public string DocumentName { get; set; }
+    public string DesignId { get; set; }
+    public int BackendRevision { get; set; }
+    public string? PendingBackendRevisionId { get; set; }
+    public string? LastConfirmedRevisionId { get; set; }
+    public string BackendSyncStatus { get; set; } = "Not synced";
 
     public SidebarState SidebarState { get; set; } = SidebarState.Ready;
     public DesignWorkflowStage WorkflowStage { get; set; } = DesignWorkflowStage.Draft;
     public string StatusMessage { get; set; } = "Plugin initialized. Enter a design prompt or upload a sketch.";
 
+    public string InputSourceType { get; set; } = "text";
+    public bool IsReviewPending { get; set; }
     public string PromptText { get; set; } = string.Empty;
     public string OriginalPrompt { get; set; } = string.Empty;
     public string ModificationInstructionText { get; set; } = string.Empty;
@@ -143,6 +415,7 @@ public sealed class DesignSessionState
     public int Revision { get; set; }
     public string ValidationStatusText { get; set; } = "Not validated";
     public string DraftValidationError { get; set; } = string.Empty;
+    public string ParameterDiffText { get; set; } = string.Empty;
     public string RawJsonPreview { get; set; } = string.Empty;
 
     public bool IsClarificationRequired { get; set; }
@@ -155,12 +428,31 @@ public sealed class DesignSessionState
     public ImageSource? SketchPreviewImage { get; set; }
 
     public EditableParameterDraft Draft { get; } = new();
+    public List<DesignRevisionEntry> RevisionHistory { get; } = new();
+    public int? SelectedRevisionNumber { get; set; }
+
+    public void ClearInputFieldsOnly()
+    {
+        PromptText = string.Empty;
+        ModificationInstructionText = string.Empty;
+        SelectedSketchPath = null;
+        SelectedSketchFileName = "No sketch selected.";
+        SketchPreviewImage = null;
+        StatusMessage = "Prompt and sketch input cleared. Existing CAD geometry preserved.";
+    }
 
     public void ResetEditingStateOnly()
     {
+        DesignId = $"{DocumentKey}-{Guid.NewGuid().ToString("N")[..8]}";
+        BackendRevision = 0;
+        PendingBackendRevisionId = null;
+        LastConfirmedRevisionId = null;
+        BackendSyncStatus = "Not synced";
         SidebarState = SidebarState.Ready;
         WorkflowStage = DesignWorkflowStage.Draft;
-        StatusMessage = "Editing session reset. Existing CAD entities in the drawing were preserved.";
+        StatusMessage = "Design context reset. Existing CAD entities in the drawing were preserved.";
+        InputSourceType = "text";
+        IsReviewPending = false;
         PromptText = string.Empty;
         OriginalPrompt = string.Empty;
         ModificationInstructionText = string.Empty;
@@ -172,12 +464,14 @@ public sealed class DesignSessionState
         LastAnalysisError = null;
         ValidationStatusText = "Not validated";
         DraftValidationError = string.Empty;
+        ParameterDiffText = string.Empty;
         RawJsonPreview = string.Empty;
 
-        // Release editing/regeneration ownership without deleting existing drawing solids.
         TrackedEntityId = null;
         TrackedDocumentKey = null;
         Revision = 0;
+        RevisionHistory.Clear();
+        SelectedRevisionNumber = null;
 
         IsClarificationRequired = false;
         MissingParametersText = string.Empty;

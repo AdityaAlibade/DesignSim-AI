@@ -15,10 +15,11 @@ namespace DesignSim.Plugin.Commands;
 public sealed class PluginCommands
 {
     private static PaletteSet? _paletteSet;
+    private static MainPalette? _paletteView;
     private static readonly Guid PaletteGuid = new("D3B8B2E0-9C64-4B9E-8F1B-2E5A3A6C9101");
 
     /// <summary>
-    /// Initializes and opens (or reopens) the dockable DesignSim AI WPF sidebar.
+    /// Initializes and opens (or reopens) the dockable DesignSim AI WPF sidebar without duplicating palettes or resetting active drawing context.
     /// </summary>
     [CommandMethod("DESIGNSIM")]
     public void OpenDesignSimSidebar()
@@ -35,20 +36,37 @@ public sealed class PluginCommands
                             | PaletteSetStyles.ShowCloseButton
                             | PaletteSetStyles.Snappable,
                     MinimumSize = new Size(300, 450),
-                    Size = new Size(350, 600),
+                    Size = new Size(380, 680),
                     DockEnabled = DockSides.Left | DockSides.Right
                 };
 
-                var paletteView = new MainPalette();
-                _paletteSet.AddVisual("DesignSim AI", paletteView);
+                _paletteView = new MainPalette();
+                _paletteSet.AddVisual("DesignSim AI", _paletteView);
             }
 
             _paletteSet.Visible = true;
+            _paletteSet.KeepFocus = false;
+            _paletteView?.ViewModel.SynchronizeActiveDrawing();
             doc?.Editor.WriteMessage("\n[DesignSim AI] DesignSim AI sidebar initialized and visible.\n");
         }
         catch (System.Exception ex)
         {
             doc?.Editor.WriteMessage($"\n[DesignSim AI] Failed to open sidebar: {ex.Message}\n");
+        }
+    }
+
+    internal static void Cleanup()
+    {
+        try
+        {
+            _paletteView?.ViewModel.Dispose();
+            _paletteView = null;
+            _paletteSet?.Dispose();
+            _paletteSet = null;
+        }
+        catch
+        {
+            // Ignore cleanup exceptions during AutoCAD shutdown.
         }
     }
 }

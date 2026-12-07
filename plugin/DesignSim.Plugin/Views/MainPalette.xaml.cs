@@ -43,6 +43,11 @@ public partial class MainPalette : UserControl
         }
     }
 
+    private async void InterpretSketchButton_Click(object sender, RoutedEventArgs e)
+    {
+        await ViewModel.InterpretSketchForReviewAsync();
+    }
+
     private void RemoveSketchButton_Click(object sender, RoutedEventArgs e)
     {
         ViewModel.RemoveSketch();
@@ -53,9 +58,24 @@ public partial class MainPalette : UserControl
         await ViewModel.GenerateCadAsync();
     }
 
+    private void ClearInputButton_Click(object sender, RoutedEventArgs e)
+    {
+        ViewModel.ClearInputs();
+    }
+
+    private void CancelRequestButton_Click(object sender, RoutedEventArgs e)
+    {
+        ViewModel.CancelCurrentRequest();
+    }
+
     private async void SubmitClarificationButton_Click(object sender, RoutedEventArgs e)
     {
         await ViewModel.SubmitClarificationAsync();
+    }
+
+    private void CancelClarificationButton_Click(object sender, RoutedEventArgs e)
+    {
+        ViewModel.CancelClarification();
     }
 
     private async void ValidateAndRegenerateButton_Click(object sender, RoutedEventArgs e)
@@ -63,9 +83,34 @@ public partial class MainPalette : UserControl
         await ViewModel.ValidateAndRegenerateAsync();
     }
 
+    private void DiscardEditsButton_Click(object sender, RoutedEventArgs e)
+    {
+        ViewModel.DiscardDraftEdits();
+    }
+
+    private void SwitchToExplicitHolesButton_Click(object sender, RoutedEventArgs e)
+    {
+        ViewModel.SwitchToExplicitHoleCoordinates();
+    }
+
+    private void ClearExplicitHolesButton_Click(object sender, RoutedEventArgs e)
+    {
+        ViewModel.ClearExplicitHoleCoordinates();
+    }
+
     private async void ApplyModificationButton_Click(object sender, RoutedEventArgs e)
     {
         await ViewModel.ApplyModificationAsync();
+    }
+
+    private async void UndoModificationButton_Click(object sender, RoutedEventArgs e)
+    {
+        await ViewModel.UndoLastModificationAsync();
+    }
+
+    private async void RestoreRevisionButton_Click(object sender, RoutedEventArgs e)
+    {
+        await ViewModel.RestoreSelectedRevisionAsync();
     }
 
     private void ResetDesignButton_Click(object sender, RoutedEventArgs e)
@@ -98,9 +143,28 @@ public partial class MainPalette : UserControl
         }
     }
 
-    private void CancelRequestButton_Click(object sender, RoutedEventArgs e)
+    private async void ExportReportButton_Click(object sender, RoutedEventArgs e)
     {
-        ViewModel.CancelCurrentRequest();
+        if (ViewModel.LastSuccessfulSpecification is null)
+        {
+            return;
+        }
+
+        string defaultName = string.IsNullOrWhiteSpace(ViewModel.LastSuccessfulSpecification.ModelType)
+            ? "engineering_report.json"
+            : $"{ViewModel.LastSuccessfulSpecification.ModelType}_report.json";
+
+        var dialog = new SaveFileDialog
+        {
+            Title = "Save Engineering Report",
+            Filter = "Report Files (*.json;*.md;*.txt)|*.json;*.md;*.txt|All Files (*.*)|*.*",
+            FileName = defaultName
+        };
+
+        if (dialog.ShowDialog() == true)
+        {
+            await ViewModel.ExportEngineeringReportAsync(dialog.FileName);
+        }
     }
 
     private async void RetryHealthButton_Click(object sender, RoutedEventArgs e)

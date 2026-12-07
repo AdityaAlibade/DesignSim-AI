@@ -1,0 +1,305 @@
+{
+  "schema_version": "1.0",
+  "description": "Shared Day 4 CAD geometry test fixtures with expected theoretical volumes, aluminium masses (2700 kg/m^3), hole centers, and validation outcomes.",
+  "fixtures": {
+    "valid_rectangular_plate_ref": {
+      "expected_valid": true,
+      "expected_volume_mm3": 30000.0,
+      "expected_mass_grams": 81.0,
+      "specification": {
+        "schema_version": "1.0",
+        "status": "ready",
+        "model_type": "rectangular_plate",
+        "units": "mm",
+        "parameters": { "length": 100, "width": 60, "thickness": 5 },
+        "material": "aluminium",
+        "missing_parameters": [],
+        "clarification_questions": []
+      }
+    },
+    "valid_rectangular_plate_135x75x7": {
+      "expected_valid": true,
+      "expected_volume_mm3": 70875.0,
+      "expected_mass_grams": 191.3625,
+      "specification": {
+        "schema_version": "1.0",
+        "status": "ready",
+        "model_type": "rectangular_plate",
+        "units": "mm",
+        "parameters": { "length": 135, "width": 75, "thickness": 7 },
+        "material": "aluminium",
+        "missing_parameters": [],
+        "clarification_questions": []
+      }
+    },
+    "valid_mounting_plate_corner_ref": {
+      "expected_valid": true,
+      "expected_volume_mm3": 28994.69035086262,
+      "expected_mass_grams": 78.28566394732908,
+      "expected_hole_centers": [
+        { "x": 10, "y": 10 },
+        { "x": 90, "y": 10 },
+        { "x": 90, "y": 50 },
+        { "x": 10, "y": 50 }
+      ],
+      "specification": {
+        "schema_version": "1.0",
+        "status": "ready",
+        "model_type": "mounting_plate",
+        "units": "mm",
+        "parameters": {
+          "length": 100,
+          "width": 60,
+          "thickness": 5,
+          "hole_diameter": 8,
+          "hole_count": 4,
+          "edge_offset": 10
+        },
+        "material": "aluminium",
+        "missing_parameters": [],
+        "clarification_questions": []
+      }
+    },
+    "valid_mounting_plate_explicit_holes": {
+      "expected_valid": true,
+      "expected_volume_mm3": 28994.69035086262,
+      "expected_mass_grams": 78.28566394732908,
+      "expected_hole_centers": [
+        { "x": 15, "y": 15 },
+        { "x": 75, "y": 10 },
+        { "x": 40, "y": 45 },
+        { "x": 85, "y": 45 }
+      ],
+      "specification": {
+        "schema_version": "1.0",
+        "status": "ready",
+        "model_type": "mounting_plate",
+        "units": "mm",
+        "parameters": {
+          "length": 100,
+          "width": 60,
+          "thickness": 5,
+          "hole_diameter": 8,
+          "hole_count": 4,
+          "hole_positions": [
+            { "x": 15, "y": 15 },
+            { "x": 75, "y": 10 },
+            { "x": 40, "y": 45 },
+            { "x": 85, "y": 45 }
+          ]
+        },
+        "material": "aluminium",
+        "missing_parameters": [],
+        "clarification_questions": []
+      }
+    },
+    "invalid_overlapping_holes": {
+      "expected_valid": false,
+      "expected_error_code": "INVALID_HOLE_GEOMETRY",
+      "specification": {
+        "schema_version": "1.0",
+        "status": "ready",
+        "model_type": "mounting_plate",
+        "units": "mm",
+        "parameters": {
+          "length": 100,
+          "width": 60,
+          "thickness": 5,
+          "hole_diameter": 10,
+          "hole_count": 2,
+          "hole_positions": [
+            { "x": 30, "y": 30 },
+            { "x": 35, "y": 30 }
+          ]
+        },
+        "material": "aluminium",
+        "missing_parameters": [],
+        "clarification_questions": []
+      }
+    },
+    "invalid_out_of_bound_holes": {
+      "expected_valid": false,
+      "expected_error_code": "INVALID_HOLE_GEOMETRY",
+      "specification": {
+        "schema_version": "1.0",
+        "status": "ready",
+        "model_type": "mounting_plate",
+        "units": "mm",
+        "parameters": {
+          "length": 100,
+          "width": 60,
+          "thickness": 5,
+          "hole_diameter": 10,
+          "hole_count": 1,
+          "hole_positions": [
+            { "x": 4, "y": 30 }
+          ]
+        },
+        "material": "aluminium",
+        "missing_parameters": [],
+        "clarification_questions": []
+      }
+    },
+    "valid_box_ref": {
+      "expected_valid": true,
+      "expected_volume_mm3": 240000.0,
+      "expected_mass_grams": 648.0,
+      "specification": {
+        "schema_version": "1.0",
+        "status": "ready",
+        "model_type": "box",
+        "units": "mm",
+        "parameters": { "length": 100, "width": 60, "height": 40 },
+        "material": "aluminium",
+        "missing_parameters": [],
+        "clarification_questions": []
+      }
+    },
+    "valid_cylinder_ref": {
+      "expected_valid": true,
+      "expected_volume_mm3": 62831.85307179586,
+      "expected_mass_grams": 169.64600329384883,
+      "specification": {
+        "schema_version": "1.0",
+        "status": "ready",
+        "model_type": "cylinder",
+        "units": "mm",
+        "parameters": { "radius": 20, "diameter": 40, "height": 50 },
+        "material": "aluminium",
+        "missing_parameters": [],
+        "clarification_questions": []
+      }
+    },
+    "valid_l_bracket_ref": {
+      "expected_valid": true,
+      "expected_volume_mm3": 33750.0,
+      "expected_mass_grams": 91.125,
+      "specification": {
+        "schema_version": "1.0",
+        "status": "ready",
+        "model_type": "l_bracket",
+        "units": "mm",
+        "parameters": { "length": 80, "width": 50, "height": 60, "thickness": 5 },
+        "material": "aluminium",
+        "missing_parameters": [],
+        "clarification_questions": []
+      }
+    },
+    "valid_circular_flange_ref_pcd75": {
+      "expected_valid": true,
+      "expected_volume_mm3": 63962.82642856256,
+      "expected_mass_grams": 172.6996313571189,
+      "expected_hole_centers": [
+        { "x": 37.5, "y": 0 },
+        { "x": 0, "y": 37.5 },
+        { "x": -37.5, "y": 0 },
+        { "x": 0, "y": -37.5 }
+      ],
+      "specification": {
+        "schema_version": "1.0",
+        "status": "ready",
+        "model_type": "circular_flange",
+        "units": "mm",
+        "parameters": {
+          "outer_diameter": 100,
+          "inner_diameter": 40,
+          "thickness": 10,
+          "bolt_circle_diameter": 75,
+          "bolt_hole_diameter": 8,
+          "bolt_hole_count": 4
+        },
+        "material": "aluminium",
+        "missing_parameters": [],
+        "clarification_questions": []
+      }
+    },
+    "invalid_circular_flange_bore_breach": {
+      "expected_valid": false,
+      "expected_error_code": "INVALID_HOLE_GEOMETRY",
+      "specification": {
+        "schema_version": "1.0",
+        "status": "ready",
+        "model_type": "circular_flange",
+        "units": "mm",
+        "parameters": {
+          "outer_diameter": 100,
+          "inner_diameter": 40,
+          "thickness": 10,
+          "bolt_circle_diameter": 46,
+          "bolt_hole_diameter": 10,
+          "bolt_hole_count": 4
+        },
+        "material": "aluminium",
+        "missing_parameters": [],
+        "clarification_questions": []
+      }
+    },
+    "modified_mounting_plate_thickness8": {
+      "expected_valid": true,
+      "expected_volume_mm3": 46391.50456138019,
+      "expected_mass_grams": 125.25706231572652,
+      "specification": {
+        "schema_version": "1.0",
+        "status": "ready",
+        "model_type": "mounting_plate",
+        "units": "mm",
+        "parameters": {
+          "length": 100,
+          "width": 60,
+          "thickness": 8,
+          "hole_diameter": 8,
+          "hole_count": 4,
+          "edge_offset": 10
+        },
+        "material": "aluminium",
+        "missing_parameters": [],
+        "clarification_questions": []
+      }
+    },
+    "modified_mounting_plate_length120_thickness8": {
+      "expected_valid": true,
+      "expected_volume_mm3": 55991.504561362026,
+      "expected_mass_grams": 151.17706231567747,
+      "specification": {
+        "schema_version": "1.0",
+        "status": "ready",
+        "model_type": "mounting_plate",
+        "units": "mm",
+        "parameters": {
+          "length": 120,
+          "width": 60,
+          "thickness": 8,
+          "hole_diameter": 8,
+          "hole_count": 4,
+          "edge_offset": 10
+        },
+        "material": "aluminium",
+        "missing_parameters": [],
+        "clarification_questions": []
+      }
+    },
+    "historical_revision_1_restore": {
+      "expected_valid": true,
+      "expected_volume_mm3": 28994.69035086262,
+      "expected_mass_grams": 78.28566394732908,
+      "target_revision": 1,
+      "specification": {
+        "schema_version": "1.0",
+        "status": "ready",
+        "model_type": "mounting_plate",
+        "units": "mm",
+        "parameters": {
+          "length": 100,
+          "width": 60,
+          "thickness": 5,
+          "hole_diameter": 8,
+          "hole_count": 4,
+          "edge_offset": 10
+        },
+        "material": "steel",
+        "missing_parameters": [],
+        "clarification_questions": []
+      }
+    }
+  }
+}

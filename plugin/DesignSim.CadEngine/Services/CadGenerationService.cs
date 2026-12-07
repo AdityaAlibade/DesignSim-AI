@@ -38,6 +38,22 @@ public interface ICadGenerationService : ICadGeometryFactory
         DesignSpecification? specification,
         ObjectId? previousEntityId,
         CadGenerationOptions? options);
+
+    CadGenerationResult RestoreRevision(
+        Document? document,
+        DesignSpecification? historicalSpecification,
+        ObjectId? currentEntityId,
+        int targetRevision,
+        CadGenerationOptions? options = null);
+
+    CadGenerationResult UndoLastGeometryChange(
+        Document? document,
+        DesignSpecification? previousSpecification,
+        ObjectId? currentEntityId,
+        int targetRevision,
+        CadGenerationOptions? options = null);
+
+    CadEntityMetadata? TryReadEntityMetadata(Document? document, ObjectId entityId);
 }
 
 /// <summary>
@@ -81,6 +97,69 @@ public sealed class CadGenerationService : ICadGenerationService
         ObjectId? previousEntityId,
         CadGenerationOptions? options) =>
         ExecuteAtomic(document, specification, previousEntityId, options ?? new CadGenerationOptions());
+
+    public CadGenerationResult RestoreRevision(
+        Document? document,
+        DesignSpecification? historicalSpecification,
+        ObjectId? currentEntityId,
+        int targetRevision,
+        CadGenerationOptions? options = null)
+    {
+        CadGenerationOptions effective = (options ?? new CadGenerationOptions()) with
+        {
+            Revision = targetRevision > 0 ? targetRevision : 1,
+            PreservePlacement = true,
+            PreserveVisualProperties = true
+        };
+
+        CadGenerationResult result = ExecuteAtomic(document, historicalSpecification, currentEntityId, effective);
+        if (!result.Success && string.Equals(result.ErrorCode, CadErrorCodes.CadOperationFailed, StringComparison.Ordinal))
+        {
+            return result with
+            {
+                ErrorCode = CadErrorCodes.RevisionRestoreFailed,
+                OriginalGeometryPreserved = true
+            };
+        }
+
+        return result;
+    }
+
+    public CadGenerationResult UndoLastGeometryChange(
+        Document? document,
+        DesignSpecification? previousSpecification,
+        ObjectId? currentEntityId,
+        int targetRevision,
+        CadGenerationOptions? options = null) =>
+        RestoreRevision(document, previousSpecification, currentEntityId, targetRevision, options);
+
+    public CadEntityMetadata? TryReadEntityMetadata(Document? document, ObjectId entityId)
+    {
+        if (document is null || entityId.IsNull || !entityId.IsValid || entityId.IsErased ||
+            entityId.Database != document.Database)
+        {
+            return null;
+        }
+
+        try
+        {
+            return TransactionHelper.ExecuteInModelSpace(document, (_, tr, _) =>
+            {
+                if (tr.GetObject(entityId, OpenMode.ForRead, openErased: false) is not Entity ent || ent.IsErased)
+                {
+                    return null;
+                }
+
+                return TryReadMetadataXData(ent, out _, out _, out _, out _, out _, out _, out _)
+                    ? ReadMetadataRecord(ent)
+                    : null;
+            });
+        }
+        catch
+        {
+            return null;
+        }
+    }
 
     internal CadOperationResult DispatchPlan(Document document, CadGenerationPlan plan) =>
         plan.ModelKind switch
@@ -126,10 +205,15 @@ public sealed class CadGenerationService : ICadGenerationService
         ObjectId? previousEntityId,
         CadGenerationOptions options)
     {
+        string operationId = Guid.NewGuid().ToString("N")[..12];
         string rawModelType = specification?.ModelType?.Trim() ?? string.Empty;
+        string material = string.IsNullOrWhiteSpace(specification?.Material)
+            ? "unspecified"
+            : specification.Material.Trim();
         string? prevIdString = previousEntityId.HasValue && !previousEntityId.Value.IsNull
             ? previousEntityId.Value.ToString()
             : null;
+        bool hasPreviousTarget = !string.IsNullOrEmpty(prevIdString);
 
         // 1. Validate explicit placement transform before touching any CAD document.
         if (options.Placement is not null)
@@ -145,7 +229,10 @@ public sealed class CadGenerationService : ICadGenerationService
                     CadErrorCodes.UnsupportedPlacementTransform,
                     ex.Message,
                     previousEntityId: prevIdString,
-                    revision: options.Revision);
+                    revision: options.Revision,
+                    operationId: operationId,
+                    designId: options.DesignId,
+                    originalGeometryPreserved: hasPreviousTarget);
             }
         }
 
@@ -159,7 +246,10 @@ public sealed class CadGenerationService : ICadGenerationService
                 validation.ErrorMessage ?? "Design specification failed geometric validation.",
                 validation.Warnings,
                 previousEntityId: prevIdString,
-                revision: options.Revision);
+                revision: options.Revision,
+                operationId: operationId,
+                designId: options.DesignId,
+                originalGeometryPreserved: hasPreviousTarget);
         }
 
         if (document is null)
@@ -170,12 +260,38 @@ public sealed class CadGenerationService : ICadGenerationService
                 "No active AutoCAD document is available for CAD generation.",
                 plan.Warnings,
                 previousEntityId: prevIdString,
-                revision: options.Revision);
+                revision: options.Revision,
+                operationId: operationId,
+                designId: options.DesignId,
+                originalGeometryPreserved: hasPreviousTarget);
         }
 
         string documentKey = $"doc-{document.UnmanagedObject.ToInt64():X}";
 
-        // 3. Enforce drawing database ownership before opening a transaction.
+        // 3. Validate AutoCAD drawing INSUNITS against DesignSim millimetre contract.
+        GeometryValidationResult unitValidation = DrawingUnitValidator.ValidateUnitName(
+            document.Database.Insunits.ToString(),
+            options.AllowUnitlessDrawing);
+        if (!unitValidation.IsValid)
+        {
+            return CadGenerationResult.Failed(
+                plan.ModelType,
+                unitValidation.ErrorCode,
+                unitValidation.ErrorMessage ?? "Unsupported AutoCAD drawing units.",
+                plan.Warnings,
+                previousEntityId: prevIdString,
+                documentKey: documentKey,
+                revision: options.Revision,
+                operationId: operationId,
+                designId: options.DesignId,
+                originalGeometryPreserved: hasPreviousTarget);
+        }
+
+        var combinedPlanWarnings = new List<string>(plan.Warnings);
+        combinedPlanWarnings.AddRange(unitValidation.Warnings);
+        string newGeometrySignature = PlacementValidator.ComputeGeometrySignature(plan);
+
+        // 4. Enforce drawing database ownership before opening a transaction.
         if (previousEntityId.HasValue && !previousEntityId.Value.IsNull &&
             previousEntityId.Value.Database != document.Database)
         {
@@ -183,10 +299,13 @@ public sealed class CadGenerationService : ICadGenerationService
                 plan.ModelType,
                 CadErrorCodes.WrongDocument,
                 $"Entity identifier {prevIdString} does not belong to the active AutoCAD document '{document.Name}'.",
-                plan.Warnings,
+                combinedPlanWarnings,
                 previousEntityId: prevIdString,
                 documentKey: documentKey,
-                revision: options.Revision);
+                revision: options.Revision,
+                operationId: operationId,
+                designId: options.DesignId,
+                originalGeometryPreserved: false);
         }
 
         try
@@ -196,7 +315,7 @@ public sealed class CadGenerationService : ICadGenerationService
                 Entity? previousEntity = null;
                 bool previousEntityMissing = false;
                 bool placementPreserved = false;
-                Point3D preservedDelta = new(0, 0, 0);
+                PlacementTransform effectivePlacement = options.Placement ?? PlacementTransform.Identity;
 
                 // Visual properties captured before erasing previous entity
                 ObjectId? preservedLayerId = null;
@@ -204,6 +323,9 @@ public sealed class CadGenerationService : ICadGenerationService
                 ObjectId? preservedLinetypeId = null;
                 double? preservedLinetypeScale = null;
                 LineWeight? preservedLineWeight = null;
+
+                string recordedSignature = string.Empty;
+                double recordedExpectedVolume = plan.ExpectedVolume;
 
                 if (previousEntityId.HasValue && !previousEntityId.Value.IsNull)
                 {
@@ -216,11 +338,14 @@ public sealed class CadGenerationService : ICadGenerationService
                                 plan.ModelType,
                                 CadErrorCodes.MissingEntity,
                                 $"Previously generated entity {targetId} was deleted or is invalid in this drawing.",
-                                plan.Warnings,
+                                combinedPlanWarnings,
                                 previousEntityId: targetId.ToString(),
                                 previousEntityMissing: true,
                                 documentKey: documentKey,
-                                revision: options.Revision);
+                                revision: options.Revision,
+                                operationId: operationId,
+                                designId: options.DesignId,
+                                originalGeometryPreserved: false);
                         }
 
                         previousEntityMissing = true;
@@ -236,11 +361,14 @@ public sealed class CadGenerationService : ICadGenerationService
                                     plan.ModelType,
                                     CadErrorCodes.MissingEntity,
                                     $"Previously generated entity {targetId} could not be found in ModelSpace.",
-                                    plan.Warnings,
+                                    combinedPlanWarnings,
                                     previousEntityId: targetId.ToString(),
                                     previousEntityMissing: true,
                                     documentKey: documentKey,
-                                    revision: options.Revision);
+                                    revision: options.Revision,
+                                    operationId: operationId,
+                                    designId: options.DesignId,
+                                    originalGeometryPreserved: false);
                             }
 
                             previousEntity = null;
@@ -248,31 +376,113 @@ public sealed class CadGenerationService : ICadGenerationService
                         }
                         else if (previousEntity is Solid3d prevSolid)
                         {
-                            // Detect unsupported external scaling before modifying the drawing
-                            if (TryReadMetadataXData(prevSolid, out double recordedVol, out Point3D canonicalCentroid) &&
-                                PlacementValidator.HasSignificantVolumeDrift(prevSolid.MassProperties.Volume, recordedVol))
-                            {
-                                return CadGenerationResult.Failed(
-                                    plan.ModelType,
-                                    CadErrorCodes.UnsupportedPlacementTransform,
-                                    "Existing generated solid appears externally scaled or distorted outside parametric tolerances; original geometry preserved.",
-                                    plan.Warnings,
-                                    previousEntityId: targetId.ToString(),
-                                    documentKey: documentKey,
-                                    revision: options.Revision);
-                            }
+                            bool hasMeta = TryReadMetadataXData(
+                                prevSolid,
+                                out double recordedVol,
+                                out Point3D recordedCentroid,
+                                out PlacementTransform recordedPlacement,
+                                out double recordedExtentZ,
+                                out _,
+                                out string? recordedDesignId,
+                                out recordedSignature);
 
-                            if (options.PreservePlacement && options.Placement is null &&
-                                TryReadMetadataXData(prevSolid, out _, out Point3D recordedCentroid))
+                            if (hasMeta)
                             {
-                                var currentAcCentroid = prevSolid.MassProperties.Centroid;
-                                preservedDelta = PlacementValidator.ComputeTranslationDelta(
-                                    new Point3D(currentAcCentroid.X, currentAcCentroid.Y, currentAcCentroid.Z),
-                                    recordedCentroid);
-                                placementPreserved =
-                                    Math.Abs(preservedDelta.X) > GeometryLimits.ToleranceMm ||
-                                    Math.Abs(preservedDelta.Y) > GeometryLimits.ToleranceMm ||
-                                    Math.Abs(preservedDelta.Z) > GeometryLimits.ToleranceMm;
+                                recordedExpectedVolume = recordedVol;
+
+                                // Detect unsupported external scaling or manual Boolean edits before altering geometry.
+                                if (PlacementValidator.HasSignificantVolumeDrift(prevSolid.MassProperties.Volume, recordedVol))
+                                {
+                                    return CadGenerationResult.Failed(
+                                        plan.ModelType,
+                                        CadErrorCodes.UnsupportedPlacementTransform,
+                                        "Existing generated solid appears externally scaled or distorted outside parametric tolerances; original geometry preserved.",
+                                        combinedPlanWarnings,
+                                        previousEntityId: targetId.ToString(),
+                                        documentKey: documentKey,
+                                        revision: options.Revision,
+                                        operationId: operationId,
+                                        designId: options.DesignId ?? recordedDesignId,
+                                        originalGeometryPreserved: true);
+                                }
+
+                                // Detect unsupported out-of-plane 3D rotation via preserved Z extent height.
+                                double currentExtentZ = GetSolidExtentZ(prevSolid);
+                                if (recordedExtentZ > 0.0 &&
+                                    PlacementValidator.HasSignificantZExtentChange(currentExtentZ, recordedExtentZ))
+                                {
+                                    return CadGenerationResult.Failed(
+                                        plan.ModelType,
+                                        CadErrorCodes.UnsupportedPlacementTransform,
+                                        "Existing generated solid appears rotated out of the XY plane (unsupported 3D tilt); original geometry preserved.",
+                                        combinedPlanWarnings,
+                                        previousEntityId: targetId.ToString(),
+                                        documentKey: documentKey,
+                                        revision: options.Revision,
+                                        operationId: operationId,
+                                        designId: options.DesignId ?? recordedDesignId,
+                                        originalGeometryPreserved: true);
+                                }
+
+                                if (options.PreservePlacement && options.Placement is null)
+                                {
+                                    var currentAcCentroid = prevSolid.MassProperties.Centroid;
+                                    effectivePlacement = PlacementValidator.ResolvePreservedPlacement(
+                                        recordedCentroid,
+                                        recordedPlacement,
+                                        new Point3D(currentAcCentroid.X, currentAcCentroid.Y, currentAcCentroid.Z));
+
+                                    placementPreserved =
+                                        Math.Abs(effectivePlacement.RotationZDegrees) > GeometryLimits.ToleranceMm ||
+                                        Math.Abs(effectivePlacement.Translation.X) > GeometryLimits.ToleranceMm ||
+                                        Math.Abs(effectivePlacement.Translation.Y) > GeometryLimits.ToleranceMm ||
+                                        Math.Abs(effectivePlacement.Translation.Z) > GeometryLimits.ToleranceMm;
+                                }
+
+                                // Material-only modification fast path: geometry dimensions, holes, and placement are unchanged.
+                                if (options.SkipReplacementIfGeometryUnchanged &&
+                                    options.Placement is null &&
+                                    !string.IsNullOrEmpty(recordedSignature) &&
+                                    string.Equals(recordedSignature, newGeometrySignature, StringComparison.Ordinal))
+                                {
+                                    AttachMetadataXData(
+                                        db,
+                                        tr,
+                                        prevSolid,
+                                        plan.ModelType,
+                                        recordedExpectedVolume,
+                                        recordedCentroid,
+                                        effectivePlacement,
+                                        recordedExtentZ,
+                                        options.Revision,
+                                        options.DesignId ?? recordedDesignId,
+                                        material,
+                                        newGeometrySignature);
+
+                                    double unchangedVolume = prevSolid.MassProperties.Volume;
+                                    double deviation = Math.Abs(unchangedVolume - recordedExpectedVolume);
+                                    return CadGenerationResult.Succeeded(
+                                        modelType: plan.ModelType,
+                                        entityType: "Solid3d",
+                                        entityId: targetId.ToString(),
+                                        summary: $"Updated design metadata (material='{material}', revision={options.Revision}) without replacing native geometry.",
+                                        expectedVolume: recordedExpectedVolume,
+                                        measuredVolume: unchangedVolume,
+                                        warnings: combinedPlanWarnings,
+                                        appliedDimensions: plan.AppliedDimensions,
+                                        previousEntityId: prevIdString,
+                                        placementPreserved: placementPreserved,
+                                        previousEntityMissing: false,
+                                        documentKey: documentKey,
+                                        revision: options.Revision,
+                                        operationId: operationId,
+                                        designId: options.DesignId ?? recordedDesignId,
+                                        material: material,
+                                        geometryReplaced: false,
+                                        appliedPlacement: effectivePlacement,
+                                        originalGeometryPreserved: true,
+                                        volumeDeviationMm3: deviation);
+                                }
                             }
 
                             if (options.PreserveVisualProperties)
@@ -292,26 +502,22 @@ public sealed class CadGenerationService : ICadGenerationService
                 {
                     (newSolid, string summary, double expectedVolume, double measuredVolume) = BuildSolidForPlan(db, plan);
 
-                    var warnings = new List<string>(plan.Warnings);
-                    if (PlacementValidator.HasSignificantVolumeDrift(measuredVolume, expectedVolume))
+                    double volumeDeviation = Math.Abs(measuredVolume - expectedVolume);
+                    if (!GeometryLimits.IsWithinVerificationVolumeTolerance(measuredVolume, expectedVolume))
                     {
-                        warnings.Add(
-                            $"Measured volume ({measuredVolume:F2} mm^3) deviates from analytical expectation ({expectedVolume:F2} mm^3).");
+                        combinedPlanWarnings.Add(
+                            $"Measured native volume ({measuredVolume:F4} mm^3) deviates from analytical expectation ({expectedVolume:F4} mm^3) by {volumeDeviation:F4} mm^3.");
                     }
 
-                    // Capture canonical centroid BEFORE displacement/rotation so future translations remain exact.
+                    // Capture canonical centroid & vertical extent BEFORE displacement/rotation so future transforms remain exact.
                     Point3d acCanonicalCentroid = newSolid.MassProperties.Centroid;
                     var canonicalCentroidRecord = new Point3D(acCanonicalCentroid.X, acCanonicalCentroid.Y, acCanonicalCentroid.Z);
+                    double canonicalExtentZ = GetSolidExtentZ(newSolid);
 
-                    if (options.Placement is not null)
+                    if (options.Placement is not null || placementPreserved)
                     {
-                        ApplyExplicitPlacement(newSolid, options.Placement);
+                        ApplyExplicitPlacement(newSolid, effectivePlacement);
                         placementPreserved = true;
-                    }
-                    else if (placementPreserved)
-                    {
-                        newSolid.TransformBy(Matrix3d.Displacement(
-                            new Vector3d(preservedDelta.X, preservedDelta.Y, preservedDelta.Z)));
                     }
 
                     if (options.PreserveVisualProperties && previousEntity is not null)
@@ -336,8 +542,12 @@ public sealed class CadGenerationService : ICadGenerationService
                         plan.ModelType,
                         expectedVolume,
                         canonicalCentroidRecord,
+                        effectivePlacement,
+                        canonicalExtentZ,
                         options.Revision,
-                        options.DesignId);
+                        options.DesignId,
+                        material,
+                        newGeometrySignature);
 
                     if (previousEntity is not null && !previousEntity.IsErased)
                     {
@@ -353,13 +563,20 @@ public sealed class CadGenerationService : ICadGenerationService
                         summary: summary,
                         expectedVolume: expectedVolume,
                         measuredVolume: measuredVolume,
-                        warnings: warnings,
+                        warnings: combinedPlanWarnings,
                         appliedDimensions: plan.AppliedDimensions,
                         previousEntityId: prevIdString,
                         placementPreserved: placementPreserved,
                         previousEntityMissing: previousEntityMissing,
                         documentKey: documentKey,
-                        revision: options.Revision);
+                        revision: options.Revision,
+                        operationId: operationId,
+                        designId: options.DesignId,
+                        material: material,
+                        geometryReplaced: previousEntity is not null && !previousEntityMissing,
+                        appliedPlacement: effectivePlacement,
+                        originalGeometryPreserved: false,
+                        volumeDeviationMm3: volumeDeviation);
                 }
                 finally
                 {
@@ -373,10 +590,13 @@ public sealed class CadGenerationService : ICadGenerationService
                 plan.ModelType,
                 CadErrorCodes.InvalidDimensions,
                 ex.Message,
-                plan.Warnings,
+                combinedPlanWarnings,
                 previousEntityId: prevIdString,
                 documentKey: documentKey,
-                revision: options.Revision);
+                revision: options.Revision,
+                operationId: operationId,
+                designId: options.DesignId,
+                originalGeometryPreserved: hasPreviousTarget);
         }
         catch (InvalidOperationException ex)
         {
@@ -384,17 +604,22 @@ public sealed class CadGenerationService : ICadGenerationService
                 ? CadErrorCodes.BooleanOperationFailed
                 : ex.Message.Contains("Extrud", StringComparison.OrdinalIgnoreCase)
                     ? CadErrorCodes.ExtrusionFailed
-                    : ex.Message.Contains("scaled", StringComparison.OrdinalIgnoreCase) || ex.Message.Contains("Mirror", StringComparison.OrdinalIgnoreCase)
+                    : ex.Message.Contains("scaled", StringComparison.OrdinalIgnoreCase) ||
+                      ex.Message.Contains("Mirror", StringComparison.OrdinalIgnoreCase) ||
+                      ex.Message.Contains("tilt", StringComparison.OrdinalIgnoreCase)
                         ? CadErrorCodes.UnsupportedPlacementTransform
                         : CadErrorCodes.CadOperationFailed;
             return CadGenerationResult.Failed(
                 plan.ModelType,
                 code,
                 ex.Message,
-                plan.Warnings,
+                combinedPlanWarnings,
                 previousEntityId: prevIdString,
                 documentKey: documentKey,
-                revision: options.Revision);
+                revision: options.Revision,
+                operationId: operationId,
+                designId: options.DesignId,
+                originalGeometryPreserved: hasPreviousTarget);
         }
         catch (Exception ex)
         {
@@ -402,10 +627,26 @@ public sealed class CadGenerationService : ICadGenerationService
                 plan.ModelType,
                 CadErrorCodes.TransactionFailed,
                 ex.Message,
-                plan.Warnings,
+                combinedPlanWarnings,
                 previousEntityId: prevIdString,
                 documentKey: documentKey,
-                revision: options.Revision);
+                revision: options.Revision,
+                operationId: operationId,
+                designId: options.DesignId,
+                originalGeometryPreserved: hasPreviousTarget);
+        }
+    }
+
+    private static double GetSolidExtentZ(Solid3d solid)
+    {
+        try
+        {
+            Extents3d ext = solid.GeometricExtents;
+            return Math.Abs(ext.MaxPoint.Z - ext.MinPoint.Z);
+        }
+        catch
+        {
+            return 0.0;
         }
     }
 
@@ -435,8 +676,12 @@ public sealed class CadGenerationService : ICadGenerationService
         string modelType,
         double expectedVolume,
         Point3D canonicalCentroid,
+        PlacementTransform placement,
+        double canonicalExtentZ,
         int revision,
-        string? designId)
+        string? designId,
+        string material,
+        string geometrySignature)
     {
         try
         {
@@ -449,10 +694,17 @@ public sealed class CadGenerationService : ICadGenerationService
                 tr.AddNewlyCreatedDBObject(appRecord, true);
             }
 
-            string placementMeta = PlacementValidator.SerializeCentroidMetadata(canonicalCentroid, revision, designId);
+            string placementMeta = PlacementValidator.SerializePlacementMetadata(
+                canonicalCentroid,
+                placement,
+                revision,
+                designId,
+                material,
+                geometrySignature,
+                canonicalExtentZ);
             using var rb = new ResultBuffer(
                 new TypedValue((int)DxfCode.ExtendedDataRegAppName, DesignSimAppName),
-                new TypedValue((int)DxfCode.ExtendedDataAsciiString, $"model_type={modelType}"),
+                new TypedValue((int)DxfCode.ExtendedDataAsciiString, $"model_type={modelType};schema=1.0;units=mm"),
                 new TypedValue((int)DxfCode.ExtendedDataReal, expectedVolume),
                 new TypedValue((int)DxfCode.ExtendedDataAsciiString, placementMeta));
             entity.XData = rb;
@@ -463,13 +715,79 @@ public sealed class CadGenerationService : ICadGenerationService
         }
     }
 
+    private static CadEntityMetadata? ReadMetadataRecord(Entity entity)
+    {
+        try
+        {
+            using ResultBuffer? rb = entity.GetXDataForApplication(DesignSimAppName);
+            if (rb is null) return null;
+
+            string modelType = string.Empty;
+            double recordedVolume = 0.0;
+            foreach (TypedValue tv in rb)
+            {
+                if (tv.TypeCode == (int)DxfCode.ExtendedDataAsciiString &&
+                    tv.Value is string header &&
+                    header.StartsWith("model_type=", StringComparison.Ordinal))
+                {
+                    string[] parts = header.Split(';');
+                    modelType = parts[0]["model_type=".Length..];
+                }
+                else if (tv.TypeCode == (int)DxfCode.ExtendedDataReal && tv.Value is double vol)
+                {
+                    recordedVolume = vol;
+                }
+                else if (tv.TypeCode == (int)DxfCode.ExtendedDataAsciiString &&
+                         tv.Value is string s &&
+                         PlacementValidator.TryParsePlacementMetadata(
+                             s,
+                             out Point3D centroid,
+                             out PlacementTransform placement,
+                             out int revision,
+                             out string? designId,
+                             out string material,
+                             out string gsig,
+                             out _))
+                {
+                    return new CadEntityMetadata(
+                        SchemaVersion: "1.0",
+                        ModelType: modelType,
+                        Units: "mm",
+                        Material: material,
+                        Revision: revision,
+                        DesignId: designId,
+                        ExpectedVolume: recordedVolume,
+                        CanonicalCentroid: centroid,
+                        Placement: placement,
+                        GeometrySignature: gsig);
+                }
+            }
+
+            return null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     private static bool TryReadMetadataXData(
         Entity entity,
         out double recordedVolume,
-        out Point3D canonicalCentroid)
+        out Point3D canonicalCentroid,
+        out PlacementTransform placement,
+        out double canonicalExtentZ,
+        out int revision,
+        out string? designId,
+        out string geometrySignature)
     {
         recordedVolume = 0.0;
         canonicalCentroid = new Point3D(0, 0, 0);
+        placement = PlacementTransform.Identity;
+        canonicalExtentZ = 0.0;
+        revision = 0;
+        designId = null;
+        geometrySignature = string.Empty;
 
         try
         {
@@ -489,7 +807,15 @@ public sealed class CadGenerationService : ICadGenerationService
                 else if (tv.TypeCode == (int)DxfCode.ExtendedDataAsciiString && tv.Value is string s &&
                          s.Contains("cx=", StringComparison.Ordinal))
                 {
-                    hasCentroid = PlacementValidator.TryParseCentroidMetadata(s, out canonicalCentroid, out _);
+                    hasCentroid = PlacementValidator.TryParsePlacementMetadata(
+                        s,
+                        out canonicalCentroid,
+                        out placement,
+                        out revision,
+                        out designId,
+                        out _,
+                        out geometrySignature,
+                        out canonicalExtentZ);
                 }
             }
 

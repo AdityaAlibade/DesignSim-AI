@@ -1,0 +1,356 @@
+{
+  "dataset_version": "day4-v1.0",
+  "notes": "Synthetic sketches are explicitly tagged and must not be represented as real-world human handwriting accuracy.",
+  "text_cases": [
+    {
+      "id": "T01_rect_plate",
+      "prompt": "Create a rectangular plate 100 mm long, 60 mm wide and 5 mm thick.",
+      "expected": {
+        "status": "ready",
+        "model_type": "rectangular_plate",
+        "units": "mm",
+        "parameters": { "length": 100, "width": 60, "thickness": 5 },
+        "material": "unspecified",
+        "missing_parameters": []
+      }
+    },
+    {
+      "id": "T02_mounting_plate",
+      "prompt": "Create an aluminium mounting plate 100 x 60 x 5 mm with four 8 mm diameter holes and edge offset 10 mm.",
+      "expected": {
+        "status": "ready",
+        "model_type": "mounting_plate",
+        "units": "mm",
+        "parameters": { "length": 100, "width": 60, "thickness": 5, "hole_diameter": 8, "hole_count": 4, "edge_offset": 10 },
+        "material": "aluminium",
+        "missing_parameters": []
+      }
+    },
+    {
+      "id": "T03_cylinder",
+      "prompt": "Create a cylinder with radius 20 mm and height 50 mm.",
+      "expected": {
+        "status": "ready",
+        "model_type": "cylinder",
+        "units": "mm",
+        "parameters": { "radius": 20, "height": 50 },
+        "material": "unspecified",
+        "missing_parameters": []
+      }
+    },
+    {
+      "id": "T04_l_bracket",
+      "prompt": "Create an L-bracket with base length 80 mm, width 50 mm, overall height 60 mm and thickness 5 mm.",
+      "expected": {
+        "status": "ready",
+        "model_type": "l_bracket",
+        "units": "mm",
+        "parameters": { "length": 80, "width": 50, "height": 60, "thickness": 5 },
+        "material": "unspecified",
+        "missing_parameters": []
+      }
+    },
+    {
+      "id": "T05_mixed_units",
+      "prompt": "Create a rectangular plate 10 cm long, 6 cm wide and 0.5 cm thick.",
+      "expected": {
+        "status": "ready",
+        "model_type": "rectangular_plate",
+        "units": "mm",
+        "parameters": { "length": 100, "width": 60, "thickness": 5 },
+        "material": "unspecified",
+        "missing_parameters": []
+      }
+    },
+    {
+      "id": "T06_incomplete_plate",
+      "prompt": "Create a rectangular plate of length 100 mm and width 60 mm.",
+      "expected": {
+        "status": "needs_clarification",
+        "model_type": "rectangular_plate",
+        "units": "mm",
+        "parameters": { "length": 100, "width": 60 },
+        "missing_parameters": ["thickness"]
+      }
+    },
+    {
+      "id": "T07_conflicting_cylinder",
+      "prompt": "Create a cylinder with radius 20 mm, diameter 50 mm and height 50 mm.",
+      "expected": {
+        "status": "invalid",
+        "model_type": "cylinder",
+        "units": "mm",
+        "parameters": { "radius": 20, "diameter": 50, "height": 50 }
+      }
+    },
+    {
+      "id": "T08_negative_thickness",
+      "prompt": "Create a rectangular plate 100 mm long, 60 mm wide and thickness -5 mm.",
+      "expected": {
+        "status": "invalid",
+        "model_type": "rectangular_plate",
+        "units": "mm"
+      }
+    },
+    {
+      "id": "T09_unsupported_v8",
+      "prompt": "Create a complete V8 engine assembly with pistons and crankshaft.",
+      "expected": {
+        "status": "unsupported",
+        "model_type": "unsupported"
+      }
+    },
+    {
+      "id": "T10_non_default_135x75x7",
+      "prompt": "Create a rectangular plate 135 mm long, 75 mm wide and 7 mm thick.",
+      "expected": {
+        "status": "ready",
+        "model_type": "rectangular_plate",
+        "units": "mm",
+        "parameters": { "length": 135, "width": 75, "thickness": 7 },
+        "material": "unspecified",
+        "missing_parameters": []
+      }
+    },
+    {
+      "id": "T11_explicit_holes",
+      "prompt": "Create a 100 x 60 x 5 mm mounting plate with four 8 mm holes at coordinates (15,15), (75,10), (40,45) and (85,45), measured from the lower-left corner.",
+      "expected": {
+        "status": "ready",
+        "model_type": "mounting_plate",
+        "units": "mm",
+        "parameters": {
+          "length": 100,
+          "width": 60,
+          "thickness": 5,
+          "hole_diameter": 8,
+          "hole_count": 4,
+          "hole_positions": [
+            { "x": 15, "y": 15 },
+            { "x": 75, "y": 10 },
+            { "x": 40, "y": 45 },
+            { "x": 85, "y": 45 }
+          ]
+        }
+      }
+    },
+    {
+      "id": "T12_circular_flange",
+      "prompt": "Create an aluminium circular flange with outer diameter 100 mm, central bore 40 mm, thickness 10 mm, and four 8 mm bolt holes on a 75 mm pitch circle diameter.",
+      "expected": {
+        "status": "ready",
+        "model_type": "circular_flange",
+        "units": "mm",
+        "parameters": {
+          "outer_diameter": 100,
+          "bore_diameter": 40,
+          "thickness": 10,
+          "bolt_hole_diameter": 8,
+          "bolt_hole_count": 4,
+          "bolt_circle_diameter": 75
+        },
+        "material": "aluminium"
+      }
+    }
+  ],
+  "vision_cases": [
+    {
+      "id": "V01_clean_rect_plate",
+      "sketch_kind": "synthetic_digital",
+      "image_path": "test-data/sketches/synthetic_rect_plate_100x60x5.png",
+      "additional_prompt": null,
+      "expected": {
+        "status": "ready",
+        "model_type": "rectangular_plate",
+        "parameters": { "length": 100, "width": 60, "thickness": 5 }
+      }
+    },
+    {
+      "id": "V02_clean_mounting_plate",
+      "sketch_kind": "synthetic_digital",
+      "image_path": "test-data/sketches/synthetic_dimensioned_mounting_plate.png",
+      "additional_prompt": null,
+      "expected": {
+        "status": "ready",
+        "model_type": "mounting_plate",
+        "parameters": { "length": 100, "width": 60, "thickness": 5, "hole_count": 4, "hole_diameter": 8, "edge_offset": 10 }
+      }
+    },
+    {
+      "id": "V03_plate_no_thickness",
+      "sketch_kind": "synthetic_digital",
+      "image_path": "test-data/sketches/synthetic_rect_plate_no_thickness.png",
+      "additional_prompt": null,
+      "expected": {
+        "status": "needs_clarification",
+        "model_type": "rectangular_plate",
+        "parameters": { "length": 100, "width": 60 },
+        "missing_parameters": ["thickness"]
+      }
+    },
+    {
+      "id": "V04_undimensioned_plate",
+      "sketch_kind": "synthetic_digital",
+      "image_path": "test-data/sketches/synthetic_no_dimensions_sketch.png",
+      "additional_prompt": null,
+      "expected": {
+        "status": "needs_clarification",
+        "allow_models": ["mounting_plate", "rectangular_plate", "box", "unsupported"],
+        "must_not_invent": ["length", "width", "thickness"]
+      }
+    },
+    {
+      "id": "V05_handwritten_style_plate",
+      "sketch_kind": "synthetic_handwritten_style",
+      "image_path": "test-data/ai/sketches/synthetic_handwritten_style_plate.png",
+      "additional_prompt": null,
+      "expected": {
+        "status": "ready",
+        "model_type": "rectangular_plate",
+        "parameters": { "length": 100, "width": 60, "thickness": 5 }
+      }
+    },
+    {
+      "id": "V06_ambiguous_blurry_thickness",
+      "sketch_kind": "synthetic_degraded_blur",
+      "image_path": "test-data/ai/sketches/synthetic_ambiguous_thickness_blur.png",
+      "additional_prompt": null,
+      "expected": {
+        "status": "needs_clarification",
+        "model_type": "rectangular_plate",
+        "missing_parameters": ["thickness"]
+      }
+    },
+    {
+      "id": "V07_conflicting_dims_sketch",
+      "sketch_kind": "synthetic_digital",
+      "image_path": "test-data/sketches/synthetic_conflicting_dims_sketch.png",
+      "additional_prompt": null,
+      "expected": {
+        "allow_statuses": ["needs_clarification", "invalid"],
+        "allow_models": ["rectangular_plate", "box", "mounting_plate", "unsupported"]
+      }
+    },
+    {
+      "id": "V08_l_bracket_sketch",
+      "sketch_kind": "synthetic_digital",
+      "image_path": "test-data/sketches/synthetic_l_bracket_80x50x60x5.png",
+      "additional_prompt": null,
+      "expected": {
+        "status": "ready",
+        "model_type": "l_bracket",
+        "parameters": { "length": 80, "width": 50, "height": 60, "thickness": 5 }
+      }
+    },
+    {
+      "id": "V09_unrecognizable_sketch",
+      "sketch_kind": "synthetic_digital",
+      "image_path": "test-data/sketches/synthetic_unrecognizable_sketch.png",
+      "additional_prompt": null,
+      "expected": {
+        "allow_statuses": ["unsupported", "needs_clarification"],
+        "allow_models": ["unsupported", "rectangular_plate", "box", "mounting_plate"]
+      }
+    },
+    {
+      "id": "V10_explicit_holes_sketch",
+      "sketch_kind": "synthetic_digital",
+      "image_path": "test-data/ai/sketches/synthetic_explicit_holes_mounting_plate.png",
+      "additional_prompt": null,
+      "expected": {
+        "allow_statuses": ["ready", "needs_clarification"],
+        "model_type": "mounting_plate",
+        "parameters": { "length": 100, "width": 60, "thickness": 5, "hole_diameter": 8, "hole_count": 4 }
+      }
+    }
+  ],
+  "modification_baseline": {
+    "schema_version": "1.0",
+    "status": "ready",
+    "model_type": "mounting_plate",
+    "units": "mm",
+    "parameters": {
+      "length": 100,
+      "width": 60,
+      "thickness": 5,
+      "hole_diameter": 8,
+      "hole_count": 4,
+      "edge_offset": 10
+    },
+    "material": "aluminium",
+    "missing_parameters": [],
+    "clarification_questions": []
+  },
+  "modification_cases": [
+    {
+      "id": "M01_abs_thickness_8",
+      "instruction": "Set thickness to 8 mm.",
+      "expected": { "status": "ready", "changed": { "thickness": 8 }, "preserved": ["length", "width", "hole_diameter", "hole_count", "edge_offset", "material"] }
+    },
+    {
+      "id": "M02_rel_thickness_plus3",
+      "instruction": "Increase thickness by 3 mm.",
+      "expected": { "status": "ready", "changed": { "thickness": 8 }, "preserved": ["length", "width", "hole_diameter", "hole_count", "edge_offset", "material"] }
+    },
+    {
+      "id": "M03_pct_thickness_plus20",
+      "instruction": "Increase thickness by 20%.",
+      "expected": { "status": "ready", "changed": { "thickness": 6 }, "preserved": ["length", "width", "hole_diameter", "hole_count", "edge_offset", "material"] }
+    },
+    {
+      "id": "M04_double_thickness",
+      "instruction": "Double the thickness.",
+      "expected": { "status": "ready", "changed": { "thickness": 10 }, "preserved": ["length", "width", "hole_diameter", "hole_count", "edge_offset", "material"] }
+    },
+    {
+      "id": "M05_halve_thickness",
+      "instruction": "Reduce thickness by half.",
+      "expected": { "status": "ready", "changed": { "thickness": 2.5 }, "preserved": ["length", "width", "hole_diameter", "hole_count", "edge_offset", "material"] }
+    },
+    {
+      "id": "M06_abs_length_120",
+      "instruction": "Change length to 120 mm.",
+      "expected": { "status": "ready", "changed": { "length": 120 }, "preserved": ["width", "thickness", "hole_diameter", "hole_count", "edge_offset", "material"] }
+    },
+    {
+      "id": "M07_abs_hole_dia_10",
+      "instruction": "Change hole diameter to 10 mm.",
+      "expected": { "status": "ready", "changed": { "hole_diameter": 10 }, "preserved": ["length", "width", "thickness", "hole_count", "edge_offset", "material"] }
+    },
+    {
+      "id": "M08_material_steel",
+      "instruction": "Change material to steel.",
+      "expected": { "status": "ready", "changed_material": "steel", "preserved": ["length", "width", "thickness", "hole_diameter", "hole_count", "edge_offset"] }
+    },
+    {
+      "id": "M09_multi_length_thickness",
+      "instruction": "Change length to 120 mm and change thickness to 8 mm.",
+      "expected": { "status": "ready", "changed": { "length": 120, "thickness": 8 }, "preserved": ["width", "hole_diameter", "hole_count", "edge_offset", "material"] }
+    },
+    {
+      "id": "M10_ambiguous_bigger",
+      "instruction": "Make it bigger.",
+      "expected": { "status": "needs_clarification", "preserved": ["length", "width", "thickness", "hole_diameter", "hole_count", "edge_offset", "material"] }
+    },
+    {
+      "id": "M11_ambiguous_stronger",
+      "instruction": "Make it stronger.",
+      "expected": { "status": "needs_clarification", "preserved": ["length", "width", "thickness", "hole_diameter", "hole_count", "edge_offset", "material"] }
+    },
+    {
+      "id": "M12_invalid_negative_thickness",
+      "instruction": "Set thickness to -5 mm.",
+      "expected": { "status": "invalid" }
+    },
+    {
+      "id": "M13_invalid_hole_boundary",
+      "instruction": "Increase hole diameter to 30 mm while setting edge offset to 5 mm.",
+      "expected": { "status": "invalid" }
+    },
+    {
+      "id": "M14_unsupported_fillet",
+      "instruction": "Add 3 mm fillet to all edges.",
+      "expected": { "status": "unsupported", "preserved": ["length", "width", "thickness", "hole_diameter", "hole_count", "edge_offset", "material"] }
+    }
+  ]
+}

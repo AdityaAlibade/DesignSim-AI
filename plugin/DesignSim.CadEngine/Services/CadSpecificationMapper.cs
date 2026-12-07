@@ -188,8 +188,41 @@ public static class CadSpecificationMapper
                 null);
         }
 
-        if (p.HolePositions is { Count: > 0 } holePositions)
+        if (p.HolePositions is not null)
         {
+            if (p.HolePositions.Count == 0)
+            {
+                if (holeCount > 0)
+                {
+                    return (
+                        GeometryValidationResult.Fail(
+                            CadErrorCodes.ConflictingParameters,
+                            $"hole_count ({holeCount}) does not match hole_positions count (0)."),
+                        null);
+                }
+
+                var zeroExplicitMp = new MountingPlateParameters(new Point3D(0, 0, 0), length, width, thickness, 0, 0, 0);
+                IReadOnlyList<Point2D> resolvedEmpty = HoleLayoutResolver.ResolveMountingPlateHoles(zeroExplicitMp, warnings);
+                double expectedEmptyVol = GeometryVolumeCalculator.BoxVolume(length, width, thickness);
+
+                return (
+                    GeometryValidationResult.Ok(warnings),
+                    new CadGenerationPlan(
+                        CadModelKind.MountingPlate,
+                        "mounting_plate",
+                        expectedEmptyVol,
+                        warnings,
+                        new Dictionary<string, double>
+                        {
+                            ["length"] = length,
+                            ["width"] = width,
+                            ["thickness"] = thickness,
+                            ["hole_count"] = 0,
+                        },
+                        MountingPlate: zeroExplicitMp,
+                        ResolvedHoles: resolvedEmpty));
+            }
+
             if (p.HoleDiameter is not double holeDia)
             {
                 return (
@@ -199,30 +232,44 @@ public static class CadSpecificationMapper
                     null);
             }
 
-            if (p.HoleCount.HasValue && p.HoleCount.Value != holePositions.Count)
+            if (p.HoleCount.HasValue && p.HoleCount.Value != p.HolePositions.Count)
             {
                 return (
                     GeometryValidationResult.Fail(
                         CadErrorCodes.ConflictingParameters,
-                        $"hole_count ({p.HoleCount.Value}) does not match hole_positions count ({holePositions.Count})."),
+                        $"hole_count ({p.HoleCount.Value}) does not match hole_positions count ({p.HolePositions.Count})."),
                     null);
             }
 
-            var points = new Point2D[holePositions.Count];
-            for (int i = 0; i < holePositions.Count; i++)
+            var points = new Point2D[p.HolePositions.Count];
+            for (int i = 0; i < p.HolePositions.Count; i++)
             {
-                points[i] = new Point2D(holePositions[i].X, holePositions[i].Y);
+                points[i] = new Point2D(p.HolePositions[i].X, p.HolePositions[i].Y);
             }
 
-            var mpExplicit = MountingPlateParameters.WithExplicitHoles(
+            double providedEdgeOffset = p.EdgeOffset ?? 0.0;
+            if (p.EdgeOffset.HasValue && p.EdgeOffset.Value < 0.0)
+            {
+                return (
+                    GeometryValidationResult.Fail(
+                        CadErrorCodes.InvalidDimensions,
+                        $"edge_offset cannot be negative (received {p.EdgeOffset.Value})."),
+                    null);
+            }
+
+            var mpExplicit = new MountingPlateParameters(
                 new Point3D(0, 0, 0),
                 length,
                 width,
                 thickness,
+                points.Length,
                 holeDia,
-                points);
+                providedEdgeOffset)
+            {
+                ExplicitHoles = points
+            };
 
-            IReadOnlyList<Point2D> resolved = GeometryValidator.ResolveMountingPlateHoles(mpExplicit);
+            IReadOnlyList<Point2D> resolved = HoleLayoutResolver.ResolveMountingPlateHoles(mpExplicit, warnings);
             double expectedVolume = GeometryVolumeCalculator.MountingPlateVolume(length, width, thickness, resolved.Count, holeDia);
 
             if (thickness < GeometryLimits.ThinWallWarningThresholdMm)
@@ -309,7 +356,7 @@ public static class CadSpecificationMapper
             symmetricHoleDia,
             edgeOffset);
 
-        IReadOnlyList<Point2D> corners = GeometryValidator.ResolveMountingPlateHoles(mp);
+        IReadOnlyList<Point2D> corners = HoleLayoutResolver.ResolveMountingPlateHoles(mp, warnings);
         double vol = GeometryVolumeCalculator.MountingPlateVolume(length, width, thickness, holeCount, symmetricHoleDia);
 
         if (thickness < GeometryLimits.ThinWallWarningThresholdMm)
@@ -479,6 +526,7 @@ public static class CadSpecificationMapper
             boltCircleDiameter);
 
         GeometryValidator.ValidateFlange(flange);
+        IReadOnlyList<Point2D> boltOffsets = HoleLayoutResolver.ResolveFlangeBoltCenters(flange);
 
         double expectedVolume = GeometryVolumeCalculator.FlangeVolume(od, id, thk, boltCount, boltDiameter);
         var dims = new Dictionary<string, double>
@@ -502,7 +550,8 @@ public static class CadSpecificationMapper
                 expectedVolume,
                 warnings,
                 dims,
-                Flange: flange));
+                Flange: flange,
+                ResolvedHoles: boltOffsets));
     }
 
     private static double? GetExtraDouble(DesignParameters p, string key)

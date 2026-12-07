@@ -455,11 +455,29 @@ def test_generate_image_contract_normalization_unsupported_and_sanitized_502() -
         app.dependency_overrides.clear()
 
 
-def test_planned_future_endpoints_return_501() -> None:
-    for method, path in [
-        ("POST", "/report"),
-        ("GET", "/history"),
-        ("POST", "/history"),
-    ]:
-        response = client.request(method, path)
-        assert response.status_code == 501
+def test_day4_history_and_report_endpoints_are_live() -> None:
+    hist_resp = client.get("/history")
+    assert hist_resp.status_code == 200
+    assert "items" in hist_resp.json()
+
+    empty_post_hist = client.post("/history", json={})
+    assert empty_post_hist.status_code == 422
+
+    report_resp = client.post(
+        "/report",
+        json={
+            "specification": {
+                "schema_version": "1.0",
+                "status": "ready",
+                "model_type": "rectangular_plate",
+                "units": "mm",
+                "parameters": {"length": 100, "width": 60, "thickness": 5},
+                "material": "aluminium",
+            }
+        },
+    )
+    assert report_resp.status_code == 200
+    rep = report_resp.json()
+    assert rep["net_volume_mm3"] == 30000.0
+    assert rep["estimated_mass_grams"] == 81.0
+    assert rep["limitations"]

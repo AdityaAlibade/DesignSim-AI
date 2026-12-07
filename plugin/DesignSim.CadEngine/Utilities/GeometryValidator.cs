@@ -173,7 +173,7 @@ public static class GeometryValidator
     public static IReadOnlyList<(double X, double Y)> ResolveSymmetricCornerHoles(
         MountingPlateParameters parameters)
     {
-        IReadOnlyList<Point2D> resolved = ResolveMountingPlateHoles(parameters);
+        IReadOnlyList<Point2D> resolved = HoleLayoutResolver.ResolveMountingPlateHoles(parameters);
         var tuples = new (double X, double Y)[resolved.Count];
         for (int i = 0; i < resolved.Count; i++)
         {
@@ -183,122 +183,8 @@ public static class GeometryValidator
         return tuples;
     }
 
-    public static IReadOnlyList<Point2D> ResolveMountingPlateHoles(MountingPlateParameters parameters)
-    {
-        ArgumentNullException.ThrowIfNull(parameters);
-        ValidatePoint(parameters.Origin, nameof(parameters.Origin));
-        ValidatePositive(parameters.Length, nameof(parameters.Length));
-        ValidatePositive(parameters.Width, nameof(parameters.Width));
-        ValidatePositive(parameters.Thickness, nameof(parameters.Thickness));
-
-        if (parameters.HoleCount < 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(parameters.HoleCount), "HoleCount cannot be negative.");
-        }
-
-        if (parameters.HoleCount > GeometryLimits.MaxHoleCount)
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(parameters.HoleCount),
-                parameters.HoleCount,
-                $"HoleCount ({parameters.HoleCount}) exceeds safe modeling limit of {GeometryLimits.MaxHoleCount}.");
-        }
-
-        // Explicit coordinates path
-        if (parameters.ExplicitHoles is { Count: > 0 } explicitHoles)
-        {
-            if (parameters.HoleCount > 0 && parameters.HoleCount != explicitHoles.Count)
-            {
-                throw new ArgumentException(
-                    $"HoleCount ({parameters.HoleCount}) does not match explicit hole position count ({explicitHoles.Count}).",
-                    nameof(parameters));
-            }
-
-            if (explicitHoles.Count > GeometryLimits.MaxHoleCount)
-            {
-                throw new ArgumentOutOfRangeException(
-                    nameof(parameters.ExplicitHoles),
-                    explicitHoles.Count,
-                    $"Explicit hole count ({explicitHoles.Count}) exceeds safe modeling limit of {GeometryLimits.MaxHoleCount}.");
-            }
-
-            ValidatePositive(parameters.HoleDiameter, nameof(parameters.HoleDiameter));
-            double r = parameters.HoleDiameter / 2.0;
-
-            for (int i = 0; i < explicitHoles.Count; i++)
-            {
-                Point2D h = explicitHoles[i];
-                ValidatePoint2D(h, $"hole_positions[{i}]");
-                ValidateHoleInsidePlate(h.X, h.Y, r, parameters.Length, parameters.Width);
-
-                for (int j = i + 1; j < explicitHoles.Count; j++)
-                {
-                    Point2D other = explicitHoles[j];
-                    ValidatePoint2D(other, $"hole_positions[{j}]");
-                    double dx = other.X - h.X;
-                    double dy = other.Y - h.Y;
-                    double distance = Math.Sqrt((dx * dx) + (dy * dy));
-
-                    if (distance <= Tolerance)
-                    {
-                        throw new ArgumentException(
-                            $"Duplicate hole position detected at ({h.X}, {h.Y}).",
-                            nameof(parameters));
-                    }
-
-                    if (distance <= parameters.HoleDiameter + Tolerance)
-                    {
-                        throw new ArgumentException(
-                            $"Holes at ({h.X}, {h.Y}) and ({other.X}, {other.Y}) overlap or touch (center distance {distance:F3} mm <= diameter {parameters.HoleDiameter:F3} mm).",
-                            nameof(parameters));
-                    }
-                }
-            }
-
-            return explicitHoles;
-        }
-
-        if (parameters.HoleCount == 0)
-        {
-            return Array.Empty<Point2D>();
-        }
-
-        if (parameters.HoleCount != 4)
-        {
-            throw new ArgumentException(
-                $"Symmetric corner placement supports 4 holes (got {parameters.HoleCount}); provide explicit hole_positions for custom hole counts.",
-                nameof(parameters));
-        }
-
-        ValidatePositive(parameters.HoleDiameter, nameof(parameters.HoleDiameter));
-        ValidatePositive(parameters.EdgeOffset, nameof(parameters.EdgeOffset));
-
-        double radius = parameters.HoleDiameter / 2.0;
-        if (parameters.EdgeOffset >= Math.Min(parameters.Length, parameters.Width) / 2.0)
-        {
-            throw new ArgumentException(
-                $"EdgeOffset ({parameters.EdgeOffset} mm) must be strictly less than half of the smallest plate side ({Math.Min(parameters.Length, parameters.Width) / 2.0} mm).",
-                nameof(parameters));
-        }
-
-        if (parameters.EdgeOffset - radius <= Tolerance ||
-            (parameters.EdgeOffset * 2.0) + parameters.HoleDiameter >= parameters.Length - Tolerance ||
-            (parameters.EdgeOffset * 2.0) + parameters.HoleDiameter >= parameters.Width - Tolerance)
-        {
-            throw new ArgumentException(
-                "4-corner mounting plate holes exceed plate boundaries or overlap each other.",
-                nameof(parameters));
-        }
-
-        double offset = parameters.EdgeOffset;
-        return new[]
-        {
-            new Point2D(offset, offset),
-            new Point2D(parameters.Length - offset, offset),
-            new Point2D(parameters.Length - offset, parameters.Width - offset),
-            new Point2D(offset, parameters.Width - offset),
-        };
-    }
+    public static IReadOnlyList<Point2D> ResolveMountingPlateHoles(MountingPlateParameters parameters) =>
+        HoleLayoutResolver.ResolveMountingPlateHoles(parameters);
 
     public static void ValidateLBracket(LBracketParameters parameters)
     {

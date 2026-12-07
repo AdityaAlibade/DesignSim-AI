@@ -1,15 +1,20 @@
 """Centralized environment-based configuration using Pydantic Settings."""
 
 from functools import lru_cache
+from pathlib import Path
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+DEFAULT_ENV_FILE = BACKEND_DIR / ".env"
+DEFAULT_SQLITE_URL = "sqlite:///./data/designsim.db"
 
 
 class Settings(BaseSettings):
     """Runtime configuration for the DesignSim AI backend."""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=str(DEFAULT_ENV_FILE),
         env_file_encoding="utf-8",
         extra="ignore",
         case_sensitive=False,
@@ -22,7 +27,7 @@ class Settings(BaseSettings):
     backend_port: int = Field(default=8000, ge=1, le=65535)
     log_level: str = Field(default="INFO")
     max_upload_size_mb: int = Field(default=10, ge=1, le=100)
-    database_url: str = Field(default="sqlite:///./designsim.db")
+    database_url: str = Field(default=DEFAULT_SQLITE_URL)
 
     ai_provider: str = Field(default="gemini")
     gemini_api_key: str = Field(default="")
@@ -69,6 +74,16 @@ class Settings(BaseSettings):
     def is_ollama_configured(self) -> bool:
         """Return True when an Ollama base URL and model identifier are provided."""
         return bool(self.ollama_base_url and self.ollama_model)
+
+    def resolve_sqlite_path(self) -> Path:
+        """Resolve configured SQLite DATABASE_URL deterministically relative to backend/."""
+        raw = (self.database_url or DEFAULT_SQLITE_URL).strip()
+        if raw.startswith("sqlite:///"):
+            sub = raw[len("sqlite:///") :]
+            candidate = Path(sub)
+            return candidate if candidate.is_absolute() else (BACKEND_DIR / candidate).resolve()
+        candidate = Path(raw)
+        return candidate if candidate.is_absolute() else (BACKEND_DIR / candidate).resolve()
 
 
 @lru_cache(maxsize=1)

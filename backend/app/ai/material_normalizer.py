@@ -17,7 +17,9 @@ CANONICAL_MATERIALS: dict[str, str] = {
     "brass": "brass",
     "titanium": "titanium",
     "plastic": "plastic",
-    "abs": "plastic",
+    "abs": "abs_plastic",
+    "abs plastic": "abs_plastic",
+    "abs_plastic": "abs_plastic",
     "pla": "plastic",
     "nylon": "plastic",
     "polycarbonate": "plastic",
@@ -32,7 +34,8 @@ _PROMPT_MATERIAL_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bcopper\b", re.IGNORECASE), "copper"),
     (re.compile(r"\bbrass\b", re.IGNORECASE), "brass"),
     (re.compile(r"\btitanium\b", re.IGNORECASE), "titanium"),
-    (re.compile(r"\b(?:plastic|abs|nylon|polycarbonate|acrylic|pla)\b", re.IGNORECASE), "plastic"),
+    (re.compile(r"\b(?:abs[\s_-]+plastic|abs)\b", re.IGNORECASE), "abs_plastic"),
+    (re.compile(r"\b(?:plastic|nylon|polycarbonate|acrylic|pla)\b", re.IGNORECASE), "plastic"),
 ]
 
 

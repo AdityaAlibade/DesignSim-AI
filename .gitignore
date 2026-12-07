@@ -62,6 +62,8 @@ ENV/
 # Databases, Models & Temp Files
 # ================================
 *.db
+*.db-wal
+*.db-shm
 *.sqlite
 *.sqlite3
 *.log

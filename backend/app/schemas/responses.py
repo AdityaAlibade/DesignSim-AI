@@ -29,6 +29,9 @@ class HealthResponse(BaseModel):
     provider_ready: bool | None = None
     provider_available: bool | None = None
     provider_status: str = ""
+    database_connected: bool | None = None
+    database_status: str = ""
+    database_schema_version: int | None = None
     environment: str = "development"
 
 

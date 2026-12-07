@@ -858,9 +858,303 @@ public sealed class CadEngineTests
         Assert.AreEqual(70_875.0, rOk.ExpectedVolume!.Value, VolTol);
     }
 
+    [TestMethod]
+    public void TestZE_Day4SharedFixtures_AllValidAndInvalidShapesMatchReferenceExpectations()
+    {
+        string repoRoot = LocateRepoRoot();
+        string fixturePath = Path.Combine(repoRoot, "test-data", "cad", "day4_geometry_fixtures.json");
+        Assert.IsTrue(File.Exists(fixturePath), $"Missing shared fixture file: {fixturePath}");
+
+        using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(fixturePath));
+        JsonElement fixtures = doc.RootElement.GetProperty("fixtures");
+        int fixtureCount = 0;
+
+        foreach (JsonProperty entry in fixtures.EnumerateObject())
+        {
+            fixtureCount++;
+            JsonElement obj = entry.Value;
+            bool expectedValid = obj.GetProperty("expected_valid").GetBoolean();
+            var spec = JsonSerializer.Deserialize<DesignSpecification>(obj.GetProperty("specification").GetRawText());
+            Assert.IsNotNull(spec, $"Failed to deserialize fixture '{entry.Name}'.");
+
+            var (validation, plan) = CadSpecificationMapper.TryMap(spec);
+
+            if (!expectedValid)
+            {
+                Assert.IsFalse(validation.IsValid, $"Invalid fixture '{entry.Name}' unexpectedly passed.");
+                if (obj.TryGetProperty("expected_error_code", out JsonElement errEl))
+                {
+                    Assert.AreEqual(errEl.GetString(), validation.ErrorCode, $"Unexpected error code for '{entry.Name}'.");
+                }
+                continue;
+            }
+
+            Assert.IsTrue(validation.IsValid, $"Valid fixture '{entry.Name}' failed: {validation.ErrorMessage}");
+            Assert.IsNotNull(plan);
+
+            if (obj.TryGetProperty("expected_volume_mm3", out JsonElement volEl))
+            {
+                Assert.AreEqual(volEl.GetDouble(), plan.ExpectedVolume, 1e-4, $"Volume mismatch for '{entry.Name}'.");
+            }
+
+            if (obj.TryGetProperty("expected_mass_grams", out JsonElement massEl) &&
+                string.Equals(spec.Material, "aluminium", StringComparison.OrdinalIgnoreCase))
+            {
+                // Independent aluminium mass check at 2700 kg/m^3 (= 2.7e-3 g/mm^3)
+                double calcMassGrams = plan.ExpectedVolume * 2700.0 * 1e-6;
+                Assert.AreEqual(massEl.GetDouble(), calcMassGrams, 1e-4, $"Mass mismatch for '{entry.Name}'.");
+            }
+
+            if (obj.TryGetProperty("expected_hole_centers", out JsonElement holesEl))
+            {
+                Assert.IsNotNull(plan.ResolvedHoles, $"Expected resolved holes for '{entry.Name}'.");
+                Assert.AreEqual(holesEl.GetArrayLength(), plan.ResolvedHoles.Count);
+                for (int i = 0; i < holesEl.GetArrayLength(); i++)
+                {
+                    Assert.AreEqual(holesEl[i].GetProperty("x").GetDouble(), plan.ResolvedHoles[i].X, 1e-4);
+                    Assert.AreEqual(holesEl[i].GetProperty("y").GetDouble(), plan.ResolvedHoles[i].Y, 1e-4);
+                }
+            }
+        }
+
+        Assert.IsTrue(fixtureCount >= 12, $"Expected at least 12 Day 4 fixtures, verified {fixtureCount}.");
+    }
+
+    [TestMethod]
+    public void TestZF_DrawingUnitsAndVolumeVerificationTolerances()
+    {
+        var mmResult = DrawingUnitValidator.ValidateUnitName("mm");
+        Assert.IsTrue(mmResult.IsValid);
+        Assert.AreEqual(0, mmResult.Warnings.Count);
+
+        var unitlessWarn = DrawingUnitValidator.ValidateUnitName("Unitless", allowUnitless: true);
+        Assert.IsTrue(unitlessWarn.IsValid);
+        Assert.AreEqual(1, unitlessWarn.Warnings.Count);
+
+        var unitlessStrict = DrawingUnitValidator.ValidateUnitName("Unitless", allowUnitless: false);
+        Assert.IsFalse(unitlessStrict.IsValid);
+        Assert.AreEqual(CadErrorCodes.UnsupportedUnit, unitlessStrict.ErrorCode);
+
+        var inchesBlocked = DrawingUnitValidator.ValidateUnitName("Inches");
+        Assert.IsFalse(inchesBlocked.IsValid);
+        Assert.AreEqual(CadErrorCodes.UnsupportedUnit, inchesBlocked.ErrorCode);
+
+        var metersBlocked = DrawingUnitValidator.ValidateUnitName("Meters");
+        Assert.IsFalse(metersBlocked.IsValid);
+        Assert.AreEqual(CadErrorCodes.UnsupportedUnit, metersBlocked.ErrorCode);
+
+        // Suggested 0.01 mm^3 / 0.001% tolerance policy checks
+        Assert.IsTrue(GeometryLimits.IsWithinVerificationVolumeTolerance(28994.695, 28994.6903509));
+        Assert.IsFalse(GeometryLimits.IsWithinVerificationVolumeTolerance(28995.5, 28994.6903509));
+        Assert.IsTrue(GeometryLimits.IsWithinVerificationVolumeTolerance(240002.0, 240000.0)); // <= 2.4 mm^3 (0.001%)
+        Assert.IsFalse(GeometryLimits.IsWithinVerificationVolumeTolerance(240005.0, 240000.0));
+    }
+
+    [TestMethod]
+    public void TestZG_HoleLayoutResolverClearanceWarningsAndConflictCases()
+    {
+        // Tight edge clearance (< 1.5 mm) still valid but triggers manufacturing warning
+        var tightEdge = MakeSpec("mounting_plate", p =>
+        {
+            p.Length = 100; p.Width = 60; p.Thickness = 5;
+            p.HoleDiameter = 8; p.HoleCount = 1;
+            p.HolePositions = new List<HolePosition> { new() { X = 5.0, Y = 30.0 } }; // 5 - 4 = 1.0 mm < 1.5 mm
+        });
+        var (tightVal, _) = CadSpecificationMapper.TryMap(tightEdge);
+        Assert.IsTrue(tightVal.IsValid);
+        Assert.IsTrue(tightVal.Warnings.Any(w => w.Contains("edge clearance", StringComparison.OrdinalIgnoreCase)));
+
+        // Both explicit hole_positions and edge_offset triggers precedence warning and keeps explicit coordinates
+        var bothSpec = MakeSpec("mounting_plate", p =>
+        {
+            p.Length = 100; p.Width = 60; p.Thickness = 5;
+            p.HoleDiameter = 8; p.HoleCount = 4; p.EdgeOffset = 10;
+            p.HolePositions = new List<HolePosition>
+            {
+                new() { X = 15, Y = 15 },
+                new() { X = 75, Y = 10 },
+                new() { X = 40, Y = 45 },
+                new() { X = 85, Y = 45 },
+            };
+        });
+        var (bothVal, bothPlan) = CadSpecificationMapper.TryMap(bothSpec);
+        Assert.IsTrue(bothVal.IsValid);
+        Assert.IsTrue(bothVal.Warnings.Any(w => w.Contains("edge_offset", StringComparison.OrdinalIgnoreCase)));
+        Assert.AreEqual(15.0, bothPlan!.ResolvedHoles![0].X, 1e-6);
+
+        // Non-null empty hole_positions with hole_count=4 must fail rather than falling back to corners
+        var emptyListConflict = MakeSpec("mounting_plate", p =>
+        {
+            p.Length = 100; p.Width = 60; p.Thickness = 5;
+            p.HoleDiameter = 8; p.HoleCount = 4; p.EdgeOffset = 10;
+            p.HolePositions = new List<HolePosition>();
+        });
+        var (emptyConflictVal, _) = CadSpecificationMapper.TryMap(emptyListConflict);
+        Assert.IsFalse(emptyConflictVal.IsValid);
+        Assert.AreEqual(CadErrorCodes.ConflictingParameters, emptyConflictVal.ErrorCode);
+
+        // Reference Flange PCD 75 mm gives exact 90-degree bolt centers
+        var flangeCenters = HoleLayoutResolver.ResolveFlangeBoltCenters(
+            new FlangeParameters(new Point3D(0, 0, 0), 100, 40, 10, 4, 8, 75));
+        Assert.AreEqual(4, flangeCenters.Count);
+        Assert.AreEqual(37.5, flangeCenters[0].X, 1e-6);
+        Assert.AreEqual(0.0, flangeCenters[0].Y, 1e-6);
+        Assert.AreEqual(0.0, flangeCenters[1].X, 1e-6);
+        Assert.AreEqual(37.5, flangeCenters[1].Y, 1e-6);
+        Assert.AreEqual(-37.5, flangeCenters[2].X, 1e-6);
+        Assert.AreEqual(0.0, flangeCenters[3].X, 1e-6);
+        Assert.AreEqual(-37.5, flangeCenters[3].Y, 1e-6);
+    }
+
+    [TestMethod]
+    public void TestZH_TransformationRotationPreservationAndOutOfPlaneDetection()
+    {
+        // Plate rotated 45 degrees about Z and translated by (200, 150, 10)
+        var initialPlacement = PlacementTransform.Rigid(new Point3D(200, 150, 10), rotationZDegrees: 45.0);
+        var canonicalCentroid = new Point3D(50, 30, 2.5);
+        Point3D placedCentroid = PlacementValidator.TransformPoint(canonicalCentroid, initialPlacement);
+
+        // User then moves the solid +50 in X and +25 in Y cleanly via AutoCAD MOVE
+        var movedActualCentroid = new Point3D(placedCentroid.X + 50.0, placedCentroid.Y + 25.0, placedCentroid.Z);
+        PlacementTransform recovered = PlacementValidator.ResolvePreservedPlacement(
+            canonicalCentroid,
+            initialPlacement,
+            movedActualCentroid);
+
+        Assert.AreEqual(45.0, recovered.RotationZDegrees, 1e-6);
+        Assert.AreEqual(250.0, recovered.Translation.X, 1e-6);
+        Assert.AreEqual(175.0, recovered.Translation.Y, 1e-6);
+        Assert.AreEqual(10.0, recovered.Translation.Z, 1e-6);
+
+        // Transform hole centers along with plate
+        var holes = new[] { new Point2D(10, 10), new Point2D(90, 10) };
+        IReadOnlyList<Point3D> worldHoles = PlacementValidator.TransformHolePositions(
+            holes,
+            PlacementTransform.Rigid(new Point3D(100, 50, 0), rotationZDegrees: 90.0));
+        Assert.AreEqual(90.0, worldHoles[0].X, 1e-6);
+        Assert.AreEqual(60.0, worldHoles[0].Y, 1e-6);
+        Assert.AreEqual(90.0, worldHoles[1].X, 1e-6);
+        Assert.AreEqual(140.0, worldHoles[1].Y, 1e-6);
+
+        // Out-of-plane 3D tilt detection via Z extent change
+        Assert.IsTrue(PlacementValidator.HasSignificantZExtentChange(60.0, 5.0));
+        Assert.IsFalse(PlacementValidator.HasSignificantZExtentChange(5.001, 5.0));
+
+        // Full metadata roundtrip
+        string meta = PlacementValidator.SerializePlacementMetadata(
+            canonicalCentroid,
+            recovered,
+            revision: 4,
+            designId: "plate-99",
+            material: "steel",
+            geometrySignature: "type=mounting_plate|length=100",
+            expectedExtentZ: 8.0);
+        Assert.IsTrue(PlacementValidator.TryParsePlacementMetadata(
+            meta,
+            out Point3D cOut,
+            out PlacementTransform pOut,
+            out int revOut,
+            out string? idOut,
+            out string matOut,
+            out string sigOut,
+            out double bzOut));
+        Assert.AreEqual(50.0, cOut.X, 1e-9);
+        Assert.AreEqual(45.0, pOut.RotationZDegrees, 1e-9);
+        Assert.AreEqual(250.0, pOut.Translation.X, 1e-9);
+        Assert.AreEqual(4, revOut);
+        Assert.AreEqual("plate-99", idOut);
+        Assert.AreEqual("steel", matOut);
+        Assert.AreEqual("type=mounting_plate|length=100", sigOut);
+        Assert.AreEqual(8.0, bzOut, 1e-9);
+    }
+
+    [TestMethod]
+    public void TestZI_MaterialOnlyFastPathRevisionRestoreUndoAndExportValidation()
+    {
+        // 1. Export pre-validation checks
+        var emptyPath = ExportPathValidator.Validate("", CadExportFormat.Dwg, overwrite: false);
+        Assert.IsFalse(emptyPath.IsValid);
+        Assert.AreEqual(CadErrorCodes.ExportFailed, emptyPath.ErrorCode);
+
+        var wrongExt = ExportPathValidator.Validate(@"C:\Temp\part.stl", CadExportFormat.Dwg, overwrite: true);
+        Assert.IsFalse(wrongExt.IsValid);
+
+        var existsBlocked = ExportPathValidator.Validate(@"C:\Temp\part.dwg", CadExportFormat.Dwg, overwrite: false, overrideTargetExists: true);
+        Assert.IsFalse(existsBlocked.IsValid);
+
+        var dxfAllowed = ExportPathValidator.Validate(@"C:\Temp\part.dxf", CadExportFormat.Dxf, overwrite: true, overrideTargetExists: true);
+        Assert.IsTrue(dxfAllowed.IsValid);
+
+        // 2. Material-only fast path + Revision restoration + Undo + Rollback simulation
+        var rev1Alum = MakeSpec("mounting_plate", p =>
+        {
+            p.Length = 100; p.Width = 60; p.Thickness = 5;
+            p.HoleCount = 4; p.HoleDiameter = 8; p.EdgeOffset = 10;
+        });
+        var rev1Steel = MakeSpec("mounting_plate", p =>
+        {
+            p.Length = 100; p.Width = 60; p.Thickness = 5;
+            p.HoleCount = 4; p.HoleDiameter = 8; p.EdgeOffset = 10;
+        });
+        rev1Steel.Material = "steel";
+
+        var (_, planAlum) = CadSpecificationMapper.TryMap(rev1Alum);
+        var (_, planSteel) = CadSpecificationMapper.TryMap(rev1Steel);
+        Assert.AreEqual(
+            PlacementValidator.ComputeGeometrySignature(planAlum!),
+            PlacementValidator.ComputeGeometrySignature(planSteel!));
+
+        var sim = new HostIndependentAtomicRegenerator();
+        var gen1 = sim.Generate("doc-1", rev1Alum);
+        Assert.IsTrue(gen1.Success);
+        Assert.AreEqual("aluminium", gen1.Material);
+
+        // Material-only modification preserves the exact existing entityId (GeometryReplaced = false)
+        var genMatOnly = sim.Regenerate("doc-1", rev1Steel, gen1.EntityId);
+        Assert.IsTrue(genMatOnly.Success);
+        Assert.IsFalse(genMatOnly.GeometryReplaced);
+        Assert.AreEqual(gen1.EntityId, genMatOnly.EntityId);
+        Assert.AreEqual("steel", genMatOnly.Material);
+
+        // Modify thickness 5 -> 8 mm (geometry changes -> creates replacement entity)
+        var rev3Thick8 = MakeSpec("mounting_plate", p =>
+        {
+            p.Length = 100; p.Width = 60; p.Thickness = 8;
+            p.HoleCount = 4; p.HoleDiameter = 8; p.EdgeOffset = 10;
+        });
+        var genThick8 = sim.Regenerate("doc-1", rev3Thick8, genMatOnly.EntityId);
+        Assert.IsTrue(genThick8.Success);
+        Assert.IsTrue(genThick8.GeometryReplaced);
+        Assert.AreEqual(46391.5046, genThick8.ExpectedVolume!.Value, VolTol);
+
+        // Failed restore rollback keeps thickness 8 entity intact
+        sim.FailNextTransaction = true;
+        var failedRestore = sim.Regenerate("doc-1", rev1Alum, genThick8.EntityId);
+        Assert.IsFalse(failedRestore.Success);
+        Assert.IsTrue(sim.EntityExists("doc-1", genThick8.EntityId));
+
+        // Undo / Restore to Revision 1 (thickness 5 mm) cleanly replaces thickness 8 entity
+        var undoResult = sim.Regenerate("doc-1", rev1Alum, genThick8.EntityId);
+        Assert.IsTrue(undoResult.Success);
+        Assert.AreEqual(28994.6904, undoResult.ExpectedVolume!.Value, VolTol);
+        Assert.IsFalse(sim.EntityExists("doc-1", genThick8.EntityId));
+        Assert.IsTrue(sim.EntityExists("doc-1", undoResult.EntityId));
+    }
+
+    private static string LocateRepoRoot()
+    {
+        string? dir = AppContext.BaseDirectory;
+        while (dir is not null && !File.Exists(Path.Combine(dir, "plugin", "DesignSim.sln")))
+        {
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+        return dir ?? Directory.GetCurrentDirectory();
+    }
+
     private sealed class HostIndependentAtomicRegenerator
     {
         private readonly Dictionary<string, HashSet<string>> _docEntities = new();
+        private readonly Dictionary<string, string> _entitySignatures = new();
         private int _nextId;
         private int _revision;
         public bool FailNextTransaction { get; set; }
@@ -912,7 +1206,7 @@ public sealed class CadEngineTests
             if (FailNextTransaction)
             {
                 FailNextTransaction = false;
-                return CadGenerationResult.Failed(plan.ModelType, CadErrorCodes.TransactionFailed, "Simulated atomic rollback");
+                return CadGenerationResult.Failed(plan.ModelType, CadErrorCodes.TransactionFailed, "Simulated atomic rollback", originalGeometryPreserved: previousEntityId is not null);
             }
 
             if (!_docEntities.TryGetValue(docKey, out var set))
@@ -921,13 +1215,38 @@ public sealed class CadEngineTests
                 _docEntities[docKey] = set;
             }
 
+            string signature = PlacementValidator.ComputeGeometrySignature(plan);
+            if (previousEntityId is not null &&
+                (options?.SkipReplacementIfGeometryUnchanged ?? true) &&
+                _entitySignatures.TryGetValue(previousEntityId, out string? existingSig) &&
+                string.Equals(existingSig, signature, StringComparison.Ordinal))
+            {
+                _revision++;
+                return CadGenerationResult.Succeeded(
+                    plan.ModelType,
+                    "Solid3d",
+                    previousEntityId,
+                    $"Material-only update for {plan.ModelType}",
+                    plan.ExpectedVolume,
+                    plan.ExpectedVolume,
+                    previousEntityId: previousEntityId,
+                    placementPreserved: true,
+                    documentKey: docKey,
+                    revision: _revision,
+                    material: spec.Material,
+                    geometryReplaced: false,
+                    originalGeometryPreserved: true);
+            }
+
             if (previousEntityId is not null)
             {
                 set.Remove(previousEntityId);
+                _entitySignatures.Remove(previousEntityId);
             }
 
             string newId = $"({++_nextId})";
             set.Add(newId);
+            _entitySignatures[newId] = signature;
             _revision++;
 
             return CadGenerationResult.Succeeded(
@@ -940,7 +1259,9 @@ public sealed class CadEngineTests
                 previousEntityId: previousEntityId,
                 placementPreserved: previousEntityId is not null,
                 documentKey: docKey,
-                revision: _revision);
+                revision: _revision,
+                material: spec.Material,
+                geometryReplaced: previousEntityId is not null);
         }
     }
 }

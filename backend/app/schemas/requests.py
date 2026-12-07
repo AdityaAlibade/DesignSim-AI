@@ -1,5 +1,6 @@
 """API request Pydantic models."""
 
+from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.schemas.design import DesignSpecification
@@ -16,6 +17,9 @@ class TextGenerationRequest(BaseModel):
         max_length=4000,
         description="Natural-language engineering design prompt.",
     )
+    design_id: str | None = Field(default=None, max_length=128)
+    name: str | None = Field(default=None, max_length=200)
+    operation_id: str | None = Field(default=None, max_length=128)
 
     @field_validator("prompt")
     @classmethod
@@ -40,6 +44,7 @@ class ClarificationRequest(BaseModel):
     original_prompt: str | None = Field(default=None, max_length=4000)
     design_id: str | None = Field(default=None, max_length=128)
     expected_revision: int | None = Field(default=None, ge=0)
+    operation_id: str | None = Field(default=None, max_length=128)
 
 
 class ModificationRequest(BaseModel):
@@ -56,6 +61,7 @@ class ModificationRequest(BaseModel):
     )
     design_id: str | None = Field(default=None, max_length=128)
     expected_revision: int | None = Field(default=None, ge=0)
+    operation_id: str | None = Field(default=None, max_length=128)
 
     @field_validator("instruction")
     @classmethod
@@ -72,3 +78,69 @@ class AnalysisRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     specification: DesignSpecification
+
+
+class HistoryCreateRequest(BaseModel):
+    """Create or persist a design snapshot into SQLite storage."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    design_id: str | None = Field(default=None, max_length=128)
+    name: str | None = Field(default=None, max_length=200)
+    description: str = Field(default="", max_length=1000)
+    source_type: str = Field(default="text", max_length=64)
+    original_prompt: str = Field(default="", max_length=4000)
+    specification: DesignSpecification
+    modification_instruction: str | None = Field(default=None, max_length=2000)
+    provider_name: str = Field(default="unknown", max_length=64)
+    model_name: str = Field(default="", max_length=128)
+    operation_id: str | None = Field(default=None, max_length=128)
+    cad_confirmed: bool = False
+    cad_entity_id: str | None = Field(default=None, max_length=128)
+    cad_document_key: str | None = Field(default=None, max_length=128)
+    expected_revision: int | None = Field(default=None, ge=0)
+
+
+class DesignMetadataUpdateRequest(BaseModel):
+    """Update design metadata without mutating geometry parameters or creating revisions."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=1000)
+
+
+class RevisionConfirmRequest(BaseModel):
+    """Record native CAD generation/regeneration confirmation from AutoCAD plugin."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    succeeded: bool
+    expected_base_revision: int | None = Field(default=None, ge=0)
+    operation_id: str | None = Field(default=None, max_length=128)
+    cad_entity_id: str | None = Field(default=None, max_length=128)
+    cad_document_key: str | None = Field(default=None, max_length=128)
+    measured_volume_mm3: float | None = Field(default=None, ge=0)
+    error_code: str | None = Field(default=None, max_length=128)
+    error_message: str | None = Field(default=None, max_length=1000)
+
+
+class RevisionRestoreRequest(BaseModel):
+    """Request restoration of a previous immutable revision snapshot."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    expected_base_revision: int | None = Field(default=None, ge=0)
+    operation_id: str | None = Field(default=None, max_length=128)
+
+
+class ReportRequest(BaseModel):
+    """Request an engineering report from either stored design/revision or stateless specification (Member 1 compatible)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    specification: DesignSpecification | None = None
+    design_id: str | None = Field(default=None, max_length=128)
+    revision_id: str | None = Field(default=None, max_length=128)
+    format: Literal["json", "text"] = "json"
+    include_history: bool = True

@@ -14,7 +14,7 @@
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="4" />
             <Setter Property="Padding" Value="10" />
-            <Setter Property="Margin" Value="0,0,0,10" />
+            <Setter Property="Margin" Value="0,0,0,9" />
         </Style>
 
         <Style x:Key="SectionHeaderStyle" TargetType="TextBlock">
@@ -46,29 +46,71 @@
 
     <ScrollViewer VerticalScrollBarVisibility="Auto"
                   HorizontalScrollBarVisibility="Disabled"
-                  Padding="12">
+                  Padding="10">
         <StackPanel>
-            <!-- Header -->
-            <TextBlock Text="DesignSim AI"
-                       FontSize="20"
-                       FontWeight="Bold"
-                       Foreground="#FFFFFFFF"
-                       Margin="0,0,0,2" />
-            <TextBlock Text="Intelligent CAD Design &amp; Engineering Assistant"
-                       FontSize="11"
-                       Foreground="#FF94A3B8"
-                       TextWrapping="Wrap"
-                       Margin="0,0,0,10" />
-
-            <!-- 1. GENERATE DESIGN -->
+            <!-- 1. HEADER AND CONNECTION STATUS -->
             <Border Style="{StaticResource SectionCardStyle}">
                 <StackPanel>
-                    <TextBlock Text="1. Generate Design" Style="{StaticResource SectionHeaderStyle}" />
+                    <TextBlock Text="DesignSim AI"
+                               FontSize="19"
+                               FontWeight="Bold"
+                               Foreground="#FFFFFFFF"
+                               Margin="0,0,0,1" />
+                    <TextBlock Text="AutoCAD 2026 Engineering Design Assistant"
+                               FontSize="11"
+                               Foreground="#FF94A3B8"
+                               TextWrapping="Wrap"
+                               Margin="0,0,0,6" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Ellipse Grid.Column="0" Width="8" Height="8" VerticalAlignment="Center" Margin="0,0,6,0">
+                            <Ellipse.Style>
+                                <Style TargetType="Ellipse">
+                                    <Setter Property="Fill" Value="#FF22C55E" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsBackendConnected}" Value="False">
+                                            <Setter Property="Fill" Value="#FFEF4444" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsAiProviderAvailable}" Value="False">
+                                            <Setter Property="Fill" Value="#FFF59E0B" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Ellipse.Style>
+                        </Ellipse>
+                        <TextBlock Grid.Column="1"
+                                   Text="{Binding BackendStatusText}"
+                                   FontSize="10.5"
+                                   Foreground="#FFCBD5E1"
+                                   VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" />
+                        <Button x:Name="RetryHealthButton"
+                                Grid.Column="2"
+                                Content="Reconnect"
+                                Padding="8,3"
+                                Margin="6,0,0,0"
+                                FontSize="10.5"
+                                Background="#FF334155"
+                                Foreground="#FFF8FAFC"
+                                BorderThickness="0"
+                                Cursor="Hand"
+                                Click="RetryHealthButton_Click" />
+                    </Grid>
+                </StackPanel>
+            </Border>
 
+            <!-- 2. TEXT DESIGN GENERATION -->
+            <Border Style="{StaticResource SectionCardStyle}">
+                <StackPanel>
+                    <TextBlock Text="2. Text Design Generation" Style="{StaticResource SectionHeaderStyle}" />
                     <Grid>
                         <TextBox x:Name="PromptTextBox"
-                                 MinHeight="72"
-                                 MaxHeight="140"
+                                 MinHeight="64"
+                                 MaxHeight="130"
                                  TextWrapping="Wrap"
                                  AcceptsReturn="True"
                                  VerticalScrollBarVisibility="Auto"
@@ -79,7 +121,7 @@
                                  BorderThickness="1"
                                  CaretBrush="#FFF8FAFC"
                                  Text="{Binding PromptText, UpdateSourceTrigger=PropertyChanged}" />
-                        <TextBlock Text="Enter a CAD design prompt or upload a sketch..."
+                        <TextBlock Text="Enter a CAD design prompt (or add sketch context notes)..."
                                    Margin="10,9,10,0"
                                    Foreground="#FF64748B"
                                    TextWrapping="Wrap"
@@ -97,47 +139,16 @@
                         </TextBlock>
                     </Grid>
 
-                    <Grid Margin="0,8,0,0">
+                    <Grid Margin="0,7,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="8" />
                             <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <Button x:Name="UploadSketchButton"
-                                Grid.Column="0"
-                                Content="Upload Sketch"
-                                Height="30"
-                                Background="#FF334155"
-                                Foreground="#FFF8FAFC"
-                                FontSize="11"
-                                FontWeight="SemiBold"
-                                BorderThickness="0"
-                                Cursor="Hand"
-                                IsEnabled="{Binding CanGenerate}"
-                                Click="UploadSketchButton_Click" />
-                        <Button x:Name="ResetDesignButton"
-                                Grid.Column="2"
-                                Content="Reset Design"
-                                Height="30"
-                                Padding="10,0"
-                                Background="#FF475569"
-                                Foreground="#FFF8FAFC"
-                                FontSize="11"
-                                FontWeight="SemiBold"
-                                BorderThickness="0"
-                                Cursor="Hand"
-                                Click="ResetDesignButton_Click" />
-                    </Grid>
-
-                    <Grid Margin="0,6,0,0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <Button x:Name="GenerateCadButton"
                                 Grid.Column="0"
                                 Content="Generate CAD"
-                                Height="34"
+                                Height="32"
                                 Background="#FF1D63F3"
                                 Foreground="#FFFFFFFF"
                                 FontWeight="SemiBold"
@@ -145,11 +156,24 @@
                                 Cursor="Hand"
                                 IsEnabled="{Binding CanGenerate}"
                                 Click="GenerateCadButton_Click" />
-                        <Button x:Name="CancelRequestButton"
+                        <Button x:Name="ClearInputButton"
                                 Grid.Column="1"
+                                Content="Clear Input"
+                                Height="32"
+                                Padding="10,0"
+                                Margin="6,0,0,0"
+                                Background="#FF334155"
+                                Foreground="#FFF8FAFC"
+                                FontSize="11"
+                                BorderThickness="0"
+                                Cursor="Hand"
+                                IsEnabled="{Binding CanGenerate}"
+                                Click="ClearInputButton_Click" />
+                        <Button x:Name="CancelRequestButton"
+                                Grid.Column="2"
                                 Content="Cancel"
-                                Height="34"
-                                Padding="12,0"
+                                Height="32"
+                                Padding="10,0"
                                 Margin="6,0,0,0"
                                 Background="#FF991B1B"
                                 Foreground="#FFFFFFFF"
@@ -160,7 +184,6 @@
                                 Click="CancelRequestButton_Click" />
                     </Grid>
 
-                    <!-- Loading Indicator -->
                     <StackPanel Margin="0,8,0,0"
                                 Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}">
                         <ProgressBar Height="4"
@@ -174,14 +197,58 @@
                                    TextWrapping="Wrap"
                                    Margin="0,4,0,0" />
                     </StackPanel>
+                </StackPanel>
+            </Border>
 
-                    <!-- Selected Sketch Preview -->
+            <!-- 3. SKETCH UPLOAD AND PREVIEW -->
+            <Border Style="{StaticResource SectionCardStyle}">
+                <StackPanel>
+                    <TextBlock Text="3. Sketch Upload &amp; Preview" Style="{StaticResource SectionHeaderStyle}" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="6" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Button x:Name="UploadSketchButton"
+                                Grid.Column="0"
+                                Content="Select / Replace Sketch (.png/.jpg)"
+                                Height="28"
+                                Background="#FF334155"
+                                Foreground="#FFF8FAFC"
+                                FontSize="11"
+                                FontWeight="SemiBold"
+                                BorderThickness="0"
+                                Cursor="Hand"
+                                IsEnabled="{Binding CanGenerate}"
+                                Click="UploadSketchButton_Click" />
+                        <Button x:Name="InterpretSketchButton"
+                                Grid.Column="2"
+                                Content="Interpret Sketch"
+                                Height="28"
+                                Padding="10,0"
+                                Background="#FF0EA5E9"
+                                Foreground="#FF0F172A"
+                                FontSize="11"
+                                FontWeight="SemiBold"
+                                BorderThickness="0"
+                                Cursor="Hand"
+                                IsEnabled="{Binding HasSketch}"
+                                Click="InterpretSketchButton_Click" />
+                    </Grid>
+
+                    <CheckBox Content="Review extracted parameters before CAD generation"
+                              IsChecked="{Binding ReviewSketchBeforeGenerate}"
+                              Foreground="#FFCBD5E1"
+                              FontSize="10.5"
+                              Margin="0,6,0,0" />
+
                     <Border Background="#FF0F141D"
                             BorderBrush="#FF293548"
                             BorderThickness="1"
                             CornerRadius="4"
                             Padding="8"
-                            Margin="0,8,0,0"
+                            Margin="0,6,0,0"
                             Visibility="{Binding HasSketch, Converter={StaticResource BoolToVisibility}}">
                         <StackPanel>
                             <Grid>
@@ -207,7 +274,7 @@
                                         Click="RemoveSketchButton_Click" />
                             </Grid>
                             <Image Source="{Binding SketchPreviewImage}"
-                                   MaxHeight="120"
+                                   MaxHeight="130"
                                    Stretch="Uniform"
                                    Margin="0,6,0,0" />
                         </StackPanel>
@@ -215,16 +282,16 @@
                 </StackPanel>
             </Border>
 
-            <!-- 5. CLARIFICATION (shown immediately above details when active) -->
+            <!-- 7. CLARIFICATION QUESTIONS (Contextual Alert Banner) -->
             <Border Background="#FF241D14"
                     BorderBrush="#FFD97706"
                     BorderThickness="1"
                     CornerRadius="4"
                     Padding="10"
-                    Margin="0,0,0,10"
+                    Margin="0,0,0,9"
                     Visibility="{Binding IsClarificationRequired, Converter={StaticResource BoolToVisibility}}">
                 <StackPanel>
-                    <TextBlock Text="5. Clarification Required"
+                    <TextBlock Text="7. Clarification Required"
                                FontSize="12"
                                FontWeight="Bold"
                                Foreground="#FFFCD34D"
@@ -246,56 +313,55 @@
                              Foreground="#FFF8FAFC"
                              BorderBrush="#FF475569"
                              Text="{Binding ClarificationAnswerText, UpdateSourceTrigger=PropertyChanged}" />
-                    <Button x:Name="SubmitClarificationButton"
-                            Content="Submit Clarification"
-                            Height="30"
-                            Margin="0,8,0,0"
-                            Background="#FFD97706"
-                            Foreground="#FF11161F"
-                            FontWeight="SemiBold"
-                            BorderThickness="0"
-                            Cursor="Hand"
-                            IsEnabled="{Binding CanGenerate}"
-                            Click="SubmitClarificationButton_Click" />
+                    <Grid Margin="0,8,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="6" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Button x:Name="SubmitClarificationButton"
+                                Grid.Column="0"
+                                Content="Submit Clarification"
+                                Height="30"
+                                Background="#FFD97706"
+                                Foreground="#FF11161F"
+                                FontWeight="SemiBold"
+                                BorderThickness="0"
+                                Cursor="Hand"
+                                IsEnabled="{Binding CanGenerate}"
+                                Click="SubmitClarificationButton_Click" />
+                        <Button x:Name="CancelClarificationButton"
+                                Grid.Column="2"
+                                Content="Cancel"
+                                Height="30"
+                                Padding="10,0"
+                                Background="#FF475569"
+                                Foreground="#FFF8FAFC"
+                                FontSize="11"
+                                BorderThickness="0"
+                                Cursor="Hand"
+                                IsEnabled="{Binding CanGenerate}"
+                                Click="CancelClarificationButton_Click" />
+                    </Grid>
                 </StackPanel>
             </Border>
 
-            <!-- 2. CURRENT DESIGN -->
+            <!-- 4. CURRENT DESIGN INFORMATION -->
             <Border Style="{StaticResource SectionCardStyle}">
                 <StackPanel>
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" Text="2. Current Design" Style="{StaticResource SectionHeaderStyle}" />
-                        <Button x:Name="ExportSpecificationButton"
-                                Grid.Column="1"
-                                Content="Export JSON"
-                                Padding="8,2"
-                                Height="22"
-                                FontSize="10"
-                                Background="#FF1E293B"
-                                Foreground="#FFCBD5E1"
-                                BorderBrush="#FF334155"
-                                BorderThickness="1"
-                                Cursor="Hand"
-                                IsEnabled="{Binding CanExportSpecification}"
-                                Click="ExportSpecificationButton_Click" />
-                    </Grid>
-
+                    <TextBlock Text="4. Current Design Information" Style="{StaticResource SectionHeaderStyle}" />
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="96" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
                         <Grid.RowDefinitions>
-                            <RowDefinition Height="20" />
-                            <RowDefinition Height="20" />
-                            <RowDefinition Height="20" />
-                            <RowDefinition Height="20" />
-                            <RowDefinition Height="20" />
-                            <RowDefinition Height="20" />
+                            <RowDefinition Height="19" />
+                            <RowDefinition Height="19" />
+                            <RowDefinition Height="19" />
+                            <RowDefinition Height="19" />
+                            <RowDefinition Height="19" />
+                            <RowDefinition Height="19" />
                         </Grid.RowDefinitions>
 
                         <TextBlock Grid.Row="0" Grid.Column="0" Text="Drawing:" Style="{StaticResource FieldLabelStyle}" />
@@ -319,18 +385,30 @@
                 </StackPanel>
             </Border>
 
-            <!-- 3. EDIT PARAMETERS -->
+            <!-- 5. EDITABLE DESIGN PARAMETERS -->
             <Border Style="{StaticResource SectionCardStyle}">
                 <StackPanel>
-                    <TextBlock Text="3. Edit Parameters (mm)" Style="{StaticResource SectionHeaderStyle}" />
-                    <TextBlock Text="Generate or load a design to inspect and edit its parametric dimensions."
+                    <TextBlock Text="5. Editable Design Parameters (mm)" Style="{StaticResource SectionHeaderStyle}" />
+                    <TextBlock Text="Generate or interpret a design to inspect and edit parameters."
                                FontSize="11"
                                Foreground="#FF94A3B8"
                                TextWrapping="Wrap"
                                Visibility="{Binding ShowEmptyParametersNotice, Converter={StaticResource BoolToVisibility}}" />
 
+                    <Border Background="#FF0C223A"
+                            BorderBrush="#FF0284C7"
+                            BorderThickness="1"
+                            CornerRadius="3"
+                            Padding="6"
+                            Margin="0,0,0,6"
+                            Visibility="{Binding IsReviewPending, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Text="Interpreted parameters ready for review. Inspect or adjust values below, then click 'Validate &amp; Generate CAD'."
+                                   FontSize="10.5"
+                                   Foreground="#FFBAE6FD"
+                                   TextWrapping="Wrap" />
+                    </Border>
+
                     <StackPanel Visibility="{Binding HasDesignParameters, Converter={StaticResource BoolToVisibility}}">
-                        <!-- Length & Width -->
                         <Grid Visibility="{Binding ShowLengthWidthFields, Converter={StaticResource BoolToVisibility}}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="120" />
@@ -347,7 +425,6 @@
                             <TextBox x:Name="EditWidthTextBox" Grid.Row="1" Grid.Column="1" Style="{StaticResource ParamTextBoxStyle}" Text="{Binding EditWidth, UpdateSourceTrigger=PropertyChanged}" />
                         </Grid>
 
-                        <!-- Thickness -->
                         <Grid Visibility="{Binding ShowThicknessField, Converter={StaticResource BoolToVisibility}}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="120" />
@@ -357,7 +434,6 @@
                             <TextBox x:Name="EditThicknessTextBox" Grid.Column="1" Style="{StaticResource ParamTextBoxStyle}" Text="{Binding EditThickness, UpdateSourceTrigger=PropertyChanged}" />
                         </Grid>
 
-                        <!-- Height (Cylinder, L-Bracket, Box) -->
                         <Grid Visibility="{Binding ShowHeightField, Converter={StaticResource BoolToVisibility}}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="120" />
@@ -367,7 +443,6 @@
                             <TextBox x:Name="EditHeightTextBox" Grid.Column="1" Style="{StaticResource ParamTextBoxStyle}" Text="{Binding EditHeight, UpdateSourceTrigger=PropertyChanged}" />
                         </Grid>
 
-                        <!-- Cylinder Radius & Diameter -->
                         <Grid Visibility="{Binding ShowCylinderFields, Converter={StaticResource BoolToVisibility}}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="120" />
@@ -384,7 +459,7 @@
                             <TextBox x:Name="EditDiameterTextBox" Grid.Row="1" Grid.Column="1" Style="{StaticResource ParamTextBoxStyle}" Text="{Binding EditDiameter, UpdateSourceTrigger=PropertyChanged}" />
                         </Grid>
 
-                        <!-- Mounting Plate Holes -->
+                        <!-- Mounting Plate Holes & Explicit Hole Coordinates -->
                         <StackPanel Visibility="{Binding ShowMountingHoleFields, Converter={StaticResource BoolToVisibility}}">
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -405,15 +480,59 @@
                                 <TextBlock Grid.Row="2" Grid.Column="0" Text="Edge Offset (mm):" Style="{StaticResource FieldLabelStyle}" />
                                 <TextBox x:Name="EditEdgeOffsetTextBox" Grid.Row="2" Grid.Column="1" Style="{StaticResource ParamTextBoxStyle}" Text="{Binding EditEdgeOffset, UpdateSourceTrigger=PropertyChanged}" />
                             </Grid>
-                            <TextBlock Text="{Binding ExplicitHolePositionsSummary}"
-                                       FontSize="10"
-                                       Foreground="#FF93C5FD"
-                                       TextWrapping="Wrap"
-                                       Margin="0,3,0,2"
-                                       Visibility="{Binding HasExplicitHolePositions, Converter={StaticResource BoolToVisibility}}" />
+
+                            <Grid Margin="0,4,0,2">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Button Grid.Column="0"
+                                        Content="Edit Hole Coordinates"
+                                        Height="22"
+                                        FontSize="10"
+                                        Background="#FF1E293B"
+                                        Foreground="#FFCBD5E1"
+                                        BorderBrush="#FF334155"
+                                        BorderThickness="1"
+                                        Cursor="Hand"
+                                        Click="SwitchToExplicitHolesButton_Click" />
+                                <Button Grid.Column="1"
+                                        Content="Use Corner Pattern"
+                                        Height="22"
+                                        Padding="8,0"
+                                        Margin="6,0,0,0"
+                                        FontSize="10"
+                                        Background="#FF1E293B"
+                                        Foreground="#FFCBD5E1"
+                                        BorderBrush="#FF334155"
+                                        BorderThickness="1"
+                                        Cursor="Hand"
+                                        Visibility="{Binding HasExplicitHolePositions, Converter={StaticResource BoolToVisibility}}"
+                                        Click="ClearExplicitHolesButton_Click" />
+                            </Grid>
+
+                            <StackPanel Visibility="{Binding HasExplicitHolePositions, Converter={StaticResource BoolToVisibility}}" Margin="0,2,0,4">
+                                <TextBlock Text="{Binding ExplicitHolePositionsSummary}" FontSize="10" Foreground="#FF93C5FD" TextWrapping="Wrap" Margin="0,0,0,3" />
+                                <ItemsControl ItemsSource="{Binding EditableHoleCoordinates}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="0,1">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="108" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="6" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" Text="{Binding HoleLabel}" Style="{StaticResource FieldLabelStyle}" FontSize="10" />
+                                                <TextBox Grid.Column="1" Style="{StaticResource ParamTextBoxStyle}" Height="22" Text="{Binding XText, UpdateSourceTrigger=PropertyChanged}" />
+                                                <TextBox Grid.Column="3" Style="{StaticResource ParamTextBoxStyle}" Height="22" Text="{Binding YText, UpdateSourceTrigger=PropertyChanged}" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
                         </StackPanel>
 
-                        <!-- Circular Flange Fields -->
                         <Grid Visibility="{Binding ShowFlangeFields, Converter={StaticResource BoolToVisibility}}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="120" />
@@ -442,7 +561,6 @@
                             <TextBox x:Name="EditBoltCircleDiameterTextBox" Grid.Row="4" Grid.Column="1" Style="{StaticResource ParamTextBoxStyle}" Text="{Binding EditBoltCircleDiameter, UpdateSourceTrigger=PropertyChanged}" />
                         </Grid>
 
-                        <!-- Material Selector -->
                         <Grid Margin="0,2,0,0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="120" />
@@ -460,6 +578,20 @@
                                       Foreground="#FF11161F" />
                         </Grid>
 
+                        <!-- Parameter Change Comparison -->
+                        <Border Background="#FF0F172A"
+                                BorderBrush="#FF1E3A8A"
+                                BorderThickness="1"
+                                CornerRadius="3"
+                                Padding="6"
+                                Margin="0,6,0,0"
+                                Visibility="{Binding HasParameterDiff, Converter={StaticResource BoolToVisibility}}">
+                            <StackPanel>
+                                <TextBlock Text="Parameter Comparison vs Committed:" FontSize="10" FontWeight="SemiBold" Foreground="#FF93C5FD" />
+                                <TextBlock Text="{Binding ParameterDiffText}" FontSize="10" Foreground="#FFDBEAFE" TextWrapping="Wrap" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </Border>
+
                         <!-- Draft Validation Error Banner -->
                         <Border Background="#FF2D1215"
                                 BorderBrush="#FFEF4444"
@@ -468,36 +600,52 @@
                                 Padding="6"
                                 Margin="0,6,0,0"
                                 Visibility="{Binding HasDraftValidationError, Converter={StaticResource BoolToVisibility}}">
-                            <TextBlock Text="{Binding DraftValidationError}"
-                                       FontSize="11"
-                                       Foreground="#FFFCA5A5"
-                                       TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding DraftValidationError}" FontSize="11" Foreground="#FFFCA5A5" TextWrapping="Wrap" />
                         </Border>
 
-                        <Button x:Name="ValidateAndRegenerateButton"
-                                Content="Validate &amp; Regenerate CAD"
-                                Height="32"
-                                Margin="0,8,0,0"
-                                Background="#FF059669"
-                                Foreground="#FFFFFFFF"
-                                FontSize="11"
-                                FontWeight="SemiBold"
-                                BorderThickness="0"
-                                Cursor="Hand"
-                                IsEnabled="{Binding CanEditOrRegenerate}"
-                                Click="ValidateAndRegenerateButton_Click" />
+                        <Grid Margin="0,8,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="6" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Button x:Name="ValidateAndRegenerateButton"
+                                    Grid.Column="0"
+                                    Content="{Binding ValidateActionButtonLabel}"
+                                    Height="32"
+                                    Background="#FF059669"
+                                    Foreground="#FFFFFFFF"
+                                    FontSize="11"
+                                    FontWeight="SemiBold"
+                                    BorderThickness="0"
+                                    Cursor="Hand"
+                                    IsEnabled="{Binding CanEditOrRegenerate}"
+                                    Click="ValidateAndRegenerateButton_Click" />
+                            <Button x:Name="DiscardEditsButton"
+                                    Grid.Column="2"
+                                    Content="Discard Edits"
+                                    Height="32"
+                                    Padding="9,0"
+                                    Background="#FF475569"
+                                    Foreground="#FFF8FAFC"
+                                    FontSize="10.5"
+                                    BorderThickness="0"
+                                    Cursor="Hand"
+                                    IsEnabled="{Binding CanDiscardDraftEdits}"
+                                    Click="DiscardEditsButton_Click" />
+                        </Grid>
                     </StackPanel>
                 </StackPanel>
             </Border>
 
-            <!-- 4. NATURAL LANGUAGE MODIFICATION -->
+            <!-- 6. NATURAL LANGUAGE MODIFICATION -->
             <Border Style="{StaticResource SectionCardStyle}">
                 <StackPanel>
-                    <TextBlock Text="4. Natural Language Modification" Style="{StaticResource SectionHeaderStyle}" />
+                    <TextBlock Text="6. Natural Language Modification" Style="{StaticResource SectionHeaderStyle}" />
                     <Grid>
                         <TextBox x:Name="ModifyInstructionTextBox"
-                                 MinHeight="46"
-                                 MaxHeight="90"
+                                 MinHeight="44"
+                                 MaxHeight="84"
                                  TextWrapping="Wrap"
                                  AcceptsReturn="False"
                                  VerticalScrollBarVisibility="Auto"
@@ -509,7 +657,7 @@
                                  CaretBrush="#FFF8FAFC"
                                  FontSize="11"
                                  Text="{Binding ModificationInstructionText, UpdateSourceTrigger=PropertyChanged}" />
-                        <TextBlock Text="e.g. Increase the thickness to 8 mm."
+                        <TextBlock Text="e.g. Increase thickness to 8 mm or change material to steel."
                                    Margin="9,8,9,0"
                                    FontSize="11"
                                    Foreground="#FF64748B"
@@ -530,7 +678,7 @@
                     <Button x:Name="ApplyModificationButton"
                             Content="Apply Modification"
                             Height="30"
-                            Margin="0,8,0,0"
+                            Margin="0,7,0,0"
                             Background="#FF2563EB"
                             Foreground="#FFFFFFFF"
                             FontSize="11"
@@ -542,24 +690,24 @@
                 </StackPanel>
             </Border>
 
-            <!-- 6. ENGINEERING ANALYSIS -->
+            <!-- 8. ENGINEERING ANALYSIS -->
             <Border Style="{StaticResource SectionCardStyle}">
                 <StackPanel>
-                    <TextBlock Text="6. Engineering Analysis" Style="{StaticResource SectionHeaderStyle}" />
+                    <TextBlock Text="8. Engineering Analysis" Style="{StaticResource SectionHeaderStyle}" />
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="105" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
                         <Grid.RowDefinitions>
-                            <RowDefinition Height="20" />
-                            <RowDefinition Height="20" />
-                            <RowDefinition Height="20" />
-                            <RowDefinition Height="20" />
-                            <RowDefinition Height="20" />
-                            <RowDefinition Height="20" />
-                            <RowDefinition Height="20" />
-                            <RowDefinition Height="20" />
+                            <RowDefinition Height="19" />
+                            <RowDefinition Height="19" />
+                            <RowDefinition Height="19" />
+                            <RowDefinition Height="19" />
+                            <RowDefinition Height="19" />
+                            <RowDefinition Height="19" />
+                            <RowDefinition Height="19" />
+                            <RowDefinition Height="19" />
                         </Grid.RowDefinitions>
 
                         <TextBlock Grid.Row="0" Grid.Column="0" Text="Status:" Style="{StaticResource FieldLabelStyle}" />
@@ -621,42 +769,141 @@
                 </StackPanel>
             </Border>
 
-            <!-- 7. STATUS AND ERROR FEEDBACK -->
+            <!-- 9. REVISION HISTORY (Persistent SQLite + Session Restore/Undo) -->
+            <Border Style="{StaticResource SectionCardStyle}">
+                <StackPanel>
+                    <TextBlock Text="9. Revision History (Persistent)" Style="{StaticResource SectionHeaderStyle}" />
+                    <TextBlock Text="{Binding BackendSyncStatusText, StringFormat='Persistence: {0}'}"
+                               FontSize="10"
+                               Foreground="#FF6EE7B7"
+                               TextWrapping="Wrap"
+                               Margin="0,0,0,4" />
+                    <TextBlock Text="Committed design revisions for this drawing will appear here."
+                               FontSize="10.5"
+                               Foreground="#FF94A3B8"
+                               TextWrapping="Wrap">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Visible" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasRevisionHistory}" Value="True">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+
+                    <ListBox ItemsSource="{Binding RevisionHistory}"
+                             SelectedItem="{Binding SelectedRevisionEntry}"
+                             MaxHeight="135"
+                             Background="#FF0F141D"
+                             Foreground="#FFF8FAFC"
+                             BorderBrush="#FF293548"
+                             Visibility="{Binding HasRevisionHistory, Converter={StaticResource BoolToVisibility}}">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Margin="2,2">
+                                    <TextBlock Text="{Binding DisplayTitle}" FontSize="11" FontWeight="SemiBold" Foreground="#FF93C5FD" />
+                                    <TextBlock Text="{Binding DisplayDetail}" FontSize="10" Foreground="#FFCBD5E1" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+
+                    <Grid Margin="0,7,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="6" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Button x:Name="UndoModificationButton"
+                                Grid.Column="0"
+                                Content="Undo Last Edit"
+                                Height="28"
+                                FontSize="11"
+                                Background="#FF334155"
+                                Foreground="#FFF8FAFC"
+                                BorderThickness="0"
+                                Cursor="Hand"
+                                IsEnabled="{Binding CanUndoModification}"
+                                Click="UndoModificationButton_Click" />
+                        <Button x:Name="RestoreRevisionButton"
+                                Grid.Column="2"
+                                Content="Restore Selected"
+                                Height="28"
+                                FontSize="11"
+                                Background="#FF1E293B"
+                                Foreground="#FF93C5FD"
+                                BorderBrush="#FF334155"
+                                BorderThickness="1"
+                                Cursor="Hand"
+                                IsEnabled="{Binding CanRestoreSelectedRevision}"
+                                Click="RestoreRevisionButton_Click" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- 10. EXPORT AND RESET ACTIONS -->
+            <Border Style="{StaticResource SectionCardStyle}">
+                <StackPanel>
+                    <TextBlock Text="10. Export &amp; Reset Actions" Style="{StaticResource SectionHeaderStyle}" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="6" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Button x:Name="ExportSpecificationButton"
+                                Grid.Column="0"
+                                Content="Export Design JSON"
+                                Height="28"
+                                FontSize="11"
+                                Background="#FF1E293B"
+                                Foreground="#FFCBD5E1"
+                                BorderBrush="#FF334155"
+                                BorderThickness="1"
+                                Cursor="Hand"
+                                IsEnabled="{Binding CanExportSpecification}"
+                                Click="ExportSpecificationButton_Click" />
+                        <Button x:Name="ExportReportButton"
+                                Grid.Column="2"
+                                Content="Export Report"
+                                Height="28"
+                                FontSize="11"
+                                Background="#FF1E293B"
+                                Foreground="#FFCBD5E1"
+                                BorderBrush="#FF334155"
+                                BorderThickness="1"
+                                Cursor="Hand"
+                                IsEnabled="{Binding CanExportSpecification}"
+                                Click="ExportReportButton_Click" />
+                    </Grid>
+                    <Button x:Name="ResetDesignButton"
+                            Content="Reset Design Context (Preserves Drawing)"
+                            Height="28"
+                            Margin="0,6,0,0"
+                            FontSize="11"
+                            Background="#FF475569"
+                            Foreground="#FFF8FAFC"
+                            BorderThickness="0"
+                            Cursor="Hand"
+                            Click="ResetDesignButton_Click" />
+                </StackPanel>
+            </Border>
+
+            <!-- 11. STATUS AND ERROR MESSAGES -->
             <Border Background="#FF11161F"
                     BorderBrush="#FF293548"
                     BorderThickness="1"
                     CornerRadius="4"
-                    Padding="10,8"
-                    Margin="0,0,0,8">
+                    Padding="10,8">
                 <StackPanel>
-                    <TextBlock Text="7. Status &amp; Error Feedback" Style="{StaticResource SectionHeaderStyle}" />
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <Ellipse Grid.Column="0"
-                                 Width="8"
-                                 Height="8"
-                                 VerticalAlignment="Center"
-                                 Margin="0,0,8,0">
-                            <Ellipse.Style>
-                                <Style TargetType="Ellipse">
-                                    <Setter Property="Fill" Value="#FF22C55E" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding IsBackendConnected}" Value="False">
-                                            <Setter Property="Fill" Value="#FFF59E0B" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Ellipse.Style>
-                        </Ellipse>
-                        <TextBlock Grid.Column="1"
-                                   Text="{Binding StateDisplayLabel}"
-                                   FontSize="11"
-                                   FontWeight="SemiBold"
-                                   Foreground="#FF93C5FD" />
-                    </Grid>
+                    <TextBlock Text="11. Status &amp; Error Messages" Style="{StaticResource SectionHeaderStyle}" />
+                    <TextBlock Text="{Binding StateDisplayLabel}"
+                               FontSize="11"
+                               FontWeight="SemiBold"
+                               Foreground="#FF93C5FD" />
                     <TextBlock x:Name="StatusTextBlock"
                                Text="{Binding StatusMessage}"
                                TextWrapping="Wrap"
@@ -664,36 +911,6 @@
                                Foreground="#FFE2E8F0"
                                Margin="0,4,0,0" />
                 </StackPanel>
-            </Border>
-
-            <!-- Backend Connection Status + Retry -->
-            <Border Background="#FF141A24"
-                    BorderBrush="#FF293548"
-                    BorderThickness="1"
-                    CornerRadius="4"
-                    Padding="10,6">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Grid.Column="0"
-                               Text="{Binding BackendStatusText, StringFormat='Backend: {0}'}"
-                               FontSize="11"
-                               Foreground="#FF94A3B8"
-                               VerticalAlignment="Center"
-                               TextTrimming="CharacterEllipsis" />
-                    <Button x:Name="RetryHealthButton"
-                            Grid.Column="1"
-                            Content="Retry"
-                            Padding="10,4"
-                            FontSize="11"
-                            Background="#FF334155"
-                            Foreground="#FFF8FAFC"
-                            BorderThickness="0"
-                            Cursor="Hand"
-                            Click="RetryHealthButton_Click" />
-                </Grid>
             </Border>
         </StackPanel>
     </ScrollViewer>

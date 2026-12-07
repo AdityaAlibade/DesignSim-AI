@@ -13,6 +13,7 @@ public sealed class BackendConnectionService
     }
 
     public bool IsConnected { get; private set; }
+    public bool IsAiProviderAvailable { get; private set; } = true;
     public string StatusText { get; private set; } = "Checking...";
     public string? LastErrorMessage { get; private set; }
     public string BaseUrl => _apiClient.BaseUrl;
@@ -21,6 +22,7 @@ public sealed class BackendConnectionService
     {
         var result = await _apiClient.CheckHealthAsync(cancellationToken);
         IsConnected = result.IsConnected;
+        IsAiProviderAvailable = result.IsAiProviderAvailable;
         StatusText = result.StatusText;
         LastErrorMessage = result.ErrorMessage;
         return result;
@@ -29,6 +31,7 @@ public sealed class BackendConnectionService
     public void MarkDisconnected(string reason)
     {
         IsConnected = false;
+        IsAiProviderAvailable = false;
         StatusText = "Offline";
         LastErrorMessage = reason;
     }

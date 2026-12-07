@@ -1,0 +1,670 @@
+{
+  "dataset_version": "day4-master-v1.0",
+  "description": "Independent 60-case Day 4 master benchmark covering complete text (15), unit/material (10), incomplete/ambiguous (10), invalid/unsupported (10), contextual modification (10), and synthetic sketch vision (5).",
+  "cases": [
+    {
+      "id": "T01",
+      "category": "complete_text",
+      "prompt": "Create an aluminium rectangular plate 145 mm long, 85 mm wide, and 6 mm thick.",
+      "expected": {
+        "status": "ready",
+        "model_type": "rectangular_plate",
+        "units": "mm",
+        "material": "aluminium",
+        "parameters": {"length": 145.0, "width": 85.0, "thickness": 6.0}
+      }
+    },
+    {
+      "id": "T02",
+      "category": "complete_text",
+      "prompt": "Generate a stainless steel rectangular plate of length 210 mm, width 95 mm, thickness 12 mm.",
+      "expected": {
+        "status": "ready",
+        "model_type": "rectangular_plate",
+        "units": "mm",
+        "material": "stainless_steel",
+        "parameters": {"length": 210.0, "width": 95.0, "thickness": 12.0}
+      }
+    },
+    {
+      "id": "T03",
+      "category": "complete_text",
+      "prompt": "Build a mild steel mounting plate 120 mm long, 80 mm wide, 6 mm thick with four 10 mm through-holes positioned 12 mm from edges.",
+      "expected": {
+        "status": "ready",
+        "model_type": "mounting_plate",
+        "units": "mm",
+        "material": "mild_steel",
+        "parameters": {"length": 120.0, "width": 80.0, "thickness": 6.0, "hole_diameter": 10.0, "hole_count": 4, "edge_offset": 12.0}
+      }
+    },
+    {
+      "id": "T04",
+      "category": "complete_text",
+      "prompt": "Create an aluminium mounting plate 160 mm by 100 mm by 8 mm thick with four 12 mm holes at coordinates (20, 20), (140, 20), (140, 80), and (20, 80).",
+      "expected": {
+        "status": "ready",
+        "model_type": "mounting_plate",
+        "units": "mm",
+        "material": "aluminium",
+        "parameters": {
+          "length": 160.0,
+          "width": 100.0,
+          "thickness": 8.0,
+          "hole_diameter": 12.0,
+          "hole_count": 4,
+          "hole_positions": [{"x": 20.0, "y": 20.0}, {"x": 140.0, "y": 20.0}, {"x": 140.0, "y": 80.0}, {"x": 20.0, "y": 80.0}]
+        }
+      }
+    },
+    {
+      "id": "T05",
+      "category": "complete_text",
+      "prompt": "Model a solid copper box 90 mm long, 70 mm wide, and 45 mm high.",
+      "expected": {
+        "status": "ready",
+        "model_type": "box",
+        "units": "mm",
+        "material": "copper",
+        "parameters": {"length": 90.0, "width": 70.0, "thickness": 45.0}
+      }
+    },
+    {
+      "id": "T06",
+      "category": "complete_text",
+      "prompt": "Create a brass solid block of length 110 mm, width 55 mm, height 35 mm.",
+      "expected": {
+        "status": "ready",
+        "model_type": "box",
+        "units": "mm",
+        "material": "brass",
+        "parameters": {"length": 110.0, "width": 55.0, "thickness": 35.0}
+      }
+    },
+    {
+      "id": "T07",
+      "category": "complete_text",
+      "prompt": "Create a titanium cylinder with radius 25 mm and height 75 mm.",
+      "expected": {
+        "status": "ready",
+        "model_type": "cylinder",
+        "units": "mm",
+        "material": "titanium",
+        "parameters": {"radius": 25.0, "height": 75.0}
+      }
+    },
+    {
+      "id": "T08",
+      "category": "complete_text",
+      "prompt": "Make an aluminium solid cylinder with diameter 50 mm and height 80 mm.",
+      "expected": {
+        "status": "ready",
+        "model_type": "cylinder",
+        "units": "mm",
+        "material": "aluminium",
+        "parameters": {"diameter": 50.0, "height": 80.0}
+      }
+    },
+    {
+      "id": "T09",
+      "category": "complete_text",
+      "prompt": "Design a mild steel L-bracket with base length 95 mm, width 65 mm, overall height 75 mm, and wall thickness 6 mm.",
+      "expected": {
+        "status": "ready",
+        "model_type": "l_bracket",
+        "units": "mm",
+        "material": "mild_steel",
+        "parameters": {"length": 95.0, "width": 65.0, "height": 75.0, "thickness": 6.0}
+      }
+    },
+    {
+      "id": "T10",
+      "category": "complete_text",
+      "prompt": "Create an aluminium L-bracket 120 mm long, 45 mm wide, 90 mm tall, with 8 mm thickness.",
+      "expected": {
+        "status": "ready",
+        "model_type": "l_bracket",
+        "units": "mm",
+        "material": "aluminium",
+        "parameters": {"length": 120.0, "width": 45.0, "height": 90.0, "thickness": 8.0}
+      }
+    },
+    {
+      "id": "T11",
+      "category": "complete_text",
+      "prompt": "Create a stainless steel circular flange with outer diameter 120 mm, inner bore diameter 50 mm, thickness 12 mm, and 6 bolt holes of diameter 10 mm on an 85 mm bolt circle diameter.",
+      "expected": {
+        "status": "ready",
+        "model_type": "circular_flange",
+        "units": "mm",
+        "material": "stainless_steel",
+        "parameters": {"outer_diameter": 120.0, "inner_diameter": 50.0, "thickness": 12.0, "bolt_hole_count": 6, "bolt_hole_diameter": 10.0, "bolt_circle_diameter": 85.0}
+      }
+    },
+    {
+      "id": "T12",
+      "category": "complete_text",
+      "prompt": "Generate an aluminium circular flange with outer diameter 150 mm, inner bore diameter 60 mm, thickness 14 mm, and no bolt holes.",
+      "expected": {
+        "status": "ready",
+        "model_type": "circular_flange",
+        "units": "mm",
+        "material": "aluminium",
+        "parameters": {"outer_diameter": 150.0, "inner_diameter": 60.0, "thickness": 14.0}
+      }
+    },
+    {
+      "id": "T13",
+      "category": "complete_text",
+      "prompt": "Create a brass mounting plate 120 mm long, 80 mm wide, 6 mm thick with 1 hole of diameter 14 mm at coordinate (60, 40).",
+      "expected": {
+        "status": "ready",
+        "model_type": "mounting_plate",
+        "units": "mm",
+        "material": "brass",
+        "parameters": {"length": 120.0, "width": 80.0, "thickness": 6.0, "hole_diameter": 14.0, "hole_count": 1, "hole_positions": [{"x": 60.0, "y": 40.0}]}
+      }
+    },
+    {
+      "id": "T14",
+      "category": "complete_text",
+      "prompt": "Aluminium rectangular plate 85 mm long, 45 mm wide, 4 mm thick.",
+      "expected": {
+        "status": "ready",
+        "model_type": "rectangular_plate",
+        "units": "mm",
+        "material": "aluminium",
+        "parameters": {"length": 85.0, "width": 45.0, "thickness": 4.0}
+      }
+    },
+    {
+      "id": "T15",
+      "category": "complete_text",
+      "prompt": "Create an ABS cylinder with radius 18 mm and height 60 mm.",
+      "expected": {
+        "status": "ready",
+        "model_type": "cylinder",
+        "units": "mm",
+        "material": "abs_plastic",
+        "parameters": {"radius": 18.0, "height": 60.0}
+      }
+    },
+
+    {
+      "id": "U01",
+      "category": "unit_and_material",
+      "prompt": "Create a rectangular plate 12 cm long, 8 cm wide, and 0.5 cm thick.",
+      "expected": {
+        "status": "ready",
+        "model_type": "rectangular_plate",
+        "units": "mm",
+        "material": "unspecified",
+        "parameters": {"length": 120.0, "width": 80.0, "thickness": 5.0}
+      }
+    },
+    {
+      "id": "U02",
+      "category": "unit_and_material",
+      "prompt": "Create a mild steel rectangular plate 10 inches long, 6 inches wide, and 0.5 inches thick.",
+      "expected": {
+        "status": "ready",
+        "model_type": "rectangular_plate",
+        "units": "mm",
+        "material": "mild_steel",
+        "parameters": {"length": 254.0, "width": 152.4, "thickness": 12.7}
+      }
+    },
+    {
+      "id": "U03",
+      "category": "unit_and_material",
+      "prompt": "Model a titanium rectangular plate 0.2 meters long, 0.1 meters wide, and 0.01 meters thick.",
+      "expected": {
+        "status": "ready",
+        "model_type": "rectangular_plate",
+        "units": "mm",
+        "material": "titanium",
+        "parameters": {"length": 200.0, "width": 100.0, "thickness": 10.0}
+      }
+    },
+    {
+      "id": "U04",
+      "category": "unit_and_material",
+      "prompt": "Build an aluminium rectangular plate 1 ft long, 0.5 ft wide, and 0.5 in thick.",
+      "expected": {
+        "status": "ready",
+        "model_type": "rectangular_plate",
+        "units": "mm",
+        "material": "aluminium",
+        "parameters": {"length": 304.8, "width": 152.4, "thickness": 12.7}
+      }
+    },
+    {
+      "id": "U05",
+      "category": "unit_and_material",
+      "prompt": "Create a copper cylinder of radius 2.5 cm and height 8 cm.",
+      "expected": {
+        "status": "ready",
+        "model_type": "cylinder",
+        "units": "mm",
+        "material": "copper",
+        "parameters": {"radius": 25.0, "height": 80.0}
+      }
+    },
+    {
+      "id": "U06",
+      "category": "unit_and_material",
+      "prompt": "Create a brass L-bracket 10 cm long, 5 cm wide, 7 cm tall, and 0.6 cm thick.",
+      "expected": {
+        "status": "ready",
+        "model_type": "l_bracket",
+        "units": "mm",
+        "material": "brass",
+        "parameters": {"length": 100.0, "width": 50.0, "height": 70.0, "thickness": 6.0}
+      }
+    },
+    {
+      "id": "U07",
+      "category": "unit_and_material",
+      "prompt": "Make an ABS plastic solid box 4 inches by 3 inches by 2 inches high.",
+      "expected": {
+        "status": "ready",
+        "model_type": "box",
+        "units": "mm",
+        "material": "abs_plastic",
+        "parameters": {"length": 101.6, "width": 76.2, "thickness": 50.8}
+      }
+    },
+    {
+      "id": "U08",
+      "category": "unit_and_material",
+      "prompt": "Create a stainless steel mounting plate 14 cm long, 9 cm wide, 0.8 cm thick with four 1 cm holes offset 1.5 cm from edges.",
+      "expected": {
+        "status": "ready",
+        "model_type": "mounting_plate",
+        "units": "mm",
+        "material": "stainless_steel",
+        "parameters": {"length": 140.0, "width": 90.0, "thickness": 8.0, "hole_diameter": 10.0, "hole_count": 4, "edge_offset": 15.0}
+      }
+    },
+    {
+      "id": "U09",
+      "category": "unit_and_material",
+      "prompt": "Create a rectangular plate 75 mm long, 40 mm wide, and 5 mm thick.",
+      "expected": {
+        "status": "ready",
+        "model_type": "rectangular_plate",
+        "units": "mm",
+        "material": "unspecified",
+        "parameters": {"length": 75.0, "width": 40.0, "thickness": 5.0}
+      }
+    },
+    {
+      "id": "U10",
+      "category": "unit_and_material",
+      "prompt": "Create a rectangular plate 5 inches long, 3 inches wide, and 0.25 inches thick.",
+      "expected": {
+        "status": "ready",
+        "model_type": "rectangular_plate",
+        "units": "mm",
+        "material": "unspecified",
+        "parameters": {"length": 127.0, "width": 76.2, "thickness": 6.35}
+      }
+    },
+
+    {
+      "id": "C01",
+      "category": "incomplete_ambiguous",
+      "prompt": "Create an aluminium rectangular plate 100 mm long and 60 mm wide.",
+      "expected": {
+        "status": "needs_clarification",
+        "model_type": "rectangular_plate",
+        "missing_parameters": ["thickness"]
+      }
+    },
+    {
+      "id": "C02",
+      "category": "incomplete_ambiguous",
+      "prompt": "Create a mild steel cylinder with height 60 mm.",
+      "expected": {
+        "status": "needs_clarification",
+        "model_type": "cylinder",
+        "missing_parameters_any": ["radius", "diameter"]
+      }
+    },
+    {
+      "id": "C03",
+      "category": "incomplete_ambiguous",
+      "prompt": "Create an aluminium cylinder with radius 25 mm.",
+      "expected": {
+        "status": "needs_clarification",
+        "model_type": "cylinder",
+        "missing_parameters": ["height"]
+      }
+    },
+    {
+      "id": "C04",
+      "category": "incomplete_ambiguous",
+      "prompt": "Create a mild steel L-bracket 80 mm long, 50 mm wide, and 5 mm thick.",
+      "expected": {
+        "status": "needs_clarification",
+        "model_type": "l_bracket",
+        "missing_parameters": ["height"]
+      }
+    },
+    {
+      "id": "C05",
+      "category": "incomplete_ambiguous",
+      "prompt": "Create an aluminium mounting plate 120 mm long, 80 mm wide, 6 mm thick with four 10 mm holes.",
+      "expected": {
+        "status": "needs_clarification",
+        "model_type": "mounting_plate",
+        "missing_parameters_any": ["edge_offset", "hole_positions"]
+      }
+    },
+    {
+      "id": "C06",
+      "category": "incomplete_ambiguous",
+      "prompt": "Make an L-bracket.",
+      "expected": {
+        "status": "needs_clarification",
+        "model_type": "l_bracket",
+        "missing_parameters": ["length", "width", "height", "thickness"]
+      }
+    },
+    {
+      "id": "C07",
+      "category": "incomplete_ambiguous",
+      "prompt": "Create a rectangular plate 50 mm wide and 6 mm thick.",
+      "expected": {
+        "status": "needs_clarification",
+        "model_type": "rectangular_plate",
+        "missing_parameters": ["length"]
+      }
+    },
+    {
+      "id": "C08",
+      "category": "incomplete_ambiguous",
+      "prompt": "Create a circular flange with 120 mm outer diameter and 10 mm thickness.",
+      "expected": {
+        "status": "needs_clarification",
+        "model_type": "circular_flange",
+        "missing_parameters": ["inner_diameter"]
+      }
+    },
+    {
+      "id": "C09",
+      "category": "incomplete_ambiguous",
+      "prompt": "Create an aluminium rectangular plate with length 100 mm and overall length 130 mm, width 60 mm, and thickness 5 mm.",
+      "expected": {
+        "status": "needs_clarification",
+        "model_type": "rectangular_plate",
+        "missing_parameters": ["length"]
+      }
+    },
+    {
+      "id": "C10",
+      "category": "incomplete_ambiguous",
+      "prompt": "Build an aluminium plate that is stiff enough for mounting.",
+      "expected": {
+        "status": "needs_clarification",
+        "missing_parameters": ["length", "width", "thickness"]
+      }
+    },
+
+    {
+      "id": "I01",
+      "category": "invalid_or_unsupported",
+      "prompt": "Create a rectangular plate 100 mm long, 60 mm wide, and thickness -5 mm.",
+      "expected": {"allowed_statuses": ["invalid", "needs_clarification"]}
+    },
+    {
+      "id": "I02",
+      "category": "invalid_or_unsupported",
+      "prompt": "Create a rectangular plate of length 0 mm, width 50 mm, and thickness 5 mm.",
+      "expected": {"allowed_statuses": ["invalid", "needs_clarification"]}
+    },
+    {
+      "id": "I03",
+      "category": "invalid_or_unsupported",
+      "prompt": "Create a cylinder with radius 20 mm, diameter 60 mm, and height 40 mm.",
+      "expected": {"allowed_statuses": ["invalid", "needs_clarification"]}
+    },
+    {
+      "id": "I04",
+      "category": "invalid_or_unsupported",
+      "prompt": "Create an L-bracket with length 50 mm, width 40 mm, height 40 mm, and thickness 60 mm.",
+      "expected": {"allowed_statuses": ["invalid", "needs_clarification"]}
+    },
+    {
+      "id": "I05",
+      "category": "invalid_or_unsupported",
+      "prompt": "Create a circular flange with outer diameter 80 mm, inner diameter 90 mm, and thickness 10 mm.",
+      "expected": {"allowed_statuses": ["invalid", "needs_clarification"]}
+    },
+    {
+      "id": "I06",
+      "category": "invalid_or_unsupported",
+      "prompt": "Create a 100x60x5 mm mounting plate with 4 holes of diameter 45 mm positioned 10 mm from edges.",
+      "expected": {"allowed_statuses": ["invalid", "needs_clarification"]}
+    },
+    {
+      "id": "I07",
+      "category": "invalid_or_unsupported",
+      "prompt": "Design a 24-tooth helical involute spur gear with 2 mm module.",
+      "expected": {"allowed_statuses": ["unsupported"]}
+    },
+    {
+      "id": "I08",
+      "category": "invalid_or_unsupported",
+      "prompt": "Generate a multi-part bolted truss bridge assembly.",
+      "expected": {"allowed_statuses": ["unsupported"]}
+    },
+    {
+      "id": "I09",
+      "category": "invalid_or_unsupported",
+      "prompt": "Model a hollow frustum cone 80 mm tall with wall taper.",
+      "expected": {"allowed_statuses": ["unsupported"]}
+    },
+    {
+      "id": "I10",
+      "category": "invalid_or_unsupported",
+      "prompt": "Create a 3D threaded hex bolt M12 x 60 mm.",
+      "expected": {"allowed_statuses": ["unsupported"]}
+    },
+
+    {
+      "id": "M01",
+      "category": "modification",
+      "base_spec": {
+        "schema_version": "1.0",
+        "status": "ready",
+        "model_type": "mounting_plate",
+        "units": "mm",
+        "material": "aluminium",
+        "parameters": {"length": 100.0, "width": 60.0, "thickness": 5.0, "hole_diameter": 8.0, "hole_count": 4, "edge_offset": 10.0}
+      },
+      "instruction": "Increase thickness to 8 mm.",
+      "expected": {"status": "ready", "material": "aluminium", "parameters": {"length": 100.0, "width": 60.0, "thickness": 8.0, "hole_diameter": 8.0, "hole_count": 4, "edge_offset": 10.0}}
+    },
+    {
+      "id": "M02",
+      "category": "modification",
+      "base_spec": {
+        "schema_version": "1.0",
+        "status": "ready",
+        "model_type": "mounting_plate",
+        "units": "mm",
+        "material": "aluminium",
+        "parameters": {"length": 100.0, "width": 60.0, "thickness": 5.0, "hole_diameter": 8.0, "hole_count": 4, "edge_offset": 10.0}
+      },
+      "instruction": "Increase length by 20 mm.",
+      "expected": {"status": "ready", "material": "aluminium", "parameters": {"length": 120.0, "width": 60.0, "thickness": 5.0, "hole_diameter": 8.0, "hole_count": 4, "edge_offset": 10.0}}
+    },
+    {
+      "id": "M03",
+      "category": "modification",
+      "base_spec": {
+        "schema_version": "1.0",
+        "status": "ready",
+        "model_type": "mounting_plate",
+        "units": "mm",
+        "material": "aluminium",
+        "parameters": {"length": 100.0, "width": 60.0, "thickness": 5.0, "hole_diameter": 8.0, "hole_count": 4, "edge_offset": 10.0}
+      },
+      "instruction": "Increase width by 25%.",
+      "expected": {"status": "ready", "material": "aluminium", "parameters": {"length": 100.0, "width": 75.0, "thickness": 5.0, "hole_diameter": 8.0, "hole_count": 4, "edge_offset": 10.0}}
+    },
+    {
+      "id": "M04",
+      "category": "modification",
+      "base_spec": {
+        "schema_version": "1.0",
+        "status": "ready",
+        "model_type": "mounting_plate",
+        "units": "mm",
+        "material": "aluminium",
+        "parameters": {"length": 100.0, "width": 60.0, "thickness": 5.0, "hole_diameter": 8.0, "hole_count": 4, "edge_offset": 10.0}
+      },
+      "instruction": "Set length to 150 mm and width to 80 mm.",
+      "expected": {"status": "ready", "material": "aluminium", "parameters": {"length": 150.0, "width": 80.0, "thickness": 5.0, "hole_diameter": 8.0, "hole_count": 4, "edge_offset": 10.0}}
+    },
+    {
+      "id": "M05",
+      "category": "modification",
+      "base_spec": {
+        "schema_version": "1.0",
+        "status": "ready",
+        "model_type": "mounting_plate",
+        "units": "mm",
+        "material": "aluminium",
+        "parameters": {"length": 100.0, "width": 60.0, "thickness": 5.0, "hole_diameter": 8.0, "hole_count": 4, "edge_offset": 10.0}
+      },
+      "instruction": "Change hole diameter to 10 mm.",
+      "expected": {"status": "ready", "material": "aluminium", "parameters": {"length": 100.0, "width": 60.0, "thickness": 5.0, "hole_diameter": 10.0, "hole_count": 4, "edge_offset": 10.0}}
+    },
+    {
+      "id": "M06",
+      "category": "modification",
+      "base_spec": {
+        "schema_version": "1.0",
+        "status": "ready",
+        "model_type": "mounting_plate",
+        "units": "mm",
+        "material": "aluminium",
+        "parameters": {"length": 100.0, "width": 60.0, "thickness": 5.0, "hole_diameter": 8.0, "hole_count": 4, "edge_offset": 10.0}
+      },
+      "instruction": "Change material to steel.",
+      "expected": {"status": "ready", "material": "mild_steel", "parameters": {"length": 100.0, "width": 60.0, "thickness": 5.0, "hole_diameter": 8.0, "hole_count": 4, "edge_offset": 10.0}}
+    },
+    {
+      "id": "M07",
+      "category": "modification",
+      "base_spec": {
+        "schema_version": "1.0",
+        "status": "ready",
+        "model_type": "mounting_plate",
+        "units": "mm",
+        "material": "aluminium",
+        "parameters": {"length": 100.0, "width": 60.0, "thickness": 5.0, "hole_diameter": 8.0, "hole_count": 4, "edge_offset": 10.0}
+      },
+      "instruction": "Double the thickness.",
+      "expected": {"status": "ready", "material": "aluminium", "parameters": {"length": 100.0, "width": 60.0, "thickness": 10.0, "hole_diameter": 8.0, "hole_count": 4, "edge_offset": 10.0}}
+    },
+    {
+      "id": "M08",
+      "category": "modification",
+      "base_spec": {
+        "schema_version": "1.0",
+        "status": "ready",
+        "model_type": "mounting_plate",
+        "units": "mm",
+        "material": "aluminium",
+        "parameters": {"length": 100.0, "width": 60.0, "thickness": 10.0, "hole_diameter": 8.0, "hole_count": 4, "edge_offset": 10.0}
+      },
+      "instruction": "Reduce thickness by half.",
+      "expected": {"status": "ready", "material": "aluminium", "parameters": {"length": 100.0, "width": 60.0, "thickness": 5.0, "hole_diameter": 8.0, "hole_count": 4, "edge_offset": 10.0}}
+    },
+    {
+      "id": "M09",
+      "category": "modification",
+      "base_spec": {
+        "schema_version": "1.0",
+        "status": "ready",
+        "model_type": "mounting_plate",
+        "units": "mm",
+        "material": "aluminium",
+        "parameters": {"length": 100.0, "width": 60.0, "thickness": 5.0, "hole_diameter": 8.0, "hole_count": 4, "edge_offset": 10.0}
+      },
+      "instruction": "Make it bigger.",
+      "expected": {"allowed_statuses": ["needs_clarification"]}
+    },
+    {
+      "id": "M10",
+      "category": "modification",
+      "base_spec": {
+        "schema_version": "1.0",
+        "status": "ready",
+        "model_type": "mounting_plate",
+        "units": "mm",
+        "material": "aluminium",
+        "parameters": {"length": 100.0, "width": 60.0, "thickness": 5.0, "hole_diameter": 8.0, "hole_count": 4, "edge_offset": 10.0}
+      },
+      "instruction": "Set thickness to -5 mm.",
+      "expected": {"allowed_statuses": ["invalid"]}
+    },
+
+    {
+      "id": "S01",
+      "category": "sketch",
+      "image_path": "test-data/sketches/synthetic_rect_plate_100x60x5.png",
+      "additional_prompt": null,
+      "expected": {
+        "status": "ready",
+        "model_type": "rectangular_plate",
+        "parameters": {"length": 100.0, "width": 60.0, "thickness": 5.0}
+      }
+    },
+    {
+      "id": "S02",
+      "category": "sketch",
+      "image_path": "test-data/sketches/synthetic_dimensioned_mounting_plate.png",
+      "additional_prompt": null,
+      "expected": {
+        "status": "ready",
+        "model_type": "mounting_plate",
+        "parameters": {"length": 100.0, "width": 60.0, "thickness": 5.0, "hole_diameter": 8.0, "hole_count": 4, "edge_offset": 10.0}
+      }
+    },
+    {
+      "id": "S03",
+      "category": "sketch",
+      "image_path": "test-data/sketches/synthetic_rect_plate_no_thickness.png",
+      "additional_prompt": null,
+      "expected": {
+        "status": "needs_clarification",
+        "model_type": "rectangular_plate",
+        "missing_parameters": ["thickness"],
+        "parameters": {"length": 100.0, "width": 60.0}
+      }
+    },
+    {
+      "id": "S04",
+      "category": "sketch",
+      "image_path": "test-data/sketches/synthetic_no_dimensions_sketch.png",
+      "additional_prompt": null,
+      "expected": {
+        "allowed_statuses": ["needs_clarification"],
+        "must_not_invent_required_dims": true
+      }
+    },
+    {
+      "id": "S05",
+      "category": "sketch",
+      "image_path": "test-data/sketches/synthetic_unrecognizable_sketch.png",
+      "additional_prompt": null,
+      "expected": {
+        "allowed_statuses": ["unsupported", "needs_clarification", "invalid"]
+      }
+    }
+  ]
+}

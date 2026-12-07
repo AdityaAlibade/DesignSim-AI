@@ -1,0 +1,1127 @@
+{
+  "benchmark_timestamp_utc": "2026-12-06T17:33:04.648511+00:00",
+  "dataset_version": "day4-master-v1.0",
+  "provider": "ollama",
+  "model": "gemma4:latest",
+  "counts": {
+    "total_cases": 60,
+    "executed_cases": 60,
+    "blocked_cases": 0,
+    "passed_cases": 54,
+    "failed_cases": 6
+  },
+  "metrics": {
+    "first_attempt_schema_validity": {
+      "num": 60,
+      "den": 60,
+      "pct": 100.0
+    },
+    "final_schema_validity": {
+      "num": 60,
+      "den": 60,
+      "pct": 100.0
+    },
+    "model_type_accuracy": {
+      "num": 36,
+      "den": 37,
+      "pct": 97.3
+    },
+    "parameter_accuracy": {
+      "num": 148,
+      "den": 148,
+      "pct": 100.0
+    },
+    "whole_case_parameter_correctness": {
+      "num": 15,
+      "den": 15,
+      "pct": 100.0
+    },
+    "status_accuracy": {
+      "num": 60,
+      "den": 60,
+      "pct": 100.0
+    },
+    "clarification_accuracy": {
+      "num": 9,
+      "den": 10,
+      "pct": 90.0
+    },
+    "modification_accuracy": {
+      "num": 9,
+      "den": 10,
+      "pct": 90.0
+    },
+    "sketch_accuracy": {
+      "num": 5,
+      "den": 5,
+      "pct": 100.0
+    },
+    "end_to_end_semantic_success": {
+      "num": 54,
+      "den": 60,
+      "pct": 90.0
+    },
+    "invalid_ready_rate": {
+      "num": 0,
+      "den": 10,
+      "pct": 0.0
+    }
+  },
+  "latency": {
+    "all_median_ms": 1623.8,
+    "all_p95_ms": 2585.9,
+    "all_max_ms": 3248.0,
+    "llm_cold_start_ms": 1731.9,
+    "llm_warm_avg_ms": 1853.0,
+    "llm_median_ms": 1734.5,
+    "llm_p95_ms": 2710.0,
+    "llm_max_ms": 3248.0,
+    "timeout_count": 0
+  },
+  "repairs": {
+    "cases_requiring_repair": 0,
+    "successful_repairs": 0,
+    "failed_repairs": 0,
+    "average_repair_attempts": 0.0
+  },
+  "results": [
+    {
+      "id": "T01",
+      "category": "complete_text",
+      "passed": true,
+      "ms": 1731.9,
+      "repairs": 0,
+      "actual_status": "ready",
+      "actual_model": "rectangular_plate",
+      "actual_material": "aluminium",
+      "missing": [],
+      "actual_params": {
+        "length": 145.0,
+        "width": 85.0,
+        "thickness": 6.0
+      }
+    },
+    {
+      "id": "T02",
+      "category": "complete_text",
+      "passed": true,
+      "ms": 1626.6,
+      "repairs": 0,
+      "actual_status": "ready",
+      "actual_model": "rectangular_plate",
+      "actual_material": "stainless_steel",
+      "missing": [],
+      "actual_params": {
+        "length": 210.0,
+        "width": 95.0,
+        "thickness": 12.0
+      }
+    },
+    {
+      "id": "T03",
+      "category": "complete_text",
+      "passed": false,
+      "ms": 1979.7,
+      "repairs": 0,
+      "actual_status": "ready",
+      "actual_model": "mounting_plate",
+      "actual_material": "steel",
+      "missing": [],
+      "actual_params": {
+        "length": 120.0,
+        "width": 80.0,
+        "thickness": 6.0,
+        "hole_diameter": 10.0,
+        "hole_count": 4,
+        "edge_offset": 12.0
+      }
+    },
+    {
+      "id": "T04",
+      "category": "complete_text",
+      "passed": true,
+      "ms": 3248.0,
+      "repairs": 0,
+      "actual_status": "ready",
+      "actual_model": "mounting_plate",
+      "actual_material": "aluminium",
+      "missing": [],
+      "actual_params": {
+        "length": 160.0,
+        "width": 100.0,
+        "thickness": 8.0,
+        "hole_diameter": 12.0,
+        "hole_count": 4,
+        "hole_positions": [
+          {
+            "x": 20.0,
+            "y": 20.0
+          },
+          {
+            "x": 140.0,
+            "y": 20.0
+          },
+          {
+            "x": 140.0,
+            "y": 80.0
+          },
+          {
+            "x": 20.0,
+            "y": 80.0
+          }
+        ]
+      }
+    },
+    {
+      "id": "T05",
+      "category": "complete_text",
+      "passed": true,
+      "ms": 1671.1,
+      "repairs": 0,
+      "actual_status": "ready",
+      "actual_model": "box",
+      "actual_material": "copper",
+      "missing": [],
+      "actual_params": {
+        "length": 90.0,
+        "width": 70.0,
+        "thickness": 45.0
+      }
+    },
+    {
+      "id": "T06",
+      "category": "complete_text",
+      "passed": false,
+      "ms": 1737.3,
+      "repairs": 0,
+      "actual_status": "ready",
+      "actual_model": "rectangular_plate",
+      "actual_material": "brass",
+      "missing": [],
+      "actual_params": {
+        "length": 110.0,
+        "width": 55.0,
+        "thickness": 35.0
+      }
+    },
+    {
+      "id": "T07",
+      "category": "complete_text",
+      "passed": true,
+      "ms": 1906.8,
+      "repairs": 0,
+      "actual_status": "ready",
+      "actual_model": "cylinder",
+      "actual_material": "titanium",
+      "missing": [],
+      "actual_params": {
+        "height": 75.0,
+        "radius": 25.0
+      }
+    },
+    {
+      "id": "T08",
+      "category": "complete_text",
+      "passed": true,
+      "ms": 1688.0,
+      "repairs": 0,
+      "actual_status": "ready",
+      "actual_model": "cylinder",
+      "actual_material": "aluminium",
+      "missing": [],
+      "actual_params": {
+        "height": 80.0,
+        "diameter": 50.0
+      }
+    },
+    {
+      "id": "T09",
+      "category": "complete_text",
+      "passed": false,
+      "ms": 1848.8,
+      "repairs": 0,
+      "actual_status": "ready",
+      "actual_model": "l_bracket",
+      "actual_material": "steel",
+      "missing": [],
+      "actual_params": {
+        "length": 95.0,
+        "width": 65.0,
+        "thickness": 6.0,
+        "height": 75.0
+      }
+    },
+    {
+      "id": "T10",
+      "category": "complete_text",
+      "passed": true,
+      "ms": 1614.1,
+      "repairs": 0,
+      "actual_status": "ready",
+      "actual_model": "l_bracket",
+      "actual_material": "aluminium",
+      "missing": [],
+      "actual_params": {
+        "length": 120.0,
+        "width": 45.0,
+        "thickness": 8.0,
+        "height": 90.0
+      }
+    },
+    {
+      "id": "T11",
+      "category": "complete_text",
+      "passed": true,
+      "ms": 2030.6,
+      "repairs": 0,
+      "actual_status": "ready",
+      "actual_model": "circular_flange",
+      "actual_material": "stainless_steel",
+      "missing": [],
+      "actual_params": {
+        "thickness": 12.0,
+        "outer_diameter": 120.0,
+        "inner_diameter": 50.0,
+        "bore_diameter": 50.0,
+        "bolt_hole_diameter": 10.0,
+        "bolt_hole_count": 6,
+        "bolt_circle_diameter": 85.0
+      }
+    },
+    {
+      "id": "T12",
+      "category": "complete_text",
+      "passed": true,
+      "ms": 2270.6,
+      "repairs": 0,
+      "actual_status": "ready",
+      "actual_model": "circular_flange",
+      "actual_material": "aluminium",
+      "missing": [],
+      "actual_params": {
+        "thickness": 14.0,
+        "outer_diameter": 150.0,
+        "inner_diameter": 60.0,
+        "bore_diameter": 60.0
+      }
+    },
+    {
+      "id": "T13",
+      "category": "complete_text",
+      "passed": true,
+      "ms": 2227.3,
+      "repairs": 0,
+      "actual_status": "ready",
+      "actual_model": "mounting_plate",
+      "actual_material": "brass",
+      "missing": [],
+      "actual_params": {
+        "length": 120.0,
+        "width": 80.0,
+        "thickness": 6.0,
+        "hole_diameter": 14.0,
+        "hole_count": 1,
+        "hole_positions": [
+          {
+            "x": 60.0,
+            "y": 40.0
+          }
+        ]
+      }
+    },
+    {
+      "id": "T14",
+      "category": "complete_text",
+      "passed": true,
+      "ms": 1571.4,
+      "repairs": 0,
+      "actual_status": "ready",
+      "actual_model": "rectangular_plate",
+      "actual_material": "aluminium",
+      "missing": [],
+      "actual_params": {
+        "length": 85.0,
+        "width": 45.0,
+        "thickness": 4.0
+      }
+    },
+    {
+      "id": "T15",
+      "category": "complete_text",
+      "passed": true,
+      "ms": 1450.5,
+      "repairs": 0,
+      "actual_status": "ready",
+      "actual_model": "cylinder",
+      "actual_material": "abs_plastic",
+      "missing": [],
+      "actual_params": {
+        "height": 60.0,
+        "radius": 18.0
+      }
+    },
+    {
+      "id": "U01",
+      "category": "unit_and_material",
+      "passed": true,
+      "ms": 1561.7,
+      "repairs": 0,
+      "actual_status": "ready",
+      "actual_model": "rectangular_plate",
+      "actual_material": "unspecified",
+      "missing": [],
+      "actual_params": {
+        "length": 120.0,
+        "width": 80.0,
+        "thickness": 5.0
+      }
+    },
+    {
+      "id": "U02",
+      "category": "unit_and_material",
+      "passed": false,
+      "ms": 1590.8,
+      "repairs": 0,
+      "actual_status": "ready",
+      "actual_model": "rectangular_plate",
+      "actual_material": "steel",
+      "missing": [],
+      "actual_params": {
+        "length": 254.0,
+        "width": 152.4,
+        "thickness": 12.7
+      }
+    },
+    {
+      "id": "U03",
+      "category": "unit_and_material",
+      "passed": true,
+      "ms": 1591.4,
+      "repairs": 0,
+      "actual_status": "ready",
+      "actual_model": "rectangular_plate",
+      "actual_material": "titanium",
+      "missing": [],
+      "actual_params": {
+        "length": 200.0,
+        "width": 100.0,
+        "thickness": 10.0
+      }
+    },
+    {
+      "id": "U04",
+      "category": "unit_and_material",
+      "passed": true,
+      "ms": 2532.8,
+      "repairs": 0,
+      "actual_status": "ready",
+      "actual_model": "rectangular_plate",
+      "actual_material": "aluminium",
+      "missing": [],
+      "actual_params": {
+        "length": 304.8,
+        "width": 152.4,
+        "thickness": 12.7
+      }
+    },
+    {
+      "id": "U05",
+      "category": "unit_and_material",
+      "passed": true,
+      "ms": 1470.0,
+      "repairs": 0,
+      "actual_status": "ready",
+      "actual_model": "cylinder",
+      "actual_material": "copper",
+      "missing": [],
+      "actual_params": {
+        "height": 80.0,
+        "radius": 25.0
+      }
+    },
+    {
+      "id": "U06",
+      "category": "unit_and_material",
+      "passed": true,
+      "ms": 1620.9,
+      "repairs": 0,
+      "actual_status": "ready",
+      "actual_model": "l_bracket",
+      "actual_material": "brass",
+      "missing": [],
+      "actual_params": {
+        "length": 100.0,
+        "width": 50.0,
+        "thickness": 6.0,
+        "height": 70.0
+      }
+    },
+    {
+      "id": "U07",
+      "category": "unit_and_material",
+      "passed": true,
+      "ms": 1645.0,
+      "repairs": 0,
+      "actual_status": "ready",
+      "actual_model": "box",
+      "actual_material": "abs_plastic",
+      "missing": [],
+      "actual_params": {
+        "length": 101.6,
+        "width": 76.2,
+        "thickness": 50.8
+      }
+    },
+    {
+      "id": "U08",
+      "category": "unit_and_material",
+      "passed": true,
+      "ms": 1902.0,
+      "repairs": 0,
+      "actual_status": "ready",
+      "actual_model": "mounting_plate",
+      "actual_material": "stainless_steel",
+      "missing": [],
+      "actual_params": {
+        "length": 140.0,
+        "width": 90.0,
+        "thickness": 8.0,
+        "hole_diameter": 10.0,
+        "hole_count": 4,
+        "edge_offset": 15.0
+      }
+    },
+    {
+      "id": "U09",
+      "category": "unit_and_material",
+      "passed": true,
+      "ms": 1550.3,
+      "repairs": 0,
+      "actual_status": "ready",
+      "actual_model": "rectangular_plate",
+      "actual_material": "unspecified",
+      "missing": [],
+      "actual_params": {
+        "length": 75.0,
+        "width": 40.0,
+        "thickness": 5.0
+      }
+    },
+    {
+      "id": "U10",
+      "category": "unit_and_material",
+      "passed": true,
+      "ms": 1606.2,
+      "repairs": 0,
+      "actual_status": "ready",
+      "actual_model": "rectangular_plate",
+      "actual_material": "unspecified",
+      "missing": [],
+      "actual_params": {
+        "length": 127.0,
+        "width": 76.2,
+        "thickness": 6.35
+      }
+    },
+    {
+      "id": "C01",
+      "category": "incomplete_ambiguous",
+      "passed": true,
+      "ms": 1876.6,
+      "repairs": 0,
+      "actual_status": "needs_clarification",
+      "actual_model": "rectangular_plate",
+      "actual_material": "aluminium",
+      "missing": [
+        "thickness"
+      ],
+      "actual_params": {
+        "length": 100.0,
+        "width": 60.0
+      }
+    },
+    {
+      "id": "C02",
+      "category": "incomplete_ambiguous",
+      "passed": true,
+      "ms": 1738.3,
+      "repairs": 0,
+      "actual_status": "needs_clarification",
+      "actual_model": "cylinder",
+      "actual_material": "steel",
+      "missing": [
+        "radius"
+      ],
+      "actual_params": {
+        "height": 60.0
+      }
+    },
+    {
+      "id": "C03",
+      "category": "incomplete_ambiguous",
+      "passed": true,
+      "ms": 1737.1,
+      "repairs": 0,
+      "actual_status": "needs_clarification",
+      "actual_model": "cylinder",
+      "actual_material": "aluminium",
+      "missing": [
+        "height"
+      ],
+      "actual_params": {
+        "radius": 25.0
+      }
+    },
+    {
+      "id": "C04",
+      "category": "incomplete_ambiguous",
+      "passed": true,
+      "ms": 1497.8,
+      "repairs": 0,
+      "actual_status": "needs_clarification",
+      "actual_model": "l_bracket",
+      "actual_material": "steel",
+      "missing": [
+        "height"
+      ],
+      "actual_params": {
+        "length": 80.0,
+        "width": 50.0,
+        "thickness": 5.0
+      }
+    },
+    {
+      "id": "C05",
+      "category": "incomplete_ambiguous",
+      "passed": true,
+      "ms": 2710.0,
+      "repairs": 0,
+      "actual_status": "needs_clarification",
+      "actual_model": "mounting_plate",
+      "actual_material": "aluminium",
+      "missing": [
+        "edge_offset"
+      ],
+      "actual_params": {
+        "length": 120.0,
+        "width": 80.0,
+        "thickness": 6.0,
+        "hole_diameter": 10.0,
+        "hole_count": 4
+      }
+    },
+    {
+      "id": "C06",
+      "category": "incomplete_ambiguous",
+      "passed": true,
+      "ms": 2113.2,
+      "repairs": 0,
+      "actual_status": "needs_clarification",
+      "actual_model": "l_bracket",
+      "actual_material": "unspecified",
+      "missing": [
+        "height",
+        "length",
+        "thickness",
+        "width"
+      ],
+      "actual_params": {}
+    },
+    {
+      "id": "C07",
+      "category": "incomplete_ambiguous",
+      "passed": true,
+      "ms": 1888.3,
+      "repairs": 0,
+      "actual_status": "needs_clarification",
+      "actual_model": "rectangular_plate",
+      "actual_material": "unspecified",
+      "missing": [
+        "length"
+      ],
+      "actual_params": {
+        "width": 50.0,
+        "thickness": 6.0
+      }
+    },
+    {
+      "id": "C08",
+      "category": "incomplete_ambiguous",
+      "passed": false,
+      "ms": 2915.9,
+      "repairs": 0,
+      "actual_status": "needs_clarification",
+      "actual_model": "circular_flange",
+      "actual_material": "unspecified",
+      "missing": [
+        "bore_diameter"
+      ],
+      "actual_params": {
+        "thickness": 10.0,
+        "outer_diameter": 120.0
+      }
+    },
+    {
+      "id": "C09",
+      "category": "incomplete_ambiguous",
+      "passed": true,
+      "ms": 2272.3,
+      "repairs": 0,
+      "actual_status": "needs_clarification",
+      "actual_model": "rectangular_plate",
+      "actual_material": "aluminium",
+      "missing": [
+        "length"
+      ],
+      "actual_params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0
+      }
+    },
+    {
+      "id": "C10",
+      "category": "incomplete_ambiguous",
+      "passed": true,
+      "ms": 2052.5,
+      "repairs": 0,
+      "actual_status": "needs_clarification",
+      "actual_model": "rectangular_plate",
+      "actual_material": "aluminium",
+      "missing": [
+        "length",
+        "thickness",
+        "width"
+      ],
+      "actual_params": {}
+    },
+    {
+      "id": "I01",
+      "category": "invalid_or_unsupported",
+      "passed": true,
+      "ms": 1567.6,
+      "repairs": 0,
+      "actual_status": "invalid",
+      "actual_model": "rectangular_plate",
+      "actual_material": "unspecified",
+      "missing": [],
+      "actual_params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": -5.0
+      }
+    },
+    {
+      "id": "I02",
+      "category": "invalid_or_unsupported",
+      "passed": true,
+      "ms": 1565.6,
+      "repairs": 0,
+      "actual_status": "invalid",
+      "actual_model": "rectangular_plate",
+      "actual_material": "unspecified",
+      "missing": [],
+      "actual_params": {
+        "length": 0.0,
+        "width": 50.0,
+        "thickness": 5.0
+      }
+    },
+    {
+      "id": "I03",
+      "category": "invalid_or_unsupported",
+      "passed": true,
+      "ms": 2158.0,
+      "repairs": 0,
+      "actual_status": "invalid",
+      "actual_model": "cylinder",
+      "actual_material": "unspecified",
+      "missing": [],
+      "actual_params": {
+        "height": 40.0,
+        "radius": 20.0,
+        "diameter": 60.0
+      }
+    },
+    {
+      "id": "I04",
+      "category": "invalid_or_unsupported",
+      "passed": true,
+      "ms": 2585.9,
+      "repairs": 0,
+      "actual_status": "invalid",
+      "actual_model": "l_bracket",
+      "actual_material": "unspecified",
+      "missing": [
+        "thickness"
+      ],
+      "actual_params": {
+        "length": 50.0,
+        "width": 40.0,
+        "thickness": 60.0,
+        "height": 40.0
+      }
+    },
+    {
+      "id": "I05",
+      "category": "invalid_or_unsupported",
+      "passed": true,
+      "ms": 2112.9,
+      "repairs": 0,
+      "actual_status": "invalid",
+      "actual_model": "circular_flange",
+      "actual_material": "unspecified",
+      "missing": [],
+      "actual_params": {
+        "thickness": 10.0,
+        "outer_diameter": 80.0,
+        "inner_diameter": 90.0,
+        "bore_diameter": 90.0
+      }
+    },
+    {
+      "id": "I06",
+      "category": "invalid_or_unsupported",
+      "passed": true,
+      "ms": 1855.1,
+      "repairs": 0,
+      "actual_status": "invalid",
+      "actual_model": "mounting_plate",
+      "actual_material": "unspecified",
+      "missing": [],
+      "actual_params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 45.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "I07",
+      "category": "invalid_or_unsupported",
+      "passed": true,
+      "ms": 1385.0,
+      "repairs": 0,
+      "actual_status": "unsupported",
+      "actual_model": "unsupported",
+      "actual_material": "unspecified",
+      "missing": [],
+      "actual_params": {}
+    },
+    {
+      "id": "I08",
+      "category": "invalid_or_unsupported",
+      "passed": true,
+      "ms": 1404.0,
+      "repairs": 0,
+      "actual_status": "unsupported",
+      "actual_model": "unsupported",
+      "actual_material": "unspecified",
+      "missing": [],
+      "actual_params": {}
+    },
+    {
+      "id": "I09",
+      "category": "invalid_or_unsupported",
+      "passed": true,
+      "ms": 1381.1,
+      "repairs": 0,
+      "actual_status": "unsupported",
+      "actual_model": "unsupported",
+      "actual_material": "unspecified",
+      "missing": [],
+      "actual_params": {}
+    },
+    {
+      "id": "I10",
+      "category": "invalid_or_unsupported",
+      "passed": true,
+      "ms": 1087.7,
+      "repairs": 0,
+      "actual_status": "unsupported",
+      "actual_model": "unsupported",
+      "actual_material": "unspecified",
+      "missing": [],
+      "actual_params": {}
+    },
+    {
+      "id": "M01",
+      "category": "modification",
+      "passed": true,
+      "ms": 1.8,
+      "repairs": 0,
+      "actual_status": "ready",
+      "actual_model": "mounting_plate",
+      "actual_material": "aluminium",
+      "missing": [],
+      "actual_params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 8.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "M02",
+      "category": "modification",
+      "passed": true,
+      "ms": 1.6,
+      "repairs": 0,
+      "actual_status": "ready",
+      "actual_model": "mounting_plate",
+      "actual_material": "aluminium",
+      "missing": [],
+      "actual_params": {
+        "length": 120.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "M03",
+      "category": "modification",
+      "passed": true,
+      "ms": 1.7,
+      "repairs": 0,
+      "actual_status": "ready",
+      "actual_model": "mounting_plate",
+      "actual_material": "aluminium",
+      "missing": [],
+      "actual_params": {
+        "length": 100.0,
+        "width": 75.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "M04",
+      "category": "modification",
+      "passed": true,
+      "ms": 1.5,
+      "repairs": 0,
+      "actual_status": "ready",
+      "actual_model": "mounting_plate",
+      "actual_material": "aluminium",
+      "missing": [],
+      "actual_params": {
+        "length": 150.0,
+        "width": 80.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "M05",
+      "category": "modification",
+      "passed": true,
+      "ms": 1.4,
+      "repairs": 0,
+      "actual_status": "ready",
+      "actual_model": "mounting_plate",
+      "actual_material": "aluminium",
+      "missing": [],
+      "actual_params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 10.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "M06",
+      "category": "modification",
+      "passed": false,
+      "ms": 1.9,
+      "repairs": 0,
+      "actual_status": "ready",
+      "actual_model": "mounting_plate",
+      "actual_material": "steel",
+      "missing": [],
+      "actual_params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "M07",
+      "category": "modification",
+      "passed": true,
+      "ms": 1.9,
+      "repairs": 0,
+      "actual_status": "ready",
+      "actual_model": "mounting_plate",
+      "actual_material": "aluminium",
+      "missing": [],
+      "actual_params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 10.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "M08",
+      "category": "modification",
+      "passed": true,
+      "ms": 2.1,
+      "repairs": 0,
+      "actual_status": "ready",
+      "actual_model": "mounting_plate",
+      "actual_material": "aluminium",
+      "missing": [],
+      "actual_params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "M09",
+      "category": "modification",
+      "passed": true,
+      "ms": 0.2,
+      "repairs": 0,
+      "actual_status": "needs_clarification",
+      "actual_model": "mounting_plate",
+      "actual_material": "aluminium",
+      "missing": [],
+      "actual_params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "M10",
+      "category": "modification",
+      "passed": true,
+      "ms": 1.8,
+      "repairs": 0,
+      "actual_status": "invalid",
+      "actual_model": "mounting_plate",
+      "actual_material": "aluminium",
+      "missing": [],
+      "actual_params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": -5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "S01",
+      "category": "sketch",
+      "passed": true,
+      "ms": 1378.4,
+      "repairs": 0,
+      "actual_status": "ready",
+      "actual_model": "rectangular_plate",
+      "actual_material": "unspecified",
+      "missing": [],
+      "actual_params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0
+      }
+    },
+    {
+      "id": "S02",
+      "category": "sketch",
+      "passed": true,
+      "ms": 1496.3,
+      "repairs": 0,
+      "actual_status": "ready",
+      "actual_model": "mounting_plate",
+      "actual_material": "aluminium",
+      "missing": [],
+      "actual_params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "S03",
+      "category": "sketch",
+      "passed": true,
+      "ms": 1424.6,
+      "repairs": 0,
+      "actual_status": "needs_clarification",
+      "actual_model": "rectangular_plate",
+      "actual_material": "unspecified",
+      "missing": [
+        "thickness"
+      ],
+      "actual_params": {
+        "length": 100.0,
+        "width": 60.0
+      }
+    },
+    {
+      "id": "S04",
+      "category": "sketch",
+      "passed": true,
+      "ms": 2099.4,
+      "repairs": 0,
+      "actual_status": "needs_clarification",
+      "actual_model": "rectangular_plate",
+      "actual_material": "unspecified",
+      "missing": [
+        "length",
+        "thickness",
+        "width"
+      ],
+      "actual_params": {
+        "hole_count": 2
+      }
+    },
+    {
+      "id": "S05",
+      "category": "sketch",
+      "passed": true,
+      "ms": 2551.1,
+      "repairs": 0,
+      "actual_status": "unsupported",
+      "actual_model": "unsupported",
+      "actual_material": "unspecified",
+      "missing": [
+        "length",
+        "width",
+        "thickness",
+        "hole_count"
+      ],
+      "actual_params": {}
+    }
+  ]
+}

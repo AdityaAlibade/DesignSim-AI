@@ -63,15 +63,7 @@ public sealed class FlangeGenerator
 
             if (parameters.BoltHoleCount > 0)
             {
-                double pcdRadius = parameters.BoltCircleDiameter / 2.0;
-                var boltOffsets = new Point2D[parameters.BoltHoleCount];
-                for (int i = 0; i < parameters.BoltHoleCount; i++)
-                {
-                    double angle = (2.0 * Math.PI * i) / parameters.BoltHoleCount;
-                    boltOffsets[i] = new Point2D(
-                        pcdRadius * Math.Cos(angle),
-                        pcdRadius * Math.Sin(angle));
-                }
+                IReadOnlyList<Point2D> boltOffsets = HoleLayoutResolver.ResolveFlangeBoltCenters(parameters);
 
                 BooleanOperationService.SubtractThroughHoles(
                     db,

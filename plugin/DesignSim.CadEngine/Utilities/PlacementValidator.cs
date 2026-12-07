@@ -128,6 +128,57 @@ public static class PlacementValidator
             localPoint.Z + placement.Translation.Z);
     }
 
+    public static IReadOnlyList<Point3D> TransformHolePositions(
+        IReadOnlyList<Point2D> localHoles,
+        PlacementTransform placement,
+        double zOffset = 0.0)
+    {
+        ArgumentNullException.ThrowIfNull(localHoles);
+        Validate(placement);
+
+        var worldPoints = new Point3D[localHoles.Count];
+        for (int i = 0; i < localHoles.Count; i++)
+        {
+            worldPoints[i] = TransformPoint(new Point3D(localHoles[i].X, localHoles[i].Y, zOffset), placement);
+        }
+
+        return worldPoints;
+    }
+
+    public static PlacementTransform ResolvePreservedPlacement(
+        Point3D canonicalCentroid,
+        PlacementTransform recordedPlacement,
+        Point3D actualCentroid)
+    {
+        Validate(recordedPlacement);
+        GeometryValidator.ValidatePoint(canonicalCentroid, nameof(canonicalCentroid));
+        GeometryValidator.ValidatePoint(actualCentroid, nameof(actualCentroid));
+
+        // Canonical centroid rotated by recorded Z rotation without translation shows where
+        // canonical origin's centroid lands under pure rotation. Subtracting from actualCentroid
+        // preserves BOTH the tracked rotation and any subsequent AutoCAD MOVE translation.
+        var rotatedCentroid = TransformPoint(
+            canonicalCentroid,
+            PlacementTransform.Rigid(new Point3D(0, 0, 0), recordedPlacement.RotationZDegrees));
+
+        var translation = new Point3D(
+            actualCentroid.X - rotatedCentroid.X,
+            actualCentroid.Y - rotatedCentroid.Y,
+            actualCentroid.Z - rotatedCentroid.Z);
+
+        return PlacementTransform.Rigid(translation, recordedPlacement.RotationZDegrees);
+    }
+
+    public static bool HasSignificantZExtentChange(double currentExtentZ, double expectedHeightZ)
+    {
+        if (expectedHeightZ <= 0.0 || double.IsNaN(currentExtentZ) || double.IsInfinity(currentExtentZ))
+        {
+            return false;
+        }
+
+        return Math.Abs(currentExtentZ - expectedHeightZ) > Math.Max(0.05, expectedHeightZ * 0.005);
+    }
+
     public static bool HasSignificantVolumeDrift(double currentVolume, double recordedVolume)
     {
         if (recordedVolume <= 0.0 || double.IsNaN(currentVolume) || double.IsInfinity(currentVolume))
@@ -139,15 +190,83 @@ public static class PlacementValidator
         return relError > GeometryLimits.VolumeRelativeTolerance;
     }
 
+    public static string ComputeGeometrySignature(CadGenerationPlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+
+        var parts = new List<string> { $"type={plan.ModelType}" };
+        foreach (KeyValuePair<string, double> kv in plan.AppliedDimensions.OrderBy(k => k.Key, StringComparer.Ordinal))
+        {
+            parts.Add(string.Create(CultureInfo.InvariantCulture, $"{kv.Key}={kv.Value:R}"));
+        }
+
+        if (plan.ResolvedHoles is { Count: > 0 } holes)
+        {
+            string holeSig = string.Join(
+                ",",
+                holes.Select(h => string.Create(CultureInfo.InvariantCulture, $"({h.X:R},{h.Y:R})")));
+            parts.Add($"holes=[{holeSig}]");
+        }
+
+        return string.Join("|", parts);
+    }
+
     public static string SerializeCentroidMetadata(Point3D centroid, int revision, string? designId) =>
+        SerializePlacementMetadata(
+            centroid,
+            PlacementTransform.Identity,
+            revision,
+            designId,
+            material: "unspecified",
+            geometrySignature: string.Empty,
+            expectedExtentZ: 0.0);
+
+    public static string SerializePlacementMetadata(
+        Point3D centroid,
+        PlacementTransform placement,
+        int revision,
+        string? designId,
+        string material,
+        string geometrySignature,
+        double expectedExtentZ) =>
         string.Create(
             CultureInfo.InvariantCulture,
-            $"cx={centroid.X:R};cy={centroid.Y:R};cz={centroid.Z:R};rev={revision};id={designId ?? string.Empty}");
+            $"cx={centroid.X:R};cy={centroid.Y:R};cz={centroid.Z:R};" +
+            $"tx={placement.Translation.X:R};ty={placement.Translation.Y:R};tz={placement.Translation.Z:R};" +
+            $"rz={placement.RotationZDegrees:R};bz={expectedExtentZ:R};" +
+            $"rev={revision};id={designId ?? string.Empty};mat={material};gsig={geometrySignature}");
 
     public static bool TryParseCentroidMetadata(string? raw, out Point3D canonicalCentroid, out int revision)
     {
+        bool ok = TryParsePlacementMetadata(
+            raw,
+            out canonicalCentroid,
+            out _,
+            out revision,
+            out _,
+            out _,
+            out _,
+            out _);
+        return ok;
+    }
+
+    public static bool TryParsePlacementMetadata(
+        string? raw,
+        out Point3D canonicalCentroid,
+        out PlacementTransform placement,
+        out int revision,
+        out string? designId,
+        out string material,
+        out string geometrySignature,
+        out double expectedExtentZ)
+    {
         canonicalCentroid = new Point3D(0, 0, 0);
+        placement = PlacementTransform.Identity;
         revision = 0;
+        designId = null;
+        material = "unspecified";
+        geometrySignature = string.Empty;
+        expectedExtentZ = 0.0;
 
         if (string.IsNullOrWhiteSpace(raw))
         {
@@ -155,6 +274,7 @@ public static class PlacementValidator
         }
 
         double? cx = null, cy = null, cz = null;
+        double tx = 0.0, ty = 0.0, tz = 0.0, rz = 0.0;
         foreach (string part in raw.Split(';', StringSplitOptions.RemoveEmptyEntries))
         {
             int eq = part.IndexOf('=');
@@ -174,8 +294,32 @@ public static class PlacementValidator
                 case "cz" when double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out double z):
                     cz = z;
                     break;
+                case "tx" when double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out double ttx):
+                    tx = ttx;
+                    break;
+                case "ty" when double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out double tty):
+                    ty = tty;
+                    break;
+                case "tz" when double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out double ttz):
+                    tz = ttz;
+                    break;
+                case "rz" when double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out double rzz):
+                    rz = rzz;
+                    break;
+                case "bz" when double.TryParse(val, NumberStyles.Float, CultureInfo.InvariantCulture, out double bzz):
+                    expectedExtentZ = bzz;
+                    break;
                 case "rev" when int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out int r):
                     revision = r;
+                    break;
+                case "id":
+                    designId = string.IsNullOrWhiteSpace(val) ? null : val;
+                    break;
+                case "mat":
+                    material = string.IsNullOrWhiteSpace(val) ? "unspecified" : val;
+                    break;
+                case "gsig":
+                    geometrySignature = val;
                     break;
             }
         }
@@ -183,6 +327,7 @@ public static class PlacementValidator
         if (cx.HasValue && cy.HasValue && cz.HasValue)
         {
             canonicalCentroid = new Point3D(cx.Value, cy.Value, cz.Value);
+            placement = PlacementTransform.Rigid(new Point3D(tx, ty, tz), rz);
             return true;
         }
 

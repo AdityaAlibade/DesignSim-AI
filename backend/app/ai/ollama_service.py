@@ -111,11 +111,13 @@ def _strict_ollama_schema(
     has_images: bool = False,
 ) -> LiteralOrSchema:
     """
-    Use compact flat JSON schemas for vision requests and ModificationPatch edits
-    so Ollama constrains enums/top-level structure deterministically without nested $defs issues.
-    For general text requests, use lightweight 'json' grammar paired with Pydantic validation.
+    Use compact flat JSON schemas for DesignSpecification (text & vision) and ModificationPatch
+    so Ollama constrains enums and top-level structure deterministically without nested $defs issues.
     """
-    if has_images and response_schema is not None:
+    schema_name = getattr(response_schema, "__name__", "")
+    if schema_name == "ModificationPatch":
+        return _MODIFICATION_PATCH_OLLAMA_SCHEMA
+    if schema_name == "DesignSpecification" or (has_images and response_schema is not None):
         return _VISION_OLLAMA_SCHEMA
     return "json"
 
@@ -356,6 +358,9 @@ class OllamaService:
                     force_cpu = True
                     retries_used += 1
                     continue
+                if status_code in (429, 500, 502, 503, 504) and retries_used < self._max_retries:
+                    retries_used += 1
+                    continue
                 logger.warning(
                     "ollama_error request_id=%s model=%s status=%s error_category=response_error",
                     request_id,
@@ -428,6 +433,9 @@ class OllamaService:
                 if not force_cpu and _is_cuda_runner_crash(str(exc)):
                     self._cpu_fallback_models.add(self._settings.ollama_model)
                     force_cpu = True
+                    retries_used += 1
+                    continue
+                if status_code in (429, 500, 502, 503, 504) and retries_used < self._max_retries:
                     retries_used += 1
                     continue
                 raise OllamaProviderError(f"Ollama response error: {exc}") from exc

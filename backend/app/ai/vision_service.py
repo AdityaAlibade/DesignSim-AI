@@ -9,7 +9,10 @@ from uuid import uuid4
 import cv2
 from pydantic import BaseModel, Field, ValidationError
 
-from app.ai.clarification import apply_missing_dimension_checks
+from app.ai.clarification import (
+    _try_deterministic_parameter_updates,
+    apply_missing_dimension_checks,
+)
 from app.ai.diagnostics import AIInvocationTrace, emit_ai_diagnostic_log
 from app.ai.image_processing import PreprocessedSketchResult, preprocess_sketch
 from app.ai.json_parser import (
@@ -26,7 +29,7 @@ from app.ai.prompt_templates import (
 )
 from app.ai.provider_factory import AIProvider, get_ai_provider
 from app.ai.unit_normalizer import normalize_units_to_mm
-from app.schemas.design import DesignSpecification, SupportedModelType
+from app.schemas.design import DesignParameters, DesignSpecification
 
 logger = logging.getLogger("designsim.ai.vision")
 
@@ -53,6 +56,7 @@ class VisionInterpretationResult(BaseModel):
     multimodal_request_preview: dict[str, Any] = Field(default_factory=dict)
     message: str
     warnings: list[str] = Field(default_factory=list)
+    parameter_evidence: dict[str, str] = Field(default_factory=dict)
     specification: DesignSpecification | None = None
 
 
@@ -111,6 +115,7 @@ class VisionService:
             "dimensions_extracted_from_pixels": False,
             "contrast_enhanced": preprocessed.contrast_enhanced,
             "deskew_angle_deg": preprocessed.deskew_angle_deg,
+            "quality_assessment": asdict(preprocessed.quality_report),
         }
 
         request_preview = {
@@ -121,6 +126,30 @@ class VisionService:
                 "real-world scale is never inferred from pixel lengths alone."
             ),
         }
+
+        if not preprocessed.quality_report.is_acceptable:
+            insufficient_spec = DesignSpecification(
+                schema_version="1.0",
+                status="needs_clarification",
+                model_type="unsupported",
+                units="mm",
+                material="unspecified",
+                missing_parameters=[],
+                clarification_questions=preprocessed.quality_report.recovery_instructions
+                or ["Upload a clearer dimensioned sketch image."],
+            )
+            return VisionInterpretationResult(
+                status="needs_clarification",
+                provider=self._provider.provider_name,
+                model=self._provider.model_name,
+                supports_vision=bool(getattr(self._provider, "supports_vision", False)),
+                image_metadata=image_meta,
+                feature_observations=features_dict,
+                multimodal_request_preview=request_preview,
+                message="Uploaded image failed deterministic sketch readability checks.",
+                warnings=list(preprocessed.quality_report.warnings),
+                specification=insufficient_spec,
+            )
 
         supports_vision = bool(getattr(self._provider, "supports_vision", False))
         if not supports_vision:
@@ -242,14 +271,64 @@ class VisionService:
                 "Ensure dimensions and shape outlines are clearly labeled or try entering a text description."
             )
 
-        note_text = additional_prompt or ""
+        note_text = (additional_prompt or "").strip()
         spec, warnings = normalize_units_to_mm(spec, source_prompt=note_text or None)
         if note_text:
             spec.material = normalize_material(spec.material, source_prompt=note_text)
         elif not spec.material:
             spec.material = "unspecified"
-        spec = apply_missing_dimension_checks(spec, source_prompt=note_text or None)
-        all_warnings = repair_warnings + warnings
+
+        evidence: dict[str, str] = {}
+        for k, v in spec.parameters.model_dump().items():
+            if v is not None:
+                evidence[k] = "explicit_image_annotation"
+
+        # Deterministic Sketch + Text combination & conflict guard:
+        # Merge explicit missing scalar parameters from accompanying text while catching conflicts.
+        note_warnings: list[str] = []
+        note_had_conflicts = False
+        if note_text:
+            note_patch, note_p_warnings = _try_deterministic_parameter_updates(spec, note_text)
+            note_warnings.extend(note_p_warnings)
+            if note_patch is not None:
+                current_params = spec.parameters.model_dump()
+                conflicts: list[str] = []
+                for field, note_val in note_patch.changes.items():
+                    img_val = current_params.get(field)
+                    if img_val is None and note_val is not None:
+                        current_params[field] = note_val
+                        evidence[field] = "explicit_text"
+                    elif (
+                        isinstance(img_val, (int, float))
+                        and isinstance(note_val, (int, float))
+                        and abs(float(img_val) - float(note_val)) > 1e-4
+                    ):
+                        conflicts.append(
+                            f"Sketch annotation for '{field}' ({img_val} mm) conflicts with accompanying note ({note_val} mm). Which value should be used?"
+                        )
+                if conflicts:
+                    note_had_conflicts = True
+                    spec.status = "needs_clarification"
+                    spec.clarification_questions = conflicts
+                else:
+                    spec.parameters = DesignParameters.model_validate(current_params)
+
+        if not note_had_conflicts:
+            spec = apply_missing_dimension_checks(spec, source_prompt=note_text or None)
+
+        for k in spec.missing_parameters:
+            evidence[k] = "missing"
+        evidence["material"] = (
+            "explicit_text" if note_text and spec.material != "unspecified"
+            else ("explicit_image_annotation" if spec.material != "unspecified" else "missing")
+        )
+
+        all_warnings = (
+            list(preprocessed.quality_report.warnings)
+            + repair_warnings
+            + warnings
+            + note_warnings
+        )
         provider_name = str(provider_result.get("provider", self._provider.provider_name))
         model_name = str(provider_result.get("model", self._provider.model_name))
         latency_ms = float(provider_result.get("latency_ms", 0.0))
@@ -282,6 +361,7 @@ class VisionService:
             multimodal_request_preview=request_preview,
             message="Sketch validated, preprocessed, and interpreted using vision-capable provider.",
             warnings=all_warnings,
+            parameter_evidence=evidence,
             specification=spec,
         )
 

@@ -19,7 +19,8 @@ public sealed record CadGenerationOutcome(
     string? DocumentKey = null,
     bool PreviousEntityMissing = false,
     IReadOnlyList<string>? Warnings = null,
-    IReadOnlyList<string>? EntityIds = null);
+    IReadOnlyList<string>? EntityIds = null,
+    bool GeometryReplaced = true);
 
 public interface ICadIntegrationService
 {
@@ -155,17 +156,25 @@ public static class CadParameterMapper
                             null);
                     }
 
-                    if (p.HolePositions is { Count: > 0 } holePositions)
+                    if (p.HolePositions is not null)
                     {
-                        if (holeCount > 0 && holeCount != holePositions.Count)
+                        if (p.HolePositions.Count == 0)
                         {
                             return new CadMappingResult(
                                 false,
-                                $"Hole count ({holeCount}) does not match explicit hole_positions ({holePositions.Count}).",
+                                $"Hole count ({holeCount}) does not match explicit hole_positions (0).",
                                 null);
                         }
 
-                        var pts = holePositions.Select(hp => new Point2D(hp.X, hp.Y)).ToArray();
+                        if (holeCount > 0 && holeCount != p.HolePositions.Count)
+                        {
+                            return new CadMappingResult(
+                                false,
+                                $"Hole count ({holeCount}) does not match explicit hole_positions ({p.HolePositions.Count}).",
+                                null);
+                        }
+
+                        var pts = p.HolePositions.Select(hp => new Point2D(hp.X, hp.Y)).ToArray();
                         var mpExplicit = MountingPlateParameters.WithExplicitHoles(
                             new Point3D(0, 0, 0),
                             len,
@@ -419,7 +428,8 @@ public sealed class CadIntegrationService : ICadIntegrationService
                 DocumentKey: activeDocKey,
                 PreviousEntityMissing: previousEntityMissing || result.PreviousEntityMissing,
                 Warnings: result.Warnings,
-                EntityIds: result.EntityIds);
+                EntityIds: result.EntityIds,
+                GeometryReplaced: result.GeometryReplaced);
         }
         catch (Exception ex)
         {

@@ -18,7 +18,10 @@ from app.ai.ollama_service import OllamaConfigurationError, OllamaProviderError
 from app.ai.provider_factory import get_ai_provider
 from app.ai.text_interpreter import TextInterpreter
 from app.ai.vision_service import VisionService
+from app.api.history import get_design_repository
 from app.config import get_settings
+from app.db.database import DatabaseError
+from app.db.repository import DesignRepository, ResourceNotFoundError, RevisionConflictError
 from app.engineering.validator import validate_design_specification
 from app.schemas.design import DesignSpecification
 from app.schemas.requests import (
@@ -34,6 +37,16 @@ router = APIRouter(tags=["Generation"])
 
 _REVISION_LOCK = threading.Lock()
 _DESIGN_REVISIONS: dict[str, int] = {}
+_EPHEMERAL_IDEMPOTENCY: dict[str, tuple[dict, dict[str, str]]] = {}
+
+
+def _try_get_persisted_design(repo: DesignRepository, design_id: str | None) -> dict | None:
+    if not design_id:
+        return None
+    try:
+        return repo.get_design(design_id)
+    except (ResourceNotFoundError, DatabaseError):
+        return None
 
 
 def _check_revision_conflict(
@@ -147,11 +160,20 @@ def _provider_error_response(exc: Exception, operation: str) -> JSONResponse:
 async def generate_from_text(
     request: TextGenerationRequest,
     interpreter: TextInterpreter = Depends(get_text_interpreter),
+    repo: DesignRepository = Depends(get_design_repository),
 ) -> DesignResponse | JSONResponse:
     """
     Interpret a natural-language CAD prompt via Member 3's TextInterpreter,
     apply deterministic validation, and return the shared DesignResponse contract.
     """
+    if request.design_id and request.operation_id:
+        try:
+            cached = repo.get_idempotent_operation(request.design_id, request.operation_id)
+            if cached is not None:
+                return JSONResponse(status_code=status.HTTP_200_OK, content=cached)
+        except DatabaseError:
+            pass
+
     try:
         if hasattr(interpreter, "ainterpret_text"):
             result = await interpreter.ainterpret_text(request.prompt)  # type: ignore[attr-defined]
@@ -176,7 +198,44 @@ async def generate_from_text(
         )
         return JSONResponse(status_code=status.HTTP_502_BAD_GATEWAY, content=err.model_dump())
 
-    return _finalize_spec_for_response(result.specification)
+    final_resp = _finalize_spec_for_response(result.specification)
+    if request.design_id and final_resp.status != "invalid":
+        try:
+            saved = repo.create_or_append_design(
+                design_id=request.design_id,
+                name=request.name,
+                specification=DesignSpecification.model_validate(final_resp.model_dump()),
+                original_prompt=request.prompt,
+                source_type="text",
+                provider_name=result.provider,
+                model_name=result.model,
+                operation_id=request.operation_id,
+                cad_confirmed=False,
+            )
+            if request.operation_id:
+                repo.save_idempotent_operation(
+                    design_id=request.design_id,
+                    operation_id=request.operation_id,
+                    operation_type="generate_text",
+                    revision_id=saved["revision"]["revision_id"],
+                    response_payload=final_resp.model_dump(),
+                )
+            return JSONResponse(
+                status_code=status.HTTP_200_OK,
+                content=final_resp.model_dump(),
+                headers={
+                    "X-Design-Id": saved["design"]["design_id"],
+                    "X-Revision-Id": saved["revision"]["revision_id"],
+                    "X-Design-Revision": str(saved["revision"]["revision_number"]),
+                    "X-Revision-Status": saved["revision"]["revision_status"],
+                },
+            )
+        except RevisionConflictError as exc:
+            err = ErrorResponse(error_code="STALE_DESIGN_REVISION", message=str(exc), details=[])
+            return JSONResponse(status_code=status.HTTP_409_CONFLICT, content=err.model_dump())
+        except DatabaseError:
+            pass
+    return final_resp
 
 
 @router.post(
@@ -192,14 +251,33 @@ async def generate_from_text(
 async def clarify_specification(
     request: ClarificationRequest,
     service: ClarificationService = Depends(get_clarification_service),
+    repo: DesignRepository = Depends(get_design_repository),
 ) -> DesignResponse | JSONResponse:
     """
     Merge user clarification answers into an incomplete DesignSpecification while preserving
     existing context and re-running deterministic engineering validation.
     """
-    conflict_resp = _check_revision_conflict(request.design_id, request.expected_revision)
-    if conflict_resp is not None:
-        return conflict_resp
+    persisted = _try_get_persisted_design(repo, request.design_id)
+    if persisted is not None and request.design_id:
+        if request.operation_id:
+            cached = repo.get_idempotent_operation(request.design_id, request.operation_id)
+            if cached is not None:
+                return JSONResponse(status_code=status.HTTP_200_OK, content=cached)
+        current_rev = int(persisted["design"]["current_revision_number"])
+        if request.expected_revision is not None and request.expected_revision != current_rev:
+            err = ErrorResponse(
+                error_code="STALE_DESIGN_REVISION",
+                message=(
+                    f"Design '{request.design_id}' is currently at revision {current_rev}; "
+                    f"expected revision {request.expected_revision} is stale."
+                ),
+                details=[f"current_revision={current_rev}", f"expected_revision={request.expected_revision}"],
+            )
+            return JSONResponse(status_code=status.HTTP_409_CONFLICT, content=err.model_dump())
+    else:
+        conflict_resp = _check_revision_conflict(request.design_id, request.expected_revision)
+        if conflict_resp is not None:
+            return conflict_resp
 
     non_empty_pairs = [
         (k.strip(), v.strip())
@@ -255,7 +333,42 @@ async def clarify_specification(
         final_resp.status,
         len(final_resp.missing_parameters),
     )
-    if request.design_id and final_resp.status != "invalid":
+    if persisted is not None and request.design_id and final_resp.status != "invalid":
+        try:
+            saved = repo.create_or_append_design(
+                design_id=request.design_id,
+                specification=DesignSpecification.model_validate(final_resp.model_dump()),
+                original_prompt=original_prompt,
+                source_type="clarification",
+                modification_instruction=combined_answer,
+                provider_name="clarification_service",
+                model_name="deterministic_or_ai",
+                operation_id=request.operation_id,
+                cad_confirmed=False,
+                expected_base_revision=request.expected_revision,
+            )
+            if request.operation_id:
+                repo.save_idempotent_operation(
+                    design_id=request.design_id,
+                    operation_id=request.operation_id,
+                    operation_type="clarify",
+                    revision_id=saved["revision"]["revision_id"],
+                    response_payload=final_resp.model_dump(),
+                )
+            return JSONResponse(
+                status_code=status.HTTP_200_OK,
+                content=final_resp.model_dump(),
+                headers={
+                    "X-Design-Id": request.design_id,
+                    "X-Revision-Id": str(saved["revision"]["revision_id"]),
+                    "X-Design-Revision": str(saved["revision"]["revision_number"]),
+                    "X-Revision-Status": str(saved["revision"]["revision_status"]),
+                },
+            )
+        except RevisionConflictError as exc:
+            err = ErrorResponse(error_code="STALE_DESIGN_REVISION", message=str(exc), details=[])
+            return JSONResponse(status_code=status.HTTP_409_CONFLICT, content=err.model_dump())
+    elif request.design_id and final_resp.status != "invalid":
         new_rev = _advance_revision(request.design_id, request.expected_revision)
         return JSONResponse(
             status_code=status.HTTP_200_OK,
@@ -371,14 +484,40 @@ async def generate_from_image(
 async def modify_specification(
     request: ModificationRequest,
     service: ModificationService = Depends(get_modification_service),
+    repo: DesignRepository = Depends(get_design_repository),
 ) -> DesignResponse | JSONResponse:
     """
     Apply explicit parameter edits to an existing DesignSpecification, preserve unchanged
     parameters, and validate deterministically before returning the updated design.
     """
-    conflict_resp = _check_revision_conflict(request.design_id, request.expected_revision)
-    if conflict_resp is not None:
-        return conflict_resp
+    if request.design_id and request.operation_id:
+        op_key = f"{request.design_id}:{request.operation_id}"
+        with _REVISION_LOCK:
+            if op_key in _EPHEMERAL_IDEMPOTENCY:
+                cached_body, cached_hdrs = _EPHEMERAL_IDEMPOTENCY[op_key]
+                return JSONResponse(status_code=status.HTTP_200_OK, content=cached_body, headers=cached_hdrs)
+
+    persisted = _try_get_persisted_design(repo, request.design_id)
+    if persisted is not None:
+        if request.operation_id:
+            cached = repo.get_idempotent_operation(request.design_id, request.operation_id)
+            if cached is not None:
+                return JSONResponse(status_code=status.HTTP_200_OK, content=cached)
+        current_rev = int(persisted["design"]["current_revision_number"])
+        if request.expected_revision is not None and request.expected_revision != current_rev:
+            err = ErrorResponse(
+                error_code="STALE_DESIGN_REVISION",
+                message=(
+                    f"Design '{request.design_id}' is currently at revision {current_rev}; "
+                    f"expected revision {request.expected_revision} is stale."
+                ),
+                details=[f"current_revision={current_rev}", f"expected_revision={request.expected_revision}"],
+            )
+            return JSONResponse(status_code=status.HTTP_409_CONFLICT, content=err.model_dump())
+    else:
+        conflict_resp = _check_revision_conflict(request.design_id, request.expected_revision)
+        if conflict_resp is not None:
+            return conflict_resp
 
     try:
         updated_spec, _ = await asyncio.to_thread(
@@ -422,11 +561,50 @@ async def modify_specification(
         final_resp.model_type,
         final_resp.status,
     )
-    if request.design_id:
+    if persisted is not None and request.design_id:
+        try:
+            saved = repo.create_or_append_design(
+                design_id=request.design_id,
+                specification=DesignSpecification.model_validate(final_resp.model_dump()),
+                original_prompt=persisted["design"]["original_prompt"],
+                source_type="modification",
+                modification_instruction=request.instruction,
+                provider_name="modification_service",
+                model_name="deterministic_or_ai",
+                operation_id=request.operation_id,
+                cad_confirmed=False,
+                expected_base_revision=request.expected_revision,
+            )
+            if request.operation_id:
+                repo.save_idempotent_operation(
+                    design_id=request.design_id,
+                    operation_id=request.operation_id,
+                    operation_type="modify",
+                    revision_id=saved["revision"]["revision_id"],
+                    response_payload=final_resp.model_dump(),
+                )
+            return JSONResponse(
+                status_code=status.HTTP_200_OK,
+                content=final_resp.model_dump(),
+                headers={
+                    "X-Design-Id": request.design_id,
+                    "X-Revision-Id": str(saved["revision"]["revision_id"]),
+                    "X-Design-Revision": str(saved["revision"]["revision_number"]),
+                    "X-Revision-Status": str(saved["revision"]["revision_status"]),
+                },
+            )
+        except RevisionConflictError as exc:
+            err = ErrorResponse(error_code="STALE_DESIGN_REVISION", message=str(exc), details=[])
+            return JSONResponse(status_code=status.HTTP_409_CONFLICT, content=err.model_dump())
+    elif request.design_id:
         new_rev = _advance_revision(request.design_id, request.expected_revision)
+        hdrs = {"X-Design-Id": request.design_id, "X-Design-Revision": str(new_rev)}
+        if request.operation_id:
+            with _REVISION_LOCK:
+                _EPHEMERAL_IDEMPOTENCY[f"{request.design_id}:{request.operation_id}"] = (final_resp.model_dump(), hdrs)
         return JSONResponse(
             status_code=status.HTTP_200_OK,
             content=final_resp.model_dump(),
-            headers={"X-Design-Id": request.design_id, "X-Design-Revision": str(new_rev)},
+            headers=hdrs,
         )
     return final_resp

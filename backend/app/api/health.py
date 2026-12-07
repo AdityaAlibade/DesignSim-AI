@@ -4,6 +4,7 @@ from fastapi import APIRouter
 import httpx
 
 from app.config import get_settings
+from app.db.database import check_database_health
 from app.schemas.responses import HealthResponse, RootResponse
 
 router = APIRouter(tags=["System"])
@@ -70,6 +71,8 @@ def health_check() -> HealthResponse:
     else:
         provider_available, provider_status = False, "unknown_provider"
 
+    db_connected, db_status, db_version = check_database_health()
+
     return HealthResponse(
         status="healthy",
         service=settings.app_name,
@@ -82,5 +85,8 @@ def health_check() -> HealthResponse:
         provider_ready=provider_configured and bool(provider_available),
         provider_available=provider_available,
         provider_status=provider_status,
+        database_connected=db_connected,
+        database_status=db_status,
+        database_schema_version=db_version,
         environment=settings.app_env,
     )
