@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import hashlib
 import json
 import logging
 from pathlib import Path
@@ -69,6 +70,7 @@ def _row_to_revision_dict(row: sqlite3.Row) -> dict[str, Any]:
         "operation_id": row["operation_id"],
         "cad_entity_id": row["cad_entity_id"],
         "cad_document_key": row["cad_document_key"],
+        "measured_volume_mm3": float(row["measured_volume_mm3"]) if "measured_volume_mm3" in row.keys() and row["measured_volume_mm3"] is not None else None,
         "error_message": row["error_message"],
         "created_at": row["created_at"],
         "committed_at": row["committed_at"],
@@ -125,16 +127,36 @@ class DesignRepository:
         clean_id = (design_id or f"des-{uuid4().hex[:12]}").strip()
         analysis_dict = _try_compute_analysis(specification)
         rev_status = "committed" if cad_confirmed else ("validated" if specification.status == "ready" else "pending")
+        payload_fingerprint = hashlib.sha256(
+            json.dumps(
+                {
+                    "spec": specification.model_dump(mode="json"),
+                    "source_type": source_type,
+                    "modification_instruction": modification_instruction,
+                    "restored_from": restored_from_revision_id,
+                },
+                sort_keys=True,
+            ).encode("utf-8")
+        ).hexdigest()
 
         with get_connection(self._db_path) as conn:
             conn.execute("BEGIN IMMEDIATE;")
 
             if operation_id:
                 existing_op = conn.execute(
-                    "SELECT response_json FROM idempotency_keys WHERE operation_key = ?;",
+                    "SELECT request_hash, response_json FROM idempotency_keys WHERE operation_key = ?;",
                     (f"{clean_id}:{operation_id}",),
                 ).fetchone()
                 if existing_op is not None:
+                    stored_hash = existing_op["request_hash"]
+                    if stored_hash and stored_hash != payload_fingerprint:
+                        cur_rev = conn.execute("SELECT current_revision_number FROM designs WHERE id = ?;", (clean_id,)).fetchone()
+                        cur_num = int(cur_rev["current_revision_number"] or 0) if cur_rev is not None else 0
+                        raise RevisionConflictError(
+                            f"Operation ID '{operation_id}' was already used on design '{clean_id}' with a different payload.",
+                            current_revision=cur_num,
+                            expected_revision=expected_base_revision if expected_base_revision is not None else cur_num,
+                        )
                     return json.loads(existing_op["response_json"])
 
             existing_design = conn.execute("SELECT * FROM designs WHERE id = ?;", (clean_id,)).fetchone()
@@ -245,10 +267,18 @@ class DesignRepository:
                 conn.execute(
                     """
                     INSERT OR REPLACE INTO idempotency_keys (
-                        operation_key, design_id, revision_id, operation_type, response_json, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?);
+                        operation_key, design_id, revision_id, operation_type, request_hash, response_json, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?);
                     """,
-                    (f"{clean_id}:{operation_id}", clean_id, rev_id, "create_or_append", json.dumps(payload), now),
+                    (
+                        f"{clean_id}:{operation_id}",
+                        clean_id,
+                        rev_id,
+                        "create_or_append",
+                        payload_fingerprint,
+                        json.dumps(payload),
+                        now,
+                    ),
                 )
 
             return payload
@@ -263,6 +293,7 @@ class DesignRepository:
         operation_id: str | None = None,
         cad_entity_id: str | None = None,
         cad_document_key: str | None = None,
+        measured_volume_mm3: float | None = None,
         error_code: str | None = None,
         error_message: str | None = None,
     ) -> dict[str, Any]:
@@ -293,7 +324,17 @@ class DesignRepository:
             current_committed_num = int(design_row["current_revision_number"] or 0)
             target_rev_num = int(rev_row["revision_number"])
 
-            # Idempotent repeat of already-committed revision
+            # Check out-of-order stale confirmation BEFORE idempotent replay shortcut
+            if succeeded and target_rev_num < current_committed_num:
+                same_op = operation_id is not None and rev_row["operation_id"] == operation_id
+                if not same_op:
+                    raise RevisionConflictError(
+                        f"Cannot commit older revision #{target_rev_num} while design '{design_id}' is at revision #{current_committed_num}.",
+                        current_revision=current_committed_num,
+                        expected_revision=expected_base_revision if expected_base_revision is not None else current_committed_num,
+                    )
+
+            # Idempotent repeat of already-committed current revision (or matching operation_id replay)
             if rev_row["revision_status"] == "committed":
                 if succeeded and (operation_id is None or rev_row["operation_id"] in (None, operation_id)):
                     return {
@@ -307,12 +348,25 @@ class DesignRepository:
                     expected_revision=expected_base_revision if expected_base_revision is not None else current_committed_num,
                 )
 
-            if rev_row["revision_status"] == "failed" and not succeeded:
-                return {
-                    "idempotent_replay": True,
-                    "design": self._design_summary_from_row(conn, design_row),
-                    "revision": _row_to_revision_dict(rev_row),
-                }
+            if rev_row["revision_status"] == "failed":
+                if not succeeded:
+                    return {
+                        "idempotent_replay": True,
+                        "design": self._design_summary_from_row(conn, design_row),
+                        "revision": _row_to_revision_dict(rev_row),
+                    }
+                raise RevisionConflictError(
+                    f"Cannot commit failed revision '{revision_id}' (#{target_rev_num}); create a new validated candidate first.",
+                    current_revision=current_committed_num,
+                    expected_revision=expected_base_revision if expected_base_revision is not None else current_committed_num,
+                )
+
+            if succeeded and target_rev_num <= current_committed_num:
+                raise RevisionConflictError(
+                    f"Cannot commit older revision #{target_rev_num} while design '{design_id}' is at revision #{current_committed_num}.",
+                    current_revision=current_committed_num,
+                    expected_revision=expected_base_revision if expected_base_revision is not None else current_committed_num,
+                )
 
             if expected_base_revision is not None and expected_base_revision != current_committed_num:
                 raise RevisionConflictError(
@@ -328,10 +382,11 @@ class DesignRepository:
                     """
                     UPDATE design_revisions
                     SET revision_status = 'committed', cad_entity_id = ?, cad_document_key = ?,
+                        measured_volume_mm3 = COALESCE(?, measured_volume_mm3),
                         operation_id = COALESCE(?, operation_id), committed_at = ?, error_message = NULL
                     WHERE id = ?;
                     """,
-                    (cad_entity_id, cad_document_key, operation_id, now, revision_id),
+                    (cad_entity_id, cad_document_key, measured_volume_mm3, operation_id, now, revision_id),
                 )
                 conn.execute(
                     """
@@ -417,7 +472,7 @@ class DesignRepository:
 
     def get_design(self, design_id: str) -> dict[str, Any]:
         self.ensure_initialized()
-        with get_connection(self._db_path) as conn:
+        with get_connection(self._db_path, read_only=True) as conn:
             design_row = conn.execute("SELECT * FROM designs WHERE id = ?;", (design_id,)).fetchone()
             if design_row is None:
                 raise ResourceNotFoundError("DESIGN_NOT_FOUND", f"Design '{design_id}' was not found.")
@@ -517,32 +572,64 @@ class DesignRepository:
         params: list[Any] = []
         if query and query.strip():
             like_term = f"%{query.strip()}%"
-            clauses.append("(name LIKE ? OR original_prompt LIKE ? OR id LIKE ?)")
+            clauses.append("(d.name LIKE ? OR d.original_prompt LIKE ? OR d.id LIKE ?)")
             params.extend([like_term, like_term, like_term])
         if model_type and model_type.strip():
-            clauses.append("model_type = ?")
+            clauses.append("d.model_type = ?")
             params.append(model_type.strip().lower())
         if source_type and source_type.strip():
-            clauses.append("source_type = ?")
+            clauses.append("d.source_type = ?")
             params.append(source_type.strip().lower())
         if status and status.strip():
-            clauses.append("status = ?")
+            clauses.append("d.status = ?")
             params.append(status.strip().lower())
 
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
 
-        with get_connection(self._db_path) as conn:
+        with get_connection(self._db_path, read_only=True) as conn:
             total_row = conn.execute(
-                f"SELECT COUNT(*) AS cnt FROM designs {where_sql};",
+                f"SELECT COUNT(*) AS cnt FROM designs d {where_sql};",
                 params,
             ).fetchone()
             total = int(total_row["cnt"]) if total_row is not None else 0
 
             rows = conn.execute(
-                f"SELECT * FROM designs {where_sql} ORDER BY {order_col} {order_dir} LIMIT ? OFFSET ?;",
+                f"""
+                SELECT d.*, r.engineering_analysis_json AS current_analysis_json
+                FROM designs d
+                LEFT JOIN design_revisions r ON d.current_revision_id = r.id
+                {where_sql}
+                ORDER BY d.{order_col} {order_dir}
+                LIMIT ? OFFSET ?;
+                """,
                 params + [safe_limit, safe_offset],
             ).fetchall()
-            items = [self._design_summary_from_row(conn, r) for r in rows]
+            items: list[dict[str, Any]] = []
+            for row in rows:
+                analysis_raw = row["current_analysis_json"]
+                if analysis_raw is None and not row["current_revision_id"]:
+                    fallback_rev = conn.execute(
+                        "SELECT engineering_analysis_json FROM design_revisions WHERE design_id = ? ORDER BY revision_number DESC LIMIT 1;",
+                        (row["id"],),
+                    ).fetchone()
+                    analysis_raw = fallback_rev["engineering_analysis_json"] if fallback_rev is not None else None
+                analysis = json.loads(analysis_raw) if analysis_raw else None
+                items.append(
+                    {
+                        "design_id": row["id"],
+                        "name": row["name"],
+                        "description": row["description"],
+                        "model_type": row["model_type"],
+                        "source_type": row["source_type"],
+                        "original_prompt": row["original_prompt"],
+                        "current_revision_id": row["current_revision_id"],
+                        "current_revision_number": int(row["current_revision_number"] or 0),
+                        "status": row["status"],
+                        "engineering_summary": _analysis_summary_text(analysis),
+                        "created_at": row["created_at"],
+                        "updated_at": row["updated_at"],
+                    }
+                )
             return {"items": items, "total": total, "limit": safe_limit, "offset": safe_offset}
 
     def save_clarification_session(
@@ -758,15 +845,28 @@ class DesignRepository:
                 raise ResourceNotFoundError("REPORT_NOT_FOUND", f"Report '{report_id}' was not found.")
             return json.loads(row["report_json"])
 
-    def get_idempotent_operation(self, design_id: str, operation_id: str) -> dict[str, Any] | None:
+    def get_idempotent_operation(
+        self,
+        design_id: str,
+        operation_id: str,
+        request_hash: str | None = None,
+    ) -> dict[str, Any] | None:
         self.ensure_initialized()
         with get_connection(self._db_path) as conn:
             row = conn.execute(
-                "SELECT response_json FROM idempotency_keys WHERE operation_key = ?;",
+                "SELECT request_hash, response_json FROM idempotency_keys WHERE operation_key = ?;",
                 (f"{design_id}:{operation_id}",),
             ).fetchone()
             if row is None:
                 return None
+            if request_hash and row["request_hash"] and row["request_hash"] != request_hash:
+                design_row = conn.execute("SELECT current_revision_number FROM designs WHERE id = ?;", (design_id,)).fetchone()
+                cur_num = int(design_row["current_revision_number"] or 0) if design_row is not None else 0
+                raise RevisionConflictError(
+                    f"Operation ID '{operation_id}' was already used on design '{design_id}' with a different payload.",
+                    current_revision=cur_num,
+                    expected_revision=cur_num,
+                )
             return json.loads(row["response_json"])
 
     def save_idempotent_operation(
@@ -777,20 +877,22 @@ class DesignRepository:
         operation_type: str,
         response_payload: dict[str, Any],
         revision_id: str | None = None,
+        request_hash: str | None = None,
     ) -> None:
         self.ensure_initialized()
         with get_connection(self._db_path) as conn:
             conn.execute(
                 """
                 INSERT OR REPLACE INTO idempotency_keys (
-                    operation_key, design_id, revision_id, operation_type, response_json, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?);
+                    operation_key, design_id, revision_id, operation_type, request_hash, response_json, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?);
                 """,
                 (
                     f"{design_id}:{operation_id}",
                     design_id,
                     revision_id,
                     operation_type,
+                    request_hash,
                     json.dumps(response_payload),
                     _utc_now(),
                 ),

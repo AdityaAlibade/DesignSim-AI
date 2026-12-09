@@ -245,6 +245,7 @@ def confirm_design_revision(
             operation_id=request.operation_id,
             cad_entity_id=request.cad_entity_id,
             cad_document_key=request.cad_document_key,
+            measured_volume_mm3=request.measured_volume_mm3,
             error_code=request.error_code,
             error_message=request.error_message,
         )

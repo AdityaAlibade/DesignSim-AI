@@ -3,14 +3,28 @@
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import logging
+import os
 from pathlib import Path
 import sqlite3
+import threading
 from typing import Iterator
 
 from app.config import get_settings
 
 logger = logging.getLogger("designsim.db")
 CURRENT_SCHEMA_VERSION = 2
+
+_INIT_CACHE_LOCK = threading.Lock()
+_INITIALIZED_DBS: dict[Path, tuple[int, int, int, int]] = {}
+
+
+def invalidate_database_cache(db_path: str | Path | None = None) -> None:
+    """Clear cached initialization state for one or all SQLite paths."""
+    with _INIT_CACHE_LOCK:
+        if db_path is None:
+            _INITIALIZED_DBS.clear()
+        else:
+            _INITIALIZED_DBS.pop(resolve_database_path(db_path), None)
 
 
 class DatabaseError(RuntimeError):
@@ -28,23 +42,32 @@ def resolve_database_path(db_path: str | Path | None = None) -> Path:
 
 
 @contextmanager
-def get_connection(db_path: str | Path | None = None) -> Iterator[sqlite3.Connection]:
+def get_connection(db_path: str | Path | None = None, *, read_only: bool = False) -> Iterator[sqlite3.Connection]:
     """Yield a configured SQLite connection with foreign keys and safe rollback on failure."""
     target = resolve_database_path(db_path)
     try:
-        target.parent.mkdir(parents=True, exist_ok=True)
+        if not read_only:
+            target.parent.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(str(target), timeout=10.0, check_same_thread=False)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON;")
         conn.execute("PRAGMA busy_timeout = 5000;")
         try:
             yield conn
-            conn.commit()
+            if not read_only:
+                conn.commit()
+        except sqlite3.OperationalError:
+            invalidate_database_cache(target)
+            if not read_only:
+                conn.rollback()
+            raise
         except sqlite3.Error:
-            conn.rollback()
+            if not read_only:
+                conn.rollback()
             raise
         except Exception:
-            conn.rollback()
+            if not read_only:
+                conn.rollback()
             raise
         finally:
             conn.close()
@@ -132,10 +155,15 @@ def _apply_v2_migration(conn: sqlite3.Connection) -> None:
 
     rev_cols = _existing_columns(conn, "design_revisions")
     for col_name, col_def in (
+        ("parent_revision_id", "TEXT"),
+        ("restored_from_revision_id", "TEXT"),
+        ("revision_status", "TEXT NOT NULL DEFAULT 'committed'"),
         ("operation_id", "TEXT"),
         ("cad_entity_id", "TEXT"),
         ("cad_document_key", "TEXT"),
         ("error_message", "TEXT"),
+        ("measured_volume_mm3", "REAL"),
+        ("committed_at", "TEXT"),
     ):
         if col_name not in rev_cols:
             conn.execute(f"ALTER TABLE design_revisions ADD COLUMN {col_name} {col_def};")
@@ -158,6 +186,7 @@ def _apply_v2_migration(conn: sqlite3.Connection) -> None:
             design_id TEXT NOT NULL,
             revision_id TEXT,
             operation_type TEXT NOT NULL,
+            request_hash TEXT,
             response_json TEXT NOT NULL,
             created_at TEXT NOT NULL
         );
@@ -165,14 +194,30 @@ def _apply_v2_migration(conn: sqlite3.Connection) -> None:
         CREATE INDEX IF NOT EXISTS idx_designs_updated_at ON designs(updated_at DESC);
         CREATE INDEX IF NOT EXISTS idx_designs_model_status ON designs(model_type, status);
         CREATE INDEX IF NOT EXISTS idx_revisions_design_num ON design_revisions(design_id, revision_number DESC);
+        CREATE INDEX IF NOT EXISTS idx_revisions_design_status ON design_revisions(design_id, revision_status);
         CREATE INDEX IF NOT EXISTS idx_reports_design_rev ON engineering_reports(design_id, revision_id);
         """
     )
 
+    idem_cols = _existing_columns(conn, "idempotency_keys")
+    if "request_hash" not in idem_cols:
+        conn.execute("ALTER TABLE idempotency_keys ADD COLUMN request_hash TEXT;")
+
 
 def initialize_database(db_path: str | Path | None = None) -> int:
     """Safely initialize SQLite schema and apply forward non-destructive migrations."""
-    with get_connection(db_path) as conn:
+    target = resolve_database_path(db_path)
+    try:
+        st = target.stat()
+        sig = (int(st.st_dev), int(st.st_ino), int(st.st_ctime_ns))
+        with _INIT_CACHE_LOCK:
+            cached = _INITIALIZED_DBS.get(target)
+            if cached is not None and cached[:3] == sig:
+                return cached[3]
+    except OSError:
+        sig = None
+
+    with get_connection(target) as conn:
         try:
             conn.execute("PRAGMA journal_mode=WAL;")
         except sqlite3.Error:
@@ -200,21 +245,76 @@ def initialize_database(db_path: str | Path | None = None) -> int:
             _apply_v2_migration(conn)
 
         row = conn.execute("SELECT COALESCE(MAX(version), 0) AS ver FROM schema_migrations;").fetchone()
-        return int(row["ver"]) if row is not None else CURRENT_SCHEMA_VERSION
+        ver = int(row["ver"]) if row is not None else CURRENT_SCHEMA_VERSION
+
+    try:
+        st_after = target.stat()
+        with _INIT_CACHE_LOCK:
+            _INITIALIZED_DBS[target] = (
+                int(st_after.st_dev),
+                int(st_after.st_ino),
+                int(st_after.st_ctime_ns),
+                ver,
+            )
+    except OSError:
+        pass
+    return ver
 
 
 def check_database_health(db_path: str | Path | None = None) -> tuple[bool, str, int]:
-    """Run a lightweight SQLite probe without mutating user records."""
+    """Run a lightweight SQLite probe without mutating user records or opening a write transaction."""
+    target = resolve_database_path(db_path)
+    if not target.exists():
+        return False, "uninitialized", 0
     try:
-        with get_connection(db_path) as conn:
-            conn.execute("SELECT 1;").fetchone()
-            row = conn.execute(
-                "SELECT name FROM sqlite_master WHERE type='table' AND name='schema_migrations';"
-            ).fetchone()
-            if row is None:
-                return False, "uninitialized", 0
-            ver_row = conn.execute("SELECT COALESCE(MAX(version), 0) AS ver FROM schema_migrations;").fetchone()
-            ver = int(ver_row["ver"]) if ver_row is not None else 0
+        conn = sqlite3.connect(f"file:{target.as_posix()}?mode=ro", uri=True, timeout=5.0, check_same_thread=False)
+        try:
+            row = conn.execute("SELECT COALESCE(MAX(version), 0) FROM schema_migrations;").fetchone()
+            ver = int(row[0]) if row is not None else 0
             return True, "connected", ver
+        except sqlite3.OperationalError:
+            return False, "uninitialized", 0
+        finally:
+            conn.close()
     except Exception:
         return False, "unavailable", 0
+
+
+def verify_database_integrity(db_path: str | Path | None = None) -> dict[str, object]:
+    """Run SQLite PRAGMA integrity_check, foreign_key_check, and pointer invariant verification."""
+    with get_connection(db_path) as conn:
+        ic_rows = [str(r[0]) for r in conn.execute("PRAGMA integrity_check;").fetchall()]
+        fk_rows = [dict(r) for r in conn.execute("PRAGMA foreign_key_check;").fetchall()]
+        orphan_ptr_rows = conn.execute(
+            """
+            SELECT d.id AS design_id, d.current_revision_id
+            FROM designs d
+            LEFT JOIN design_revisions r
+              ON d.current_revision_id = r.id AND d.id = r.design_id
+            WHERE d.current_revision_id IS NOT NULL AND r.id IS NULL;
+            """
+        ).fetchall()
+        integrity_ok = len(ic_rows) == 1 and ic_rows[0].lower() == "ok"
+        return {
+            "ok": bool(integrity_ok and len(fk_rows) == 0 and len(orphan_ptr_rows) == 0),
+            "integrity_check": ic_rows,
+            "foreign_key_violations": fk_rows,
+            "orphan_current_revision_pointers": [dict(r) for r in orphan_ptr_rows],
+        }
+
+
+def backup_database(destination_path: str | Path, source_path: str | Path | None = None) -> Path:
+    """Create a transactionally consistent backup using SQLite's online backup API (safe under WAL)."""
+    src = resolve_database_path(source_path)
+    dst = Path(destination_path).resolve()
+    if src == dst:
+        raise DatabaseError("Backup destination path cannot match the active source database.")
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    with get_connection(src) as src_conn:
+        dst_conn = sqlite3.connect(str(dst), timeout=10.0)
+        try:
+            src_conn.backup(dst_conn)
+            dst_conn.commit()
+        finally:
+            dst_conn.close()
+    return dst

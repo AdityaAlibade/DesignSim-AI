@@ -205,7 +205,9 @@ public sealed class CadGenerationService : ICadGenerationService
         ObjectId? previousEntityId,
         CadGenerationOptions options)
     {
-        string operationId = Guid.NewGuid().ToString("N")[..12];
+        string operationId = string.IsNullOrWhiteSpace(options.OperationId)
+            ? Guid.NewGuid().ToString("N")[..12]
+            : options.OperationId.Trim();
         string rawModelType = specification?.ModelType?.Trim() ?? string.Empty;
         string material = string.IsNullOrWhiteSpace(specification?.Material)
             ? "unspecified"
@@ -325,6 +327,7 @@ public sealed class CadGenerationService : ICadGenerationService
                 LineWeight? preservedLineWeight = null;
 
                 string recordedSignature = string.Empty;
+                string? recordedDesignId = null;
                 double recordedExpectedVolume = plan.ExpectedVolume;
 
                 if (previousEntityId.HasValue && !previousEntityId.Value.IsNull)
@@ -383,7 +386,7 @@ public sealed class CadGenerationService : ICadGenerationService
                                 out PlacementTransform recordedPlacement,
                                 out double recordedExtentZ,
                                 out _,
-                                out string? recordedDesignId,
+                                out recordedDesignId,
                                 out recordedSignature);
 
                             if (hasMeta)
@@ -534,6 +537,10 @@ public sealed class CadGenerationService : ICadGenerationService
                             newSolid.LineWeight = preservedLineWeight.Value;
                     }
 
+                    string? effectiveDesignId = string.IsNullOrWhiteSpace(options.DesignId)
+                        ? recordedDesignId
+                        : options.DesignId.Trim();
+
                     ObjectId newEntityId = TransactionHelper.AppendToModelSpace(tr, modelSpace, newSolid);
                     AttachMetadataXData(
                         db,
@@ -545,7 +552,7 @@ public sealed class CadGenerationService : ICadGenerationService
                         effectivePlacement,
                         canonicalExtentZ,
                         options.Revision,
-                        options.DesignId,
+                        effectiveDesignId,
                         material,
                         newGeometrySignature);
 
@@ -571,7 +578,7 @@ public sealed class CadGenerationService : ICadGenerationService
                         documentKey: documentKey,
                         revision: options.Revision,
                         operationId: operationId,
-                        designId: options.DesignId,
+                        designId: effectiveDesignId,
                         material: material,
                         geometryReplaced: previousEntity is not null && !previousEntityMissing,
                         appliedPlacement: effectivePlacement,

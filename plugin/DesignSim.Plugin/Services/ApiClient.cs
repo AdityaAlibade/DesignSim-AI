@@ -13,7 +13,8 @@ public sealed record BackendHealthResult(
     string StatusText,
     HealthResponse? Health,
     string? ErrorMessage,
-    bool IsAiProviderAvailable = true);
+    bool IsAiProviderAvailable = true,
+    bool IsDatabaseAvailable = true);
 
 public sealed record ApiResult<T>(
     bool IsSuccess,
@@ -78,6 +79,10 @@ public interface IApiClient : IDisposable
         Task.FromResult(new ApiResult<PersistenceMutationResponse>(false, HttpStatusCode.NotImplemented, null, null, "Not implemented", IsNotImplemented: true));
     Task<ApiResult<PersistenceMutationResponse>> RestoreRevisionAsync(string designId, string revisionId, RevisionRestoreRequest? request = null, CancellationToken cancellationToken = default) =>
         Task.FromResult(new ApiResult<PersistenceMutationResponse>(false, HttpStatusCode.NotImplemented, null, null, "Not implemented", IsNotImplemented: true));
+    Task<ApiResult<HistoryListResponse>> GetHistoryAsync(string? query = null, int limit = 25, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new ApiResult<HistoryListResponse>(false, HttpStatusCode.NotImplemented, null, null, "Not implemented", IsNotImplemented: true));
+    Task<ApiResult<DesignDetailResponse>> GetDesignAsync(string designId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new ApiResult<DesignDetailResponse>(false, HttpStatusCode.NotImplemented, null, null, "Not implemented", IsNotImplemented: true));
 }
 
 /// <summary>
@@ -94,6 +99,8 @@ public sealed class ApiClient : IApiClient
     };
 
     private readonly HttpClient _httpClient;
+    private readonly TimeSpan _healthCheckTimeout;
+    private readonly int _readOnlyRetryCount;
 
     public string BaseUrl { get; }
     public TimeSpan RequestTimeout { get; }
@@ -101,14 +108,28 @@ public sealed class ApiClient : IApiClient
     public ApiClient(
         string? baseUrl = null,
         HttpMessageHandler? handler = null,
-        TimeSpan? timeout = null)
+        TimeSpan? timeout = null,
+        PluginConfiguration? configuration = null)
     {
-        var resolvedUrl = string.IsNullOrWhiteSpace(baseUrl)
-            ? Environment.GetEnvironmentVariable("DESIGNSIM_BACKEND_URL") ?? DefaultBaseUrl
-            : baseUrl;
+        PluginConfiguration config = configuration ?? PluginConfiguration.Current;
+        string? resolvedUrl;
+        if (!string.IsNullOrWhiteSpace(baseUrl) && PluginConfiguration.TryNormalizeHttpUrl(baseUrl, out string validArgUrl))
+        {
+            resolvedUrl = validArgUrl;
+        }
+        else if (!string.IsNullOrWhiteSpace(baseUrl))
+        {
+            resolvedUrl = baseUrl.Trim().TrimEnd('/');
+        }
+        else
+        {
+            resolvedUrl = config.BackendUrl;
+        }
 
-        BaseUrl = resolvedUrl.TrimEnd('/');
-        RequestTimeout = timeout ?? TimeSpan.FromSeconds(60);
+        BaseUrl = resolvedUrl;
+        RequestTimeout = timeout ?? config.RequestTimeout;
+        _healthCheckTimeout = config.HealthCheckTimeout;
+        _readOnlyRetryCount = config.ReadOnlyRetryCount;
 
         _httpClient = handler is null
             ? new HttpClient()
@@ -121,7 +142,7 @@ public sealed class ApiClient : IApiClient
     public async Task<BackendHealthResult> CheckHealthAsync(CancellationToken cancellationToken = default)
     {
         using var healthCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        healthCts.CancelAfter(TimeSpan.FromSeconds(5));
+        healthCts.CancelAfter(_healthCheckTimeout);
 
         var result = await SendAsync<HealthResponse>(
             () => new HttpRequestMessage(HttpMethod.Get, "health"),
@@ -159,6 +180,7 @@ public sealed class ApiClient : IApiClient
                 ? $"provider: {health.AiProvider}" + (string.IsNullOrWhiteSpace(health.ConfiguredModel) ? "" : $" ({health.ConfiguredModel})")
                 : $"provider: {health.AiProvider} unavailable" + (string.IsNullOrWhiteSpace(health.ProviderStatus) ? "" : $" [{health.ProviderStatus}]");
 
+        bool dbAvailable = health.DatabaseConnected ?? !string.Equals(health.DatabaseStatus, "unavailable", StringComparison.OrdinalIgnoreCase);
         string dbNote = health.DatabaseConnected == true
             ? $" | DB v{health.DatabaseSchemaVersion ?? 1}"
             : string.IsNullOrWhiteSpace(health.DatabaseStatus) ? string.Empty : $" | DB {health.DatabaseStatus}";
@@ -168,7 +190,8 @@ public sealed class ApiClient : IApiClient
             StatusText: $"Connected (v{health.Version}, {providerNote}{dbNote})",
             Health: health,
             ErrorMessage: null,
-            IsAiProviderAvailable: providerAvailable);
+            IsAiProviderAvailable: providerAvailable,
+            IsDatabaseAvailable: dbAvailable);
     }
 
     public Task<ApiResult<DesignSpecification>> GenerateFromTextAsync(
@@ -389,6 +412,31 @@ public sealed class ApiClient : IApiClient
             cancellationToken,
             cancellationToken);
 
+    public Task<ApiResult<HistoryListResponse>> GetHistoryAsync(
+        string? query = null,
+        int limit = 25,
+        CancellationToken cancellationToken = default)
+    {
+        int clampedLimit = Math.Clamp(limit, 1, 100);
+        string path = string.IsNullOrWhiteSpace(query)
+            ? $"history?limit={clampedLimit}"
+            : $"history?limit={clampedLimit}&q={Uri.EscapeDataString(query.Trim())}";
+        return SendAsync<HistoryListResponse>(
+            () => new HttpRequestMessage(HttpMethod.Get, path),
+            cancellationToken,
+            cancellationToken,
+            allowTransientRetry: true);
+    }
+
+    public Task<ApiResult<DesignDetailResponse>> GetDesignAsync(
+        string designId,
+        CancellationToken cancellationToken = default) =>
+        SendAsync<DesignDetailResponse>(
+            () => new HttpRequestMessage(HttpMethod.Get, $"designs/{Uri.EscapeDataString(designId)}"),
+            cancellationToken,
+            cancellationToken,
+            allowTransientRetry: true);
+
     public Task<ApiResult<string>> RequestReportAsync(
         DesignSpecification specification,
         CancellationToken cancellationToken = default) =>
@@ -445,112 +493,164 @@ public sealed class ApiClient : IApiClient
     private async Task<ApiResult<T>> SendAsync<T>(
         Func<HttpRequestMessage> requestFactory,
         CancellationToken effectiveToken,
-        CancellationToken callerToken)
+        CancellationToken callerToken,
+        bool allowTransientRetry = false)
     {
-        try
+        string correlationId = $"ds-{Guid.NewGuid().ToString("N")[..12]}";
+        int maxAttempts = allowTransientRetry ? 1 + Math.Clamp(_readOnlyRetryCount, 0, 2) : 1;
+
+        for (int attempt = 1; attempt <= maxAttempts; attempt++)
         {
-            using var request = requestFactory();
-            using var response = await _httpClient.SendAsync(request, effectiveToken);
-            string rawBody = await response.Content.ReadAsStringAsync(effectiveToken);
-
-            if (!response.IsSuccessStatusCode)
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            try
             {
-                ErrorResponse? err = TryDeserialize<ErrorResponse>(rawBody);
-                string message = BuildHttpErrorMessage(response.StatusCode, err, rawBody);
+                using var request = requestFactory();
+                if (!request.Headers.Contains("X-Correlation-ID"))
+                {
+                    request.Headers.TryAddWithoutValidation("X-Correlation-ID", correlationId);
+                }
+
+                string endpoint = request.RequestUri?.ToString() ?? string.Empty;
+                string method = request.Method.Method;
+                using var response = await _httpClient.SendAsync(request, effectiveToken);
+                string rawBody = await response.Content.ReadAsStringAsync(effectiveToken);
+                sw.Stop();
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    if (allowTransientRetry && attempt < maxAttempts &&
+                        response.StatusCode is HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout)
+                    {
+                        PluginLogger.Warning("HTTP", $"{method} {endpoint} returned {(int)response.StatusCode}; retrying read-only request ({attempt}/{maxAttempts}).", correlationId);
+                        await Task.Delay(150, effectiveToken);
+                        continue;
+                    }
+
+                    ErrorResponse? err = TryDeserialize<ErrorResponse>(rawBody);
+                    string message = BuildHttpErrorMessage(response.StatusCode, err, rawBody);
+                    PluginLogger.Warning("HTTP", $"{method} {endpoint} failed status={(int)response.StatusCode} ms={sw.ElapsedMilliseconds} code={err?.ErrorCode ?? "-"}", correlationId);
+                    return new ApiResult<T>(
+                        IsSuccess: false,
+                        StatusCode: response.StatusCode,
+                        Data: default,
+                        Error: err,
+                        ErrorMessage: message,
+                        IsNotImplemented: response.StatusCode == HttpStatusCode.NotImplemented,
+                        RawJson: rawBody);
+                }
+
+                if (string.IsNullOrWhiteSpace(rawBody))
+                {
+                    PluginLogger.Warning("HTTP", $"{method} {endpoint} returned empty response body.", correlationId);
+                    return new ApiResult<T>(
+                        IsSuccess: false,
+                        StatusCode: response.StatusCode,
+                        Data: default,
+                        Error: null,
+                        ErrorMessage: "Backend returned an empty response body.");
+                }
+
+                T? data = JsonSerializer.Deserialize<T>(rawBody, JsonOptions);
+                if (data is null)
+                {
+                    return new ApiResult<T>(
+                        IsSuccess: false,
+                        StatusCode: response.StatusCode,
+                        Data: default,
+                        Error: null,
+                        ErrorMessage: "Backend returned null JSON payload.",
+                        RawJson: rawBody);
+                }
+
+                int? backendRev = null;
+                if (response.Headers.TryGetValues("X-Design-Revision", out var revValues) &&
+                    int.TryParse(revValues.FirstOrDefault(), out int parsedRev))
+                {
+                    backendRev = parsedRev;
+                }
+
+                string? hdrDesignId = response.Headers.TryGetValues("X-Design-Id", out var didVals) ? didVals.FirstOrDefault() : null;
+                string? hdrRevisionId = response.Headers.TryGetValues("X-Revision-Id", out var ridVals) ? ridVals.FirstOrDefault() : null;
+                string? hdrRevStatus = response.Headers.TryGetValues("X-Revision-Status", out var rstVals) ? rstVals.FirstOrDefault() : null;
+
+                PluginLogger.Write(
+                    PluginLogLevel.Debug,
+                    "HTTP",
+                    $"{method} {endpoint} ok status={(int)response.StatusCode} ms={sw.ElapsedMilliseconds} rev={(backendRev?.ToString() ?? "-")}",
+                    correlationId);
+
                 return new ApiResult<T>(
-                    IsSuccess: false,
+                    IsSuccess: true,
                     StatusCode: response.StatusCode,
-                    Data: default,
-                    Error: err,
-                    ErrorMessage: message,
-                    IsNotImplemented: response.StatusCode == HttpStatusCode.NotImplemented,
-                    RawJson: rawBody);
+                    Data: data,
+                    Error: null,
+                    ErrorMessage: null,
+                    RawJson: rawBody,
+                    BackendRevision: backendRev,
+                    DesignId: hdrDesignId,
+                    RevisionId: hdrRevisionId,
+                    RevisionStatus: hdrRevStatus);
             }
-
-            if (string.IsNullOrWhiteSpace(rawBody))
+            catch (OperationCanceledException) when (callerToken.IsCancellationRequested)
             {
+                PluginLogger.Info("HTTP", "Request cancelled by caller.", correlationId);
                 return new ApiResult<T>(
                     IsSuccess: false,
-                    StatusCode: response.StatusCode,
+                    StatusCode: null,
                     Data: default,
                     Error: null,
-                    ErrorMessage: "Backend returned an empty response body.");
+                    ErrorMessage: "Request cancelled by user.",
+                    IsCancelled: true);
             }
-
-            T? data = JsonSerializer.Deserialize<T>(rawBody, JsonOptions);
-            if (data is null)
+            catch (OperationCanceledException)
             {
+                PluginLogger.Warning("HTTP", $"Request timed out after {sw.ElapsedMilliseconds} ms.", correlationId);
                 return new ApiResult<T>(
                     IsSuccess: false,
-                    StatusCode: response.StatusCode,
+                    StatusCode: null,
                     Data: default,
                     Error: null,
-                    ErrorMessage: "Backend returned null JSON payload.",
-                    RawJson: rawBody);
+                    ErrorMessage: $"Request to {BaseUrl} timed out.",
+                    IsTimeout: true);
             }
-
-            int? backendRev = null;
-            if (response.Headers.TryGetValues("X-Design-Revision", out var revValues) &&
-                int.TryParse(revValues.FirstOrDefault(), out int parsedRev))
+            catch (HttpRequestException ex)
             {
-                backendRev = parsedRev;
+                if (allowTransientRetry && attempt < maxAttempts)
+                {
+                    PluginLogger.Warning("HTTP", $"Transient transport failure ({ex.Message}); retrying read-only request ({attempt}/{maxAttempts}).", correlationId);
+                    try
+                    {
+                        await Task.Delay(150, effectiveToken);
+                        continue;
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        return new ApiResult<T>(false, null, default, null, "Request cancelled by user.", IsCancelled: true);
+                    }
+                }
+
+                PluginLogger.Error("HTTP", $"Connection failure to {BaseUrl}.", correlationId, ex: ex);
+                return new ApiResult<T>(
+                    IsSuccess: false,
+                    StatusCode: null,
+                    Data: default,
+                    Error: null,
+                    ErrorMessage: $"Cannot reach backend at {BaseUrl}: {ex.Message}",
+                    IsConnectionFailure: true);
             }
+            catch (JsonException ex)
+            {
+                PluginLogger.Error("HTTP", "Invalid JSON payload received from backend.", correlationId, ex: ex);
+                return new ApiResult<T>(
+                    IsSuccess: false,
+                    StatusCode: null,
+                    Data: default,
+                    Error: null,
+                    ErrorMessage: $"Invalid JSON received from backend: {ex.Message}");
+            }
+        }
 
-            string? hdrDesignId = response.Headers.TryGetValues("X-Design-Id", out var didVals) ? didVals.FirstOrDefault() : null;
-            string? hdrRevisionId = response.Headers.TryGetValues("X-Revision-Id", out var ridVals) ? ridVals.FirstOrDefault() : null;
-            string? hdrRevStatus = response.Headers.TryGetValues("X-Revision-Status", out var rstVals) ? rstVals.FirstOrDefault() : null;
-
-            return new ApiResult<T>(
-                IsSuccess: true,
-                StatusCode: response.StatusCode,
-                Data: data,
-                Error: null,
-                ErrorMessage: null,
-                RawJson: rawBody,
-                BackendRevision: backendRev,
-                DesignId: hdrDesignId,
-                RevisionId: hdrRevisionId,
-                RevisionStatus: hdrRevStatus);
-        }
-        catch (OperationCanceledException) when (callerToken.IsCancellationRequested)
-        {
-            return new ApiResult<T>(
-                IsSuccess: false,
-                StatusCode: null,
-                Data: default,
-                Error: null,
-                ErrorMessage: "Request cancelled by user.",
-                IsCancelled: true);
-        }
-        catch (OperationCanceledException)
-        {
-            return new ApiResult<T>(
-                IsSuccess: false,
-                StatusCode: null,
-                Data: default,
-                Error: null,
-                ErrorMessage: $"Request to {BaseUrl} timed out.",
-                IsTimeout: true);
-        }
-        catch (HttpRequestException ex)
-        {
-            return new ApiResult<T>(
-                IsSuccess: false,
-                StatusCode: null,
-                Data: default,
-                Error: null,
-                ErrorMessage: $"Cannot reach backend at {BaseUrl}: {ex.Message}",
-                IsConnectionFailure: true);
-        }
-        catch (JsonException ex)
-        {
-            return new ApiResult<T>(
-                IsSuccess: false,
-                StatusCode: null,
-                Data: default,
-                Error: null,
-                ErrorMessage: $"Invalid JSON received from backend: {ex.Message}");
-        }
+        return new ApiResult<T>(false, null, default, null, "Request failed after retry exhaustion.");
     }
 
     private static T? TryDeserialize<T>(string json) where T : class

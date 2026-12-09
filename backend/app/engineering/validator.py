@@ -9,8 +9,11 @@ from app.schemas.responses import ValidationResponse
 SUPPORTED_MODEL_TYPES = {
     "mounting_plate",
     "rectangular_plate",
+    "square_plate",
+    "circular_plate",
     "box",
     "cylinder",
+    "hollow_cylinder",
     "l_bracket",
     "circular_flange",
 }
@@ -44,6 +47,20 @@ def _check_positive_finite_limit(value: float | None, name: str, errors: list[st
         )
 
 
+def _check_alias_conflict(
+    primary: float | int | None,
+    alias: float | int | None,
+    primary_name: str,
+    alias_name: str,
+    errors: list[str],
+) -> None:
+    if primary is not None and alias is not None:
+        if abs(float(primary) - float(alias)) > GEOMETRY_TOLERANCE_MM:
+            errors.append(
+                f"Conflicting dimensions: {primary_name}={primary} conflicts with {alias_name}={alias}."
+            )
+
+
 def resolve_hole_centers(
     length: float,
     width: float,
@@ -51,6 +68,7 @@ def resolve_hole_centers(
     edge_offset: float | None,
     hole_positions: list[dict[str, float]] | None,
     warnings: list[str] | None = None,
+    hole_position: str | None = None,
 ) -> tuple[list[tuple[float, float]], list[str]]:
     """
     Resolve explicit or symmetric 4-corner hole centers without inventing arbitrary layouts.
@@ -107,6 +125,8 @@ def resolve_hole_centers(
         ], errors
 
     if hole_count == 1:
+        if hole_position and hole_position.strip().lower() == "center":
+            return [(round(length / 2.0, 6), round(width / 2.0, 6))], errors
         if edge_offset is not None:
             errors.append(
                 "Ambiguous placement for single hole with edge_offset; provide explicit 'hole_positions' [{\"x\": ..., \"y\": ...}]."
@@ -160,6 +180,7 @@ def validate_design_specification(spec: DesignSpecification) -> ValidationRespon
 
     # 1. Model-specific validation
     if normalized.model_type == "cylinder":
+        _check_alias_conflict(p.height, p.thickness, "height", "thickness", errors)
         if p.height is None:
             errors.append("Missing required parameter 'height'.")
         else:
@@ -219,6 +240,11 @@ def validate_design_specification(spec: DesignSpecification) -> ValidationRespon
             warnings.append(f"Thin L-bracket wall thickness ({p.thickness} mm) detected.")
 
     elif normalized.model_type == "circular_flange":
+        _check_alias_conflict(p.outer_diameter, p.diameter, "outer_diameter", "diameter", errors)
+        _check_alias_conflict(p.inner_diameter, p.bore_diameter, "inner_diameter", "bore_diameter", errors)
+        _check_alias_conflict(p.thickness, p.height, "thickness", "height", errors)
+        _check_alias_conflict(p.bolt_hole_count, p.hole_count, "bolt_hole_count", "hole_count", errors)
+        _check_alias_conflict(p.bolt_hole_diameter, p.hole_diameter, "bolt_hole_diameter", "hole_diameter", errors)
         od = p.outer_diameter if p.outer_diameter is not None else p.diameter
         id_val = p.inner_diameter if p.inner_diameter is not None else p.bore_diameter
         thk = p.thickness if p.thickness is not None else p.height
@@ -285,6 +311,63 @@ def validate_design_specification(spec: DesignSpecification) -> ValidationRespon
                                 f"Adjacent flange bolt holes overlap (chord distance {chord:.2f} mm <= diameter {bolt_dia:.2f} mm)."
                             )
 
+    elif normalized.model_type == "hollow_cylinder":
+        _check_alias_conflict(p.height, p.thickness, "height", "thickness", errors)
+        _check_alias_conflict(p.inner_diameter, p.bore_diameter, "inner_diameter", "bore_diameter", errors)
+        od = p.outer_diameter
+        id_val = p.inner_diameter if p.inner_diameter is not None else p.bore_diameter
+        if od is None:
+            errors.append("Missing required parameter 'outer_diameter'.")
+        else:
+            _check_positive_finite_limit(od, "outer_diameter", errors)
+        if id_val is None:
+            errors.append("Missing required parameter 'inner_diameter'.")
+        else:
+            _check_positive_finite_limit(id_val, "inner_diameter", errors)
+        if p.height is None:
+            errors.append("Missing required parameter 'height'.")
+        else:
+            _check_positive_finite_limit(p.height, "height", errors)
+        if od is not None and id_val is not None and od > 0 and id_val > 0 and id_val >= od - GEOMETRY_TOLERANCE_MM:
+            errors.append(
+                f"Inner diameter ({id_val} mm) must be strictly smaller than outer diameter ({od} mm)."
+            )
+
+    elif normalized.model_type == "circular_plate":
+        _check_alias_conflict(p.thickness, p.height, "thickness", "height", errors)
+        _check_alias_conflict(p.outer_diameter, p.diameter, "outer_diameter", "diameter", errors)
+        _check_alias_conflict(p.inner_diameter, p.bore_diameter, "inner_diameter", "bore_diameter", errors)
+        if (
+            p.radius is not None
+            and p.diameter is not None
+            and p.radius > 0
+            and p.diameter > 0
+            and abs(p.diameter - 2.0 * p.radius) > 1e-4
+        ):
+            errors.append(
+                f"Conflicting circular plate radius ({p.radius} mm) and diameter ({p.diameter} mm)."
+            )
+        dia = p.diameter if p.diameter is not None else (
+            p.outer_diameter if p.outer_diameter is not None else (2.0 * p.radius if p.radius is not None else None)
+        )
+        if dia is None:
+            errors.append("Missing required parameter 'diameter' (or 'radius') for circular plate.")
+        else:
+            _check_positive_finite_limit(dia, "diameter", errors)
+        if p.thickness is None:
+            errors.append("Plate thickness is missing.")
+        else:
+            _check_positive_finite_limit(p.thickness, "thickness", errors)
+        hole_dia = p.hole_diameter if p.hole_diameter is not None else (
+            p.inner_diameter if p.inner_diameter is not None else p.bore_diameter
+        )
+        if hole_dia is not None:
+            _check_positive_finite_limit(hole_dia, "hole_diameter", errors)
+            if dia is not None and dia > 0 and hole_dia >= dia - GEOMETRY_TOLERANCE_MM:
+                errors.append(
+                    f"Hole diameter ({hole_dia} mm) must be strictly smaller than circular plate diameter ({dia} mm)."
+                )
+
     elif normalized.model_type == "box":
         for field_name in ("length", "width"):
             val = getattr(p, field_name)
@@ -323,13 +406,36 @@ def validate_design_specification(spec: DesignSpecification) -> ValidationRespon
                 warnings.append(f"Large box aspect ratio ({aspect:.1f}:1) detected.")
 
     else:
-        # mounting_plate, rectangular_plate
-        for field_name in ("length", "width", "thickness"):
-            val = getattr(p, field_name)
-            if val is None:
-                errors.append(f"Missing required parameter '{field_name}'.")
+        # mounting_plate, rectangular_plate, square_plate
+        _check_alias_conflict(p.thickness, p.height, "thickness", "height", errors)
+        if normalized.model_type == "square_plate":
+            _check_alias_conflict(p.length, p.width, "length", "width", errors)
+            _check_alias_conflict(p.side, p.length, "side", "length", errors)
+            _check_alias_conflict(p.side, p.width, "side", "width", errors)
+            effective_l = p.length if p.length is not None else (p.width if p.width is not None else p.side)
+            effective_w = p.width if p.width is not None else effective_l
+            if effective_l is None:
+                errors.append("Missing required parameter 'side' (or 'length').")
             else:
-                _check_positive_finite_limit(val, field_name, errors)
+                _check_positive_finite_limit(effective_l, "length", errors)
+                if p.length is None:
+                    p.length = effective_l
+                if p.width is None:
+                    p.width = effective_w
+            if p.thickness is None:
+                errors.append("Plate thickness is missing.")
+            else:
+                _check_positive_finite_limit(p.thickness, "thickness", errors)
+        else:
+            for field_name in ("length", "width", "thickness"):
+                val = getattr(p, field_name)
+                if val is None:
+                    errors.append(
+                        "Plate thickness is missing." if field_name == "thickness"
+                        else f"Missing required parameter '{field_name}'."
+                    )
+                else:
+                    _check_positive_finite_limit(val, field_name, errors)
 
         if (
             not errors
@@ -343,11 +449,12 @@ def validate_design_specification(spec: DesignSpecification) -> ValidationRespon
             if aspect > HIGH_ASPECT_RATIO_THRESHOLD:
                 warnings.append(f"Large plate aspect ratio ({aspect:.1f}:1) detected.")
 
-    # 2. Mounting-plate / plate hole constraints
+    # 2. Mounting-plate / rectangular_plate / square_plate hole constraints
+    is_rect_or_mounting = normalized.model_type in ("mounting_plate", "rectangular_plate", "square_plate")
     effective_hole_count = (
         p.hole_count
         if p.hole_count is not None
-        else (len(p.hole_positions) if normalized.model_type == "mounting_plate" and p.hole_positions else None)
+        else (len(p.hole_positions) if is_rect_or_mounting and p.hole_positions else None)
     )
     if effective_hole_count is not None:
         if effective_hole_count < 0:
@@ -364,20 +471,44 @@ def validate_design_specification(spec: DesignSpecification) -> ValidationRespon
         errors.append(f"Parameter 'edge_offset' cannot be negative (got {p.edge_offset}).")
 
     if (
-        normalized.model_type == "mounting_plate"
-        and (effective_hole_count or 0) > 0
+        is_rect_or_mounting
+        and p.hole_count == 0
+        and p.hole_positions is not None
+        and len(p.hole_positions) > 0
+    ):
+        errors.append(
+            f"Conflicting hole parameters: hole_count=0 conflicts with {len(p.hole_positions)} explicit hole_positions."
+        )
+
+    if (
+        is_rect_or_mounting
+        and (
+            (effective_hole_count or 0) > 0
+            or (effective_hole_count is None and p.hole_diameter is not None)
+        )
         and (effective_hole_count or 0) <= MAX_HOLE_COUNT
     ):
         if p.hole_diameter is None:
             errors.append("Missing required parameter 'hole_diameter' when hole_count > 0.")
         elif p.length is not None and p.width is not None and p.length > 0 and p.width > 0:
+            if p.hole_diameter > 0:
+                if p.hole_diameter >= p.width - GEOMETRY_TOLERANCE_MM:
+                    errors.append(
+                        f"Hole diameter ({p.hole_diameter} mm) exceeds or equals the plate width ({p.width} mm)."
+                    )
+                if p.hole_diameter >= p.length - GEOMETRY_TOLERANCE_MM:
+                    errors.append(
+                        f"Hole diameter ({p.hole_diameter} mm) exceeds or equals the plate length ({p.length} mm)."
+                    )
+            resolved_cnt = int(effective_hole_count or 1)
             centers, placement_errors = resolve_hole_centers(
                 p.length,
                 p.width,
-                int(effective_hole_count or 0),
+                resolved_cnt,
                 p.edge_offset,
                 p.hole_positions,
                 warnings=warnings,
+                hole_position=p.hole_position,
             )
             errors.extend(placement_errors)
 
@@ -392,10 +523,12 @@ def validate_design_specification(spec: DesignSpecification) -> ValidationRespon
                     local_min = min(c_left, c_right, c_bottom, c_top)
                     min_edge_clearance = min(min_edge_clearance, local_min)
                     if local_min <= GEOMETRY_TOLERANCE_MM:
-                        errors.append(
+                        msg = (
                             f"Hole {idx + 1} at ({cx:.2f}, {cy:.2f}) with radius {radius:.2f} mm "
                             f"exceeds or touches plate boundary ({p.length} x {p.width} mm)."
                         )
+                        if msg not in errors:
+                            errors.append(msg)
 
                 if min_edge_clearance > GEOMETRY_TOLERANCE_MM and min_edge_clearance < TIGHT_CLEARANCE_WARNING_MM:
                     warnings.append(

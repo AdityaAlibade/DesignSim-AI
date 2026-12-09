@@ -34,7 +34,7 @@ public enum SidebarState
 /// backend validation + safe CAD regeneration, natural language modification,
 /// multi-round clarification, sketch interpretation, analysis display, reset, and JSON export.
 /// </summary>
-public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
+public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
 {
     private const long MaxSketchFileBytes = 10L * 1024L * 1024L;
     private static readonly string[] AllowedSketchExtensions = [".png", ".jpg", ".jpeg"];
@@ -49,6 +49,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         "copper",
         "brass",
         "titanium",
+        "abs_plastic",
         "unspecified"
     };
 
@@ -67,9 +68,12 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     private bool _isCheckingBackend;
     private bool _isBackendConnected;
     private bool _isAiProviderAvailable = true;
+    private bool _isDatabaseAvailable = true;
     private string _backendStatusText = "Checking...";
     private string _loadingMessage = string.Empty;
     private bool _reviewSketchBeforeGenerate = true;
+    private string _historySearchText = string.Empty;
+    private HistoryItemDto? _selectedBackendHistoryItem;
 
     private SidebarState _currentState = SidebarState.Ready;
     private DesignWorkflowStage _workflowStage = DesignWorkflowStage.Draft;
@@ -137,12 +141,15 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 
     public ObservableCollection<EditableHoleCoordinateItem> EditableHoleCoordinates { get; } = new();
     public ObservableCollection<DesignRevisionEntry> RevisionHistory { get; } = new();
+    public ObservableCollection<HistoryItemDto> BackendHistoryItems { get; } = new();
 
-    // Clarification fields
+    // Clarification & validation error banners
     private bool _isClarificationRequired;
     private string _missingParametersText = string.Empty;
     private string _clarificationQuestionsText = string.Empty;
     private string _clarificationAnswerText = string.Empty;
+    private string _errorBannerTitle = string.Empty;
+    private string _validationErrorsText = string.Empty;
 
     // Structured engineering analysis display
     private string _analysisStatusText = "No analysis yet.";
@@ -211,6 +218,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             {
                 _activeSession.SidebarState = value;
                 OnPropertyChanged(nameof(StateDisplayLabel));
+                NotifyUiPresentationChanged();
             }
         }
     }
@@ -294,6 +302,9 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     }
 
     public bool CanGenerate => !IsBusy;
+    public bool IsIdle => !IsBusy;
+    public bool CanInterpretSketch => HasSketch && !IsBusy;
+    public bool CanRemoveSketch => HasSketch && !IsBusy;
     public bool CanCancel => IsBusy;
     public bool CanEditOrRegenerate => !IsBusy && !IsClarificationRequired && (_activeSession.LastSuccessfulSpecification is not null || _activeSession.IsReviewPending);
     public bool CanDiscardDraftEdits => !IsBusy && (_activeSession.Draft.HasPendingEdits || _activeSession.IsReviewPending) && (_activeSession.LastSuccessfulSpecification is not null || _activeSession.ActiveSpecification is not null);
@@ -301,6 +312,11 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public bool CanUndoModification => !IsBusy && !IsClarificationRequired && _activeSession.RevisionHistory.Count >= 2;
     public bool CanRestoreSelectedRevision => !IsBusy && !IsClarificationRequired && SelectedRevisionEntry is not null && !SelectedRevisionEntry.IsCurrent;
     public bool CanExportSpecification => !IsBusy && _activeSession.LastSuccessfulSpecification is not null;
+    public bool CanExportCadGeometry => !IsBusy && !string.IsNullOrWhiteSpace(_activeSession.TrackedEntityId);
+    public bool HasPendingBackendSync => _activeSession.HasPendingBackendSync;
+    public bool CanRetryBackendSync => !IsBusy && _activeSession.HasPendingBackendSync;
+    public bool HasBackendHistory => BackendHistoryItems.Count > 0;
+    public bool CanLoadSelectedBackendDesign => !IsBusy && SelectedBackendHistoryItem is not null;
     public bool HasPendingDraftEdits => _activeSession.Draft.HasPendingEdits;
     public bool IsReviewPending => _activeSession.IsReviewPending;
     public bool ReviewSketchBeforeGenerate { get => _reviewSketchBeforeGenerate; set => SetProperty(ref _reviewSketchBeforeGenerate, value); }
@@ -319,6 +335,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             {
                 _activeSession.SelectedSketchPath = value;
                 OnPropertyChanged(nameof(HasSketch));
+                NotifyUiPresentationChanged();
             }
         }
     }
@@ -327,11 +344,24 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public string SelectedSketchFileName { get => _selectedSketchFileName; private set { if (SetProperty(ref _selectedSketchFileName, value)) _activeSession.SelectedSketchFileName = value; } }
     public ImageSource? SketchPreviewImage { get => _sketchPreviewImage; private set { if (SetProperty(ref _sketchPreviewImage, value)) _activeSession.SketchPreviewImage = value; } }
 
-    public bool IsBackendConnected { get => _isBackendConnected; private set => SetProperty(ref _isBackendConnected, value); }
-    public bool IsAiProviderAvailable { get => _isAiProviderAvailable; private set => SetProperty(ref _isAiProviderAvailable, value); }
-    public bool IsCheckingBackend { get => _isCheckingBackend; private set => SetProperty(ref _isCheckingBackend, value); }
+    public bool IsBackendConnected { get => _isBackendConnected; private set { if (SetProperty(ref _isBackendConnected, value)) NotifyUiPresentationChanged(); } }
+    public bool IsAiProviderAvailable { get => _isAiProviderAvailable; private set { if (SetProperty(ref _isAiProviderAvailable, value)) NotifyUiPresentationChanged(); } }
+    public bool IsDatabaseAvailable { get => _isDatabaseAvailable; private set { if (SetProperty(ref _isDatabaseAvailable, value)) NotifyUiPresentationChanged(); } }
+    public bool IsCheckingBackend { get => _isCheckingBackend; private set { if (SetProperty(ref _isCheckingBackend, value)) NotifyUiPresentationChanged(); } }
+    public string HistorySearchText { get => _historySearchText; set => SetProperty(ref _historySearchText, value); }
+    public HistoryItemDto? SelectedBackendHistoryItem
+    {
+        get => _selectedBackendHistoryItem;
+        set
+        {
+            if (SetProperty(ref _selectedBackendHistoryItem, value))
+            {
+                OnPropertyChanged(nameof(CanLoadSelectedBackendDesign));
+            }
+        }
+    }
     public string BackendStatusText { get => _backendStatusText; private set => SetProperty(ref _backendStatusText, value); }
-    public string StatusMessage { get => _statusMessage; private set { if (SetProperty(ref _statusMessage, value)) _activeSession.StatusMessage = value; } }
+    public string StatusMessage { get => _statusMessage; private set { if (SetProperty(ref _statusMessage, value)) { _activeSession.StatusMessage = value; NotifyStatusToneChanged(); } } }
 
     public bool HasDesignParameters
     {
@@ -403,6 +433,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             {
                 _activeSession.DraftValidationError = value;
                 OnPropertyChanged(nameof(HasDraftValidationError));
+                NotifyUiPresentationChanged();
             }
         }
     }
@@ -434,6 +465,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             {
                 _activeSession.SelectedRevisionNumber = value?.Revision;
                 OnPropertyChanged(nameof(CanRestoreSelectedRevision));
+                OnPropertyChanged(nameof(RestoreRevisionTooltip));
             }
         }
     }
@@ -446,12 +478,38 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             if (SetProperty(ref _isClarificationRequired, value))
             {
                 _activeSession.IsClarificationRequired = value;
+                OnPropertyChanged(nameof(ShowClarificationOrCorrectionPanel));
+                OnPropertyChanged(nameof(CorrectionPanelTitle));
                 NotifyActionStatesChanged();
             }
         }
     }
 
-    public string MissingParametersText { get => _missingParametersText; private set { if (SetProperty(ref _missingParametersText, value)) _activeSession.MissingParametersText = value; } }
+    public string ErrorBannerTitle
+    {
+        get => _errorBannerTitle;
+        private set
+        {
+            if (SetProperty(ref _errorBannerTitle, value))
+            {
+                OnPropertyChanged(nameof(HasValidationErrorBanner));
+                OnPropertyChanged(nameof(ShowClarificationOrCorrectionPanel));
+                OnPropertyChanged(nameof(CorrectionPanelTitle));
+                NotifyUiPresentationChanged();
+            }
+        }
+    }
+
+    public bool HasValidationErrorBanner => !string.IsNullOrWhiteSpace(ErrorBannerTitle);
+    public bool ShowClarificationOrCorrectionPanel => IsClarificationRequired || HasValidationErrorBanner;
+    public string CorrectionPanelTitle => HasValidationErrorBanner
+        ? $"{ErrorBannerTitle} — Correction Required"
+        : "Clarification Required";
+
+    public string ValidationErrorsText { get => _validationErrorsText; private set { if (SetProperty(ref _validationErrorsText, value)) NotifyStatusToneChanged(); } }
+    public bool HasMissingParametersText => !string.IsNullOrWhiteSpace(MissingParametersText);
+
+    public string MissingParametersText { get => _missingParametersText; private set { if (SetProperty(ref _missingParametersText, value)) { _activeSession.MissingParametersText = value; OnPropertyChanged(nameof(HasMissingParametersText)); } } }
     public string ClarificationQuestionsText { get => _clarificationQuestionsText; private set { if (SetProperty(ref _clarificationQuestionsText, value)) _activeSession.ClarificationQuestionsText = value; } }
     public string ClarificationAnswerText { get => _clarificationAnswerText; set { if (SetProperty(ref _clarificationAnswerText, value)) _activeSession.ClarificationAnswerText = value; } }
 
@@ -484,7 +542,9 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             BackendHealthResult result = await _connectionService.RefreshAsync(cancellationToken);
             IsBackendConnected = result.IsConnected;
             IsAiProviderAvailable = result.IsAiProviderAvailable;
+            IsDatabaseAvailable = result.IsDatabaseAvailable;
             BackendStatusText = result.StatusText;
+            UpdateProviderDiagnostics(result);
 
             if (!result.IsConnected)
             {
@@ -493,6 +553,13 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
                     CurrentState = SidebarState.BackendDisconnected;
                     StatusMessage = result.ErrorMessage ?? $"Backend at {BackendBaseUrl} is offline.";
                 }
+            }
+            else if (!result.IsDatabaseAvailable && !IsBusy)
+            {
+                CurrentState = _activeSession.LastSuccessfulSpecification is not null
+                    ? SidebarState.CadGeneratedSuccessfully
+                    : SidebarState.Ready;
+                StatusMessage = $"Connected to backend ({BackendBaseUrl}), but SQLite storage is unavailable ({result.StatusText}).";
             }
             else if (!result.IsAiProviderAvailable && !IsBusy)
             {
@@ -699,13 +766,14 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             StatusMessage = "Submitting clarification response to POST /clarify...";
 
             var answers = new Dictionary<string, string> { ["clarification"] = answer };
+            string clarOpId = $"clar-{Guid.NewGuid():N}";
             var clarifyResult = await _apiClient.ClarifyAsync(
                 contextClone,
                 answers,
                 originalPrompt,
                 targetSession.DesignId,
                 targetSession.BackendRevision,
-                $"clar-{Guid.NewGuid():N}",
+                clarOpId,
                 token);
             if (!IsCurrentRequest(requestGenId))
             {
@@ -714,11 +782,31 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 
             if (clarifyResult.StatusCode == HttpStatusCode.Conflict)
             {
-                RestoreRollbackAfterCancelOrFailure(
+                clarifyResult = await TryRecoverRevisionConflictAsync(
                     targetSession,
-                    clarifyResult.ErrorMessage ?? "Design revision conflict during clarification. Current state preserved.",
-                    SidebarState.ErrorOccurred);
-                return;
+                    clarifyResult,
+                    retryRev => _apiClient.ClarifyAsync(
+                        contextClone,
+                        answers,
+                        originalPrompt,
+                        targetSession.DesignId,
+                        retryRev,
+                        $"clar-{Guid.NewGuid():N}",
+                        token),
+                    requestGenId,
+                    token);
+                if (!IsCurrentRequest(requestGenId))
+                {
+                    return;
+                }
+                if (clarifyResult.StatusCode == HttpStatusCode.Conflict)
+                {
+                    RestoreRollbackAfterCancelOrFailure(
+                        targetSession,
+                        clarifyResult.ErrorMessage ?? "Design revision conflict during clarification. Current state preserved.",
+                        SidebarState.ErrorOccurred);
+                    return;
+                }
             }
 
             if (!string.IsNullOrWhiteSpace(clarifyResult.DesignId))
@@ -921,11 +1009,30 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 
             if (modifyResult.StatusCode == HttpStatusCode.Conflict)
             {
-                RestoreRollbackAfterCancelOrFailure(
+                modifyResult = await TryRecoverRevisionConflictAsync(
                     targetSession,
-                    modifyResult.ErrorMessage ?? "Stale revision rejected by backend (HTTP 409). Original geometry preserved.",
-                    SidebarState.ErrorOccurred);
-                return;
+                    modifyResult,
+                    retryRev => _apiClient.ModifyAsync(
+                        baseClone,
+                        instruction,
+                        targetSession.DesignId,
+                        retryRev,
+                        $"mod-{Guid.NewGuid():N}",
+                        token),
+                    requestGenId,
+                    token);
+                if (!IsCurrentRequest(requestGenId))
+                {
+                    return;
+                }
+                if (modifyResult.StatusCode == HttpStatusCode.Conflict)
+                {
+                    RestoreRollbackAfterCancelOrFailure(
+                        targetSession,
+                        modifyResult.ErrorMessage ?? "Stale revision rejected by backend (HTTP 409). Original geometry preserved.",
+                        SidebarState.ErrorOccurred);
+                    return;
+                }
             }
 
             if (!string.IsNullOrWhiteSpace(modifyResult.DesignId))
@@ -1315,7 +1422,8 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
                 targetSession.TrackedEntityId,
                 token,
                 requestGenId,
-                preservePreviousOnFailure: true);
+                preservePreviousOnFailure: true,
+                isRestoration: true);
         });
     }
 
@@ -1343,11 +1451,18 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             LoadingMessage = "Requesting engineering report...";
             StatusMessage = "Requesting engineering report from POST /report...";
 
+            string fmt = !string.IsNullOrWhiteSpace(savePath) &&
+                (Path.GetExtension(savePath).Equals(".txt", StringComparison.OrdinalIgnoreCase) ||
+                 Path.GetExtension(savePath).Equals(".md", StringComparison.OrdinalIgnoreCase))
+                ? "text"
+                : "json";
+
             var reportReq = new ReportRequest
             {
                 DesignId = !string.IsNullOrWhiteSpace(_activeSession.LastConfirmedRevisionId) ? _activeSession.DesignId : null,
                 RevisionId = _activeSession.LastConfirmedRevisionId,
                 Specification = committed.DeepClone(),
+                Format = fmt,
                 IncludeHistory = true
             };
             var reportRes = await _apiClient.RequestReportAsync(reportReq, token);
@@ -1376,7 +1491,25 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 
             if (!string.IsNullOrWhiteSpace(savePath))
             {
-                File.WriteAllText(savePath, reportRes.Data);
+                string contentToWrite = reportRes.Data;
+                if (fmt == "text")
+                {
+                    try
+                    {
+                        using var doc = JsonDocument.Parse(reportRes.Data);
+                        if (doc.RootElement.TryGetProperty("report_text", out var txtProp) && txtProp.ValueKind == JsonValueKind.String)
+                        {
+                            contentToWrite = txtProp.GetString() ?? reportRes.Data;
+                        }
+                    }
+                    catch (JsonException) { }
+                }
+                else
+                {
+                    contentToWrite = FormatPrettyJson(reportRes.Data);
+                }
+
+                File.WriteAllText(savePath, contentToWrite);
                 resultMsg = $"Exported engineering report to '{Path.GetFileName(savePath)}'.";
             }
             else
@@ -1390,6 +1523,258 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         });
 
         return (ok, resultMsg ?? StatusMessage);
+    }
+
+    public async Task<(bool Succeeded, string Message)> RetryBackendSyncAsync()
+    {
+        if (IsBusy)
+        {
+            return (false, "Another operation is currently in progress.");
+        }
+
+        DesignSessionState targetSession = _activeSession;
+        if (!targetSession.HasPendingBackendSync || targetSession.PendingSyncSpecification is null)
+        {
+            return (false, "No pending backend synchronization to retry.");
+        }
+
+        bool ok = false;
+        string? syncMsg = null;
+
+        await ExecuteWithBusyGuardAsync(async (token, requestGenId) =>
+        {
+            CurrentState = SidebarState.ProcessingRequest;
+            LoadingMessage = "Retrying SQLite confirmation...";
+            StatusMessage = "Retrying backend synchronization without regenerating CAD geometry...";
+
+            ApiResult<PersistenceMutationResponse> persistRes;
+            if (!string.IsNullOrWhiteSpace(targetSession.PendingSyncConfirmRevisionId))
+            {
+                persistRes = await _apiClient.ConfirmRevisionAsync(
+                    targetSession.DesignId,
+                    targetSession.PendingSyncConfirmRevisionId!,
+                    new RevisionConfirmRequest
+                    {
+                        Succeeded = true,
+                        OperationId = targetSession.PendingSyncOperationId,
+                        CadEntityId = targetSession.PendingSyncEntityId,
+                        CadDocumentKey = targetSession.PendingSyncDocumentKey ?? targetSession.DocumentKey,
+                        MeasuredVolumeMm3 = targetSession.PendingSyncMeasuredVolume
+                    },
+                    token);
+            }
+            else
+            {
+                persistRes = await _apiClient.PersistHistoryAsync(
+                    new HistoryCreateRequest
+                    {
+                        DesignId = targetSession.DesignId,
+                        Name = targetSession.DocumentName,
+                        Specification = targetSession.PendingSyncSpecification!.DeepClone(),
+                        OriginalPrompt = string.IsNullOrWhiteSpace(targetSession.OriginalPrompt)
+                            ? (targetSession.PendingSyncInstruction ?? targetSession.PendingSyncSpecification.ModelType)
+                            : targetSession.OriginalPrompt,
+                        SourceType = (targetSession.PendingSyncOperationType ?? string.Empty).Contains("Sketch", StringComparison.OrdinalIgnoreCase) ? "image" : "manual_edit",
+                        ModificationInstruction = targetSession.PendingSyncInstruction,
+                        ExpectedRevision = targetSession.BackendRevision > 0 ? targetSession.BackendRevision : null,
+                        OperationId = targetSession.PendingSyncOperationId,
+                        CadConfirmed = true,
+                        CadEntityId = targetSession.PendingSyncEntityId,
+                        CadDocumentKey = targetSession.PendingSyncDocumentKey ?? targetSession.DocumentKey
+                    },
+                    token);
+            }
+
+            if (!IsCurrentRequest(requestGenId))
+            {
+                return;
+            }
+
+            if (persistRes.IsSuccess && persistRes.Data?.Revision is not null)
+            {
+                DesignRevisionEntry? curEntry = targetSession.RevisionHistory.LastOrDefault(r => r.IsCurrent);
+                if (curEntry is not null)
+                {
+                    curEntry.BackendRevisionId = persistRes.Data.Revision.RevisionId;
+                }
+                targetSession.LastConfirmedRevisionId = persistRes.Data.Revision.RevisionId;
+                targetSession.BackendRevision = persistRes.Data.Revision.RevisionNumber;
+                targetSession.PendingBackendRevisionId = null;
+                targetSession.ClearPendingBackendSync();
+                targetSession.BackendSyncStatus = $"Synced (SQLite Rev {persistRes.Data.Revision.RevisionNumber})";
+                ok = true;
+                syncMsg = $"Synchronization recovered: {targetSession.BackendSyncStatus}.";
+                CurrentState = SidebarState.CadGeneratedSuccessfully;
+            }
+            else
+            {
+                syncMsg = $"Backend sync still pending: {persistRes.ErrorMessage ?? "backend unreachable"}";
+                targetSession.BackendSyncStatus = $"CAD succeeded locally; backend sync pending ({persistRes.ErrorMessage ?? "retry sync"})";
+                CurrentState = SidebarState.CadGeneratedSuccessfully;
+            }
+
+            OnPropertyChanged(nameof(BackendSyncStatusText));
+            OnPropertyChanged(nameof(HasPendingBackendSync));
+            OnPropertyChanged(nameof(CanRetryBackendSync));
+            StatusMessage = syncMsg;
+        });
+
+        return (ok, syncMsg ?? StatusMessage);
+    }
+
+    public async Task LoadBackendHistoryAsync(CancellationToken cancellationToken = default)
+    {
+        if (IsBusy)
+        {
+            return;
+        }
+
+        await ExecuteWithBusyGuardAsync(async (token, requestGenId) =>
+        {
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, cancellationToken);
+            CurrentState = SidebarState.ProcessingRequest;
+            LoadingMessage = "Loading design history...";
+            StatusMessage = "Fetching persisted design history from GET /history...";
+
+            var res = await _apiClient.GetHistoryAsync(HistorySearchText, limit: 25, linked.Token);
+            if (!IsCurrentRequest(requestGenId))
+            {
+                return;
+            }
+
+            BackendHistoryItems.Clear();
+            if (res.IsSuccess && res.Data?.Items is { Count: > 0 } items)
+            {
+                foreach (HistoryItemDto item in items)
+                {
+                    BackendHistoryItems.Add(item);
+                }
+                SelectedBackendHistoryItem = BackendHistoryItems.FirstOrDefault();
+                StatusMessage = $"Loaded {BackendHistoryItems.Count} persisted design(s) from SQLite history.";
+            }
+            else if (res.IsNotImplemented || res.StatusCode == HttpStatusCode.NotFound)
+            {
+                StatusMessage = "Persisted design history endpoint unavailable on this server.";
+            }
+            else if (!res.IsSuccess)
+            {
+                StatusMessage = res.ErrorMessage ?? "Failed to load persisted design history.";
+            }
+            else
+            {
+                StatusMessage = "No persisted designs found matching filter.";
+            }
+
+            CurrentState = _activeSession.LastSuccessfulSpecification is not null
+                ? SidebarState.CadGeneratedSuccessfully
+                : SidebarState.Ready;
+            OnPropertyChanged(nameof(HasBackendHistory));
+            OnPropertyChanged(nameof(CanLoadSelectedBackendDesign));
+        });
+    }
+
+    public async Task LoadSelectedBackendDesignAsync()
+    {
+        if (IsBusy || SelectedBackendHistoryItem is null)
+        {
+            return;
+        }
+
+        string designId = SelectedBackendHistoryItem.DesignId;
+        DesignSessionState targetSession = _activeSession;
+
+        await ExecuteWithBusyGuardAsync(async (token, requestGenId) =>
+        {
+            CurrentState = SidebarState.ProcessingRequest;
+            LoadingMessage = $"Loading {designId}...";
+            StatusMessage = $"Retrieving revision history for '{designId}'...";
+
+            var detail = await _apiClient.GetDesignAsync(designId, token);
+            if (!IsCurrentRequest(requestGenId))
+            {
+                return;
+            }
+
+            if (!detail.IsSuccess || detail.Data is null || detail.Data.CurrentSpecification is null)
+            {
+                CurrentState = SidebarState.ErrorOccurred;
+                StatusMessage = detail.ErrorMessage ?? $"Could not load design '{designId}'.";
+                return;
+            }
+
+            DesignDetailResponse payload = detail.Data;
+            targetSession.DesignId = payload.Design.DesignId;
+            targetSession.OriginalPrompt = payload.Design.OriginalPrompt;
+            targetSession.BackendRevision = payload.Design.CurrentRevisionNumber;
+            targetSession.LastConfirmedRevisionId = payload.CurrentRevision?.RevisionId;
+            targetSession.PendingBackendRevisionId = null;
+            targetSession.ClearPendingBackendSync();
+            targetSession.BackendSyncStatus = $"Loaded SQLite Rev {payload.Design.CurrentRevisionNumber} (review/restore ready)";
+            targetSession.RevisionHistory.Clear();
+
+            var orderedRevs = payload.Revisions.OrderBy(r => r.RevisionNumber).ToList();
+            foreach (PersistedRevisionDto rev in orderedRevs)
+            {
+                if (rev.Specification is null) continue;
+                bool isCur = rev.RevisionId == payload.CurrentRevision?.RevisionId;
+                targetSession.RevisionHistory.Add(new DesignRevisionEntry(
+                    rev.RevisionNumber,
+                    DateTimeOffset.Now,
+                    $"{rev.SourceType} ({rev.RevisionStatus})",
+                    rev.ModificationInstruction ?? $"Loaded Rev {rev.RevisionNumber}",
+                    rev.ModificationInstruction,
+                    rev.Specification,
+                    isCur ? payload.EngineeringAnalysis : null,
+                    isCur,
+                    rev.RevisionId));
+            }
+            targetSession.Revision = payload.Design.CurrentRevisionNumber;
+            targetSession.SelectedRevisionNumber = payload.Design.CurrentRevisionNumber;
+            targetSession.ActiveSpecification = payload.CurrentSpecification.DeepClone();
+            targetSession.LastSuccessfulSpecification = payload.CurrentSpecification.DeepClone();
+            targetSession.IsReviewPending = true;
+
+            PopulateDesignDisplay(targetSession, payload.CurrentSpecification, rawJson: null, reloadDraft: true);
+            if (payload.EngineeringAnalysis is { Valid: true } ana)
+            {
+                ApplyAnalysisResult(targetSession, ana);
+            }
+            SyncRevisionCollectionFromSession(targetSession);
+            OnPropertyChanged(nameof(BackendSyncStatusText));
+            OnPropertyChanged(nameof(DesignRevision));
+            WorkflowStage = DesignWorkflowStage.ParametersExtractedReview;
+            CurrentState = SidebarState.ParametersExtracted;
+            StatusMessage = $"Loaded design '{payload.Design.Name}' (Rev {payload.Design.CurrentRevisionNumber}, {targetSession.RevisionHistory.Count} immutable revisions). Click 'Validate & Regenerate CAD' or select a revision to restore.";
+            NotifyActionStatesChanged();
+        });
+    }
+
+    public (bool Succeeded, string Message) ExportCadGeometry(string outputPath, bool overwrite = true)
+    {
+        if (IsBusy)
+        {
+            return (false, "Wait for the current operation to finish before exporting CAD geometry.");
+        }
+
+        if (string.IsNullOrWhiteSpace(_activeSession.TrackedEntityId))
+        {
+            string msg = "Generate CAD geometry in this drawing before exporting DWG/DXF.";
+            StatusMessage = msg;
+            return (false, msg);
+        }
+
+        CadExportOutcome outcome = _cadService.ExportSelectedDesign(
+            _activeSession.DocumentKey,
+            _activeSession.TrackedEntityId!,
+            outputPath,
+            overwrite);
+
+        StatusMessage = outcome.Message;
+        if (!outcome.Succeeded)
+        {
+            CurrentState = SidebarState.ErrorOccurred;
+        }
+        return (outcome.Succeeded, outcome.Message);
     }
 
     public void SynchronizeActiveDrawing()
@@ -1407,6 +1792,8 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         _requestGenerationId++;
 
         _activeSession.ResetEditingStateOnly();
+        ErrorBannerTitle = string.Empty;
+        ValidationErrorsText = string.Empty;
         LoadSessionIntoProperties(_activeSession);
         ParameterDiffText = string.Empty;
         OnPropertyChanged(nameof(DesignRevision));
@@ -1506,6 +1893,8 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         return ExecuteWithBusyGuardAsync(async (token, requestGenId) =>
         {
             CurrentState = SidebarState.ProcessingRequest;
+            ErrorBannerTitle = string.Empty;
+            ValidationErrorsText = string.Empty;
             LoadingMessage = "Checking backend...";
             StatusMessage = "Sending design prompt to backend...";
 
@@ -1668,15 +2057,27 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
                 WorkflowStage = DesignWorkflowStage.FailedOperation;
                 CurrentState = SidebarState.ValidationFailed;
                 PopulateDesignDisplay(targetSession, spec, result.RawJson, reloadDraft: true);
-                DisplayValidationStatus = "Invalid parameters";
-                ClearAnalysisDisplay(targetSession, "Analysis unavailable: invalid parameters.");
-                StatusMessage = spec.ClarificationQuestions.Count > 0
-                    ? string.Join(" ", spec.ClarificationQuestions)
+                var errs = spec.ValidationErrors.Count > 0 ? spec.ValidationErrors : spec.ClarificationQuestions;
+                ErrorBannerTitle = string.IsNullOrWhiteSpace(spec.ErrorTitle) ? "Incorrect Dimensions" : spec.ErrorTitle!;
+                ValidationErrorsText = errs.Count > 0
+                    ? string.Join("\n", errs)
                     : "Design parameters are invalid and cannot be sent to CAD.";
+                MissingParametersText = spec.MissingParameters.Count > 0
+                    ? string.Join(", ", spec.MissingParameters)
+                    : string.Empty;
+                ClarificationQuestionsText = ValidationErrorsText;
+                DisplayValidationStatus = ErrorBannerTitle;
+                ClearAnalysisDisplay(targetSession, "Analysis unavailable: invalid parameters.");
+                StatusMessage = errs.Count > 0
+                    ? $"{ErrorBannerTitle}: {string.Join(" ", errs)}"
+                    : "Design parameters are invalid and cannot be sent to CAD.";
+                NotifyActionStatesChanged();
                 return;
         }
 
         IsClarificationRequired = false;
+        ErrorBannerTitle = string.Empty;
+        ValidationErrorsText = string.Empty;
         ClarificationAnswerText = string.Empty;
         PopulateDesignDisplay(targetSession, spec, result.RawJson, reloadDraft: true);
 
@@ -1709,12 +2110,20 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         {
             CurrentState = SidebarState.ValidationFailed;
             WorkflowStage = DesignWorkflowStage.FailedOperation;
-            DisplayValidationStatus = "Validation failed";
+            ErrorBannerTitle = "Incorrect Dimensions";
+            ValidationErrorsText = valResult.Data.Errors.Count > 0
+                ? string.Join("\n", valResult.Data.Errors)
+                : "Design failed deterministic engineering validation.";
+            ClarificationQuestionsText = ValidationErrorsText;
+            DisplayValidationStatus = "Incorrect Dimensions";
             StatusMessage = valResult.Data.Errors.Count > 0
                 ? string.Join(" ", valResult.Data.Errors)
                 : "Design failed deterministic engineering validation.";
             return;
         }
+
+        ErrorBannerTitle = string.Empty;
+        ValidationErrorsText = string.Empty;
 
         DesignSpecification validatedSpec = valResult.Data.Specification ?? spec;
 
@@ -1780,7 +2189,8 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         string? previousEntityId,
         CancellationToken cancellationToken,
         long requestGenId,
-        bool preservePreviousOnFailure)
+        bool preservePreviousOnFailure,
+        bool isRestoration = false)
     {
         // Guard against active drawing changes that happened while waiting on backend HTTP calls.
         ActiveDrawingInfo currentDrawing = _documentContextProvider.GetActiveDrawing();
@@ -1814,9 +2224,14 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             : "Regenerating AutoCAD geometry...";
         StatusMessage = $"Parameters validated for {FormatModelType(validatedSpec.ModelType)}. Executing CAD operation...";
 
-        CadGenerationOutcome cadOutcome = string.IsNullOrWhiteSpace(previousEntityId) && targetSession.LastSuccessfulSpecification is null
-            ? _cadService.RegenerateGeometry(validatedSpec, targetSession.DocumentKey, null)
-            : _cadService.RegenerateGeometry(validatedSpec, targetSession.DocumentKey, previousEntityId);
+        int targetCadRevision = Math.Max(1, targetSession.Revision + 1);
+        CadGenerationOutcome cadOutcome = _cadService.ExecuteRevisionGeometry(
+            validatedSpec,
+            targetSession.DocumentKey,
+            (string.IsNullOrWhiteSpace(previousEntityId) && targetSession.LastSuccessfulSpecification is null) ? null : previousEntityId,
+            targetCadRevision,
+            targetSession.DesignId,
+            isRestoration);
 
         if (!cadOutcome.Succeeded)
         {
@@ -1894,7 +2309,11 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         targetSession.RevisionHistory.Add(newRevEntry);
         targetSession.SelectedRevisionNumber = newRevEntry.Revision;
 
-        // Commit or persist confirmed CAD revision in SQLite backend (with graceful degradation if mocked/offline).
+        // Commit or persist confirmed CAD revision in SQLite backend (with graceful degradation & recovery tracking).
+        string opId = !string.IsNullOrWhiteSpace(committedBackendRevisionId)
+            ? $"confirm-{committedBackendRevisionId}"
+            : $"hist-{targetSession.DesignId}-r{targetSession.Revision}-{Guid.NewGuid():N}"[..40];
+
         ApiResult<PersistenceMutationResponse> persistRes;
         if (!string.IsNullOrWhiteSpace(committedBackendRevisionId))
         {
@@ -1904,9 +2323,10 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
                 new RevisionConfirmRequest
                 {
                     Succeeded = true,
-                    OperationId = $"confirm-{committedBackendRevisionId}",
+                    OperationId = opId,
                     CadEntityId = cadOutcome.EntityId,
-                    CadDocumentKey = cadOutcome.DocumentKey ?? targetSession.DocumentKey
+                    CadDocumentKey = cadOutcome.DocumentKey ?? targetSession.DocumentKey,
+                    MeasuredVolumeMm3 = cadOutcome.MeasuredVolume
                 },
                 cancellationToken);
         }
@@ -1924,7 +2344,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
                     SourceType = operationType.Contains("Sketch", StringComparison.OrdinalIgnoreCase) ? "image" : "manual_edit",
                     ModificationInstruction = string.IsNullOrWhiteSpace(operationInstruction) ? null : operationInstruction.Trim(),
                     ExpectedRevision = targetSession.BackendRevision > 0 ? targetSession.BackendRevision : null,
-                    OperationId = $"hist-{targetSession.DesignId}-r{targetSession.Revision}-{Guid.NewGuid():N}"[..40],
+                    OperationId = opId,
                     CadConfirmed = true,
                     CadEntityId = cadOutcome.EntityId,
                     CadDocumentKey = cadOutcome.DocumentKey ?? targetSession.DocumentKey
@@ -1937,19 +2357,32 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             newRevEntry.BackendRevisionId = persistRes.Data.Revision.RevisionId;
             targetSession.LastConfirmedRevisionId = persistRes.Data.Revision.RevisionId;
             targetSession.BackendRevision = persistRes.Data.Revision.RevisionNumber;
+            targetSession.ClearPendingBackendSync();
             targetSession.BackendSyncStatus = $"Synced (SQLite Rev {persistRes.Data.Revision.RevisionNumber})";
         }
         else if (persistRes.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.NotImplemented)
         {
+            targetSession.ClearPendingBackendSync();
             targetSession.BackendSyncStatus = "Session-only (backend persistence endpoint unavailable)";
         }
         else
         {
+            targetSession.HasPendingBackendSync = true;
+            targetSession.PendingSyncConfirmRevisionId = committedBackendRevisionId;
+            targetSession.PendingSyncOperationId = opId;
+            targetSession.PendingSyncEntityId = cadOutcome.EntityId;
+            targetSession.PendingSyncDocumentKey = cadOutcome.DocumentKey ?? targetSession.DocumentKey;
+            targetSession.PendingSyncSpecification = validatedSpec.DeepClone();
+            targetSession.PendingSyncOperationType = operationType;
+            targetSession.PendingSyncInstruction = operationInstruction;
+            targetSession.PendingSyncMeasuredVolume = cadOutcome.MeasuredVolume;
             targetSession.BackendSyncStatus = $"CAD succeeded locally; backend sync pending ({persistRes.ErrorMessage ?? "retry sync"})";
         }
         if (ReferenceEquals(targetSession, _activeSession))
         {
             OnPropertyChanged(nameof(BackendSyncStatusText));
+            OnPropertyChanged(nameof(HasPendingBackendSync));
+            OnPropertyChanged(nameof(CanRetryBackendSync));
         }
 
         IsClarificationRequired = false;
@@ -2016,16 +2449,67 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         return true;
     }
 
+    private async Task<ApiResult<DesignSpecification>> TryRecoverRevisionConflictAsync(
+        DesignSessionState targetSession,
+        ApiResult<DesignSpecification> conflictResult,
+        Func<int, Task<ApiResult<DesignSpecification>>> retryOnceAsync,
+        long requestGenId,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(targetSession.DesignId))
+        {
+            return conflictResult;
+        }
+
+        var detail = await _apiClient.GetDesignAsync(targetSession.DesignId, cancellationToken);
+        if (!IsCurrentRequest(requestGenId) || !detail.IsSuccess || detail.Data is null)
+        {
+            return conflictResult;
+        }
+
+        int backendRev = detail.Data.Design.CurrentRevisionNumber;
+        string? backendHeadId = detail.Data.Design.CurrentRevisionId;
+        bool safeToResyncAndRetry =
+            string.Equals(backendHeadId, targetSession.LastConfirmedRevisionId, StringComparison.Ordinal) ||
+            (backendRev == 0 && string.IsNullOrEmpty(targetSession.LastConfirmedRevisionId));
+
+        targetSession.BackendRevision = backendRev;
+        if (ReferenceEquals(targetSession, _activeSession))
+        {
+            OnPropertyChanged(nameof(DesignRevision));
+        }
+
+        if (!safeToResyncAndRetry)
+        {
+            return new ApiResult<DesignSpecification>(
+                IsSuccess: false,
+                StatusCode: HttpStatusCode.Conflict,
+                Data: null,
+                Error: conflictResult.Error,
+                ErrorMessage: $"Revision conflict: backend committed Rev {backendRev} independently. Your pending correction was preserved; review and resubmit.");
+        }
+
+        StatusMessage = $"Synchronized client revision to backend Rev {backendRev} and retrying...";
+        return await retryOnceAsync(backendRev);
+    }
+
     private void EnterClarificationMode(
         DesignSessionState targetSession,
         DesignSpecification spec,
         string? rawJson)
     {
         targetSession.ActiveSpecification = spec.DeepClone();
+        targetSession.ClarificationAnswerText = string.Empty;
+        if (ReferenceEquals(targetSession, _activeSession))
+        {
+            ClarificationAnswerText = string.Empty;
+        }
         PopulateDesignDisplay(targetSession, spec, rawJson, reloadDraft: true);
 
         WorkflowStage = DesignWorkflowStage.ClarificationRequired;
         CurrentState = SidebarState.ClarificationRequired;
+        ErrorBannerTitle = string.Empty;
+        ValidationErrorsText = string.Empty;
         IsClarificationRequired = true;
         MissingParametersText = spec.MissingParameters.Count > 0
             ? string.Join(", ", spec.MissingParameters)
@@ -2070,8 +2554,11 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         _connectionService.MarkDisconnected(message);
         IsBackendConnected = false;
         BackendStatusText = "Offline";
+        AiProviderSummaryText = "Unavailable (backend offline)";
+        DatabaseSummaryText = "Unavailable (backend offline)";
         CurrentState = SidebarState.BackendDisconnected;
         StatusMessage = message;
+        NotifyUiPresentationChanged();
     }
 
     private bool TryBuildCandidateFromDraft(
@@ -2384,7 +2871,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         DisplayHoleDiameter = FormatDimension(p.HoleDiameter, spec.Units);
         DisplayEdgeOffset = FormatDimension(p.EdgeOffset, spec.Units);
 
-        UpdateShapeEditorVisibility(modelKey, p);
+        UpdateShapeEditorVisibility(session, modelKey, p);
 
         if (reloadDraft)
         {
@@ -2412,7 +2899,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         NotifyActionStatesChanged();
     }
 
-    private void UpdateShapeEditorVisibility(string modelKey, DesignParameters p)
+    private void UpdateShapeEditorVisibility(DesignSessionState session, string modelKey, DesignParameters p)
     {
         ShowLengthWidthFields = modelKey is "rectangular_plate" or "box" or "mounting_plate" or "l_bracket";
         ShowThicknessField = modelKey is "rectangular_plate" or "mounting_plate" or "l_bracket" or "circular_flange" or "flange";
@@ -2421,28 +2908,24 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         ShowMountingHoleFields = modelKey == "mounting_plate";
         ShowFlangeFields = modelKey is "circular_flange" or "flange";
 
+        bool isActive = ReferenceEquals(session, _activeSession);
         if (modelKey == "mounting_plate" && p.HolePositions is { Count: > 0 } holePositions)
         {
-            HasExplicitHolePositions = true;
-            ExplicitHolePositionsSummary = "Explicit hole coordinates (mm): " + string.Join(
-                ", ",
-                holePositions.Select(hp => $"({hp.X:0.##}, {hp.Y:0.##})"));
-            if (ReferenceEquals(targetSessionForCollection(), _activeSession))
+            if (isActive)
             {
-                LoadHoleCoordinateCollection(_activeSession, holePositions);
+                HasExplicitHolePositions = true;
+                ExplicitHolePositionsSummary = "Explicit hole coordinates (mm): " + string.Join(
+                    ", ",
+                    holePositions.Select(hp => $"({hp.X:0.##}, {hp.Y:0.##})"));
+                LoadHoleCoordinateCollection(session, holePositions);
             }
         }
-        else
+        else if (isActive)
         {
             HasExplicitHolePositions = false;
             ExplicitHolePositionsSummary = string.Empty;
-            if (ReferenceEquals(targetSessionForCollection(), _activeSession))
-            {
-                EditableHoleCoordinates.Clear();
-            }
+            EditableHoleCoordinates.Clear();
         }
-
-        DesignSessionState targetSessionForCollection() => _activeSession;
     }
 
     private void LoadHoleCoordinateCollection(DesignSessionState session, IEnumerable<HolePosition> positions)
@@ -2657,6 +3140,8 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             OnPropertyChanged(nameof(WorkflowStageLabel));
             SetProperty(ref _statusMessage, session.StatusMessage, nameof(StatusMessage));
             OnPropertyChanged(nameof(BackendSyncStatusText));
+            OnPropertyChanged(nameof(HasPendingBackendSync));
+            OnPropertyChanged(nameof(CanRetryBackendSync));
 
             DesignSpecification? spec = session.ActiveSpecification ?? session.LastSuccessfulSpecification;
             if (spec is not null)
@@ -2674,6 +3159,13 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
                         idx++;
                     }
                     HasExplicitHolePositions = true;
+                    ExplicitHolePositionsSummary = $"Editing {EditableHoleCoordinates.Count} explicit hole coordinates (mm):";
+                }
+                else
+                {
+                    EditableHoleCoordinates.Clear();
+                    HasExplicitHolePositions = false;
+                    ExplicitHolePositionsSummary = string.Empty;
                 }
             }
             else
@@ -2753,6 +3245,15 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         if (!string.IsNullOrWhiteSpace(documentKey) &&
             !string.Equals(documentKey, _activeSession.DocumentKey, StringComparison.Ordinal))
         {
+            if (_sessions.TryGetValue(documentKey, out DesignSessionState? closedSession) &&
+                closedSession.HasPendingBackendSync)
+            {
+                PluginLogger.Warning(
+                    "DocumentClosed",
+                    $"Closed drawing '{closedSession.DocumentName}' had pending backend synchronization (design={closedSession.DesignId}, op={closedSession.PendingSyncOperationId}).",
+                    operationId: closedSession.PendingSyncOperationId);
+            }
+
             _sessions.Remove(documentKey);
         }
     }
@@ -2760,6 +3261,9 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     private void NotifyActionStatesChanged()
     {
         OnPropertyChanged(nameof(CanGenerate));
+        OnPropertyChanged(nameof(IsIdle));
+        OnPropertyChanged(nameof(CanInterpretSketch));
+        OnPropertyChanged(nameof(CanRemoveSketch));
         OnPropertyChanged(nameof(CanCancel));
         OnPropertyChanged(nameof(CanEditOrRegenerate));
         OnPropertyChanged(nameof(CanDiscardDraftEdits));
@@ -2767,10 +3271,15 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(CanUndoModification));
         OnPropertyChanged(nameof(CanRestoreSelectedRevision));
         OnPropertyChanged(nameof(CanExportSpecification));
+        OnPropertyChanged(nameof(CanExportCadGeometry));
+        OnPropertyChanged(nameof(HasPendingBackendSync));
+        OnPropertyChanged(nameof(CanRetryBackendSync));
+        OnPropertyChanged(nameof(CanLoadSelectedBackendDesign));
         OnPropertyChanged(nameof(HasPendingDraftEdits));
         OnPropertyChanged(nameof(IsReviewPending));
         OnPropertyChanged(nameof(ValidateActionButtonLabel));
         OnPropertyChanged(nameof(HasRevisionHistory));
+        NotifyUiPresentationChanged();
     }
 
     private static string FormatDimension(double? value, string units) =>
@@ -2782,8 +3291,11 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     {
         "mounting_plate" => "Mounting Plate",
         "rectangular_plate" => "Rectangular Plate",
+        "square_plate" => "Square Plate",
+        "circular_plate" => "Circular Plate",
         "box" => "Box",
         "cylinder" => "Cylinder",
+        "hollow_cylinder" => "Hollow Cylinder",
         "l_bracket" => "L-Bracket",
         "circular_flange" => "Circular Flange",
         "unsupported" => "Unsupported",
@@ -2837,6 +3349,8 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         _documentContextProvider.Dispose();
         _activeRequestCts?.Cancel();
         _activeRequestCts?.Dispose();
+        _sketchPreviewImage = null;
+        _sessions.Clear();
         _apiClient.Dispose();
     }
 

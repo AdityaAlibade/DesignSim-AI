@@ -1,0 +1,200 @@
+{
+  "fixture_suite": "day6_geometry_verification_v1",
+  "units": "mm",
+  "tolerance": {
+    "absolute_volume_mm3": 0.01,
+    "relative_volume": 0.00001
+  },
+  "cases": [
+    {
+      "id": "RECT_PLATE_REF",
+      "model_type": "rectangular_plate",
+      "material": "aluminium",
+      "density_kg_m3": 2700,
+      "parameters": { "length": 100, "width": 60, "thickness": 5 },
+      "expected_volume_mm3": 30000.0,
+      "expected_mass_grams": 81.0,
+      "expected_valid": true
+    },
+    {
+      "id": "RECT_PLATE_NON_DEFAULT",
+      "model_type": "rectangular_plate",
+      "material": "aluminium",
+      "density_kg_m3": 2700,
+      "parameters": { "length": 135, "width": 75, "thickness": 7 },
+      "expected_volume_mm3": 70875.0,
+      "expected_mass_grams": 191.3625,
+      "expected_valid": true
+    },
+    {
+      "id": "MOUNTING_PLATE_REF_ALU",
+      "model_type": "mounting_plate",
+      "material": "aluminium",
+      "density_kg_m3": 2700,
+      "parameters": { "length": 100, "width": 60, "thickness": 5, "hole_diameter": 8, "hole_count": 4, "edge_offset": 10 },
+      "expected_hole_centers": [[10, 10], [90, 10], [90, 50], [10, 50]],
+      "expected_volume_mm3": 28994.6903509,
+      "expected_mass_grams": 78.2856639474,
+      "expected_valid": true
+    },
+    {
+      "id": "MOUNTING_PLATE_MOD_THICKNESS_8",
+      "model_type": "mounting_plate",
+      "material": "aluminium",
+      "density_kg_m3": 2700,
+      "parameters": { "length": 100, "width": 60, "thickness": 8, "hole_diameter": 8, "hole_count": 4, "edge_offset": 10 },
+      "expected_volume_mm3": 46391.5045614,
+      "expected_mass_grams": 125.2570623,
+      "expected_valid": true
+    },
+    {
+      "id": "MOUNTING_PLATE_MOD_LENGTH_120",
+      "model_type": "mounting_plate",
+      "material": "aluminium",
+      "density_kg_m3": 2700,
+      "parameters": { "length": 120, "width": 60, "thickness": 5, "hole_diameter": 8, "hole_count": 4, "edge_offset": 10 },
+      "expected_volume_mm3": 34994.6903509,
+      "expected_mass_grams": 94.4856639,
+      "expected_valid": true
+    },
+    {
+      "id": "MOUNTING_PLATE_MOD_WIDTH_75",
+      "model_type": "mounting_plate",
+      "material": "aluminium",
+      "density_kg_m3": 2700,
+      "parameters": { "length": 100, "width": 75, "thickness": 5, "hole_diameter": 8, "hole_count": 4, "edge_offset": 10 },
+      "expected_volume_mm3": 36494.6903509,
+      "expected_mass_grams": 98.5356639,
+      "expected_valid": true
+    },
+    {
+      "id": "MOUNTING_PLATE_MOD_HOLE_DIA_10",
+      "model_type": "mounting_plate",
+      "material": "aluminium",
+      "density_kg_m3": 2700,
+      "parameters": { "length": 100, "width": 60, "thickness": 5, "hole_diameter": 10, "hole_count": 4, "edge_offset": 10 },
+      "expected_volume_mm3": 28429.2036732,
+      "expected_mass_grams": 76.7588499,
+      "expected_valid": true
+    },
+    {
+      "id": "MOUNTING_PLATE_MULTI_L120_T8_STEEL",
+      "model_type": "mounting_plate",
+      "material": "steel",
+      "density_kg_m3": 7850,
+      "parameters": { "length": 120, "width": 60, "thickness": 8, "hole_diameter": 8, "hole_count": 4, "edge_offset": 10 },
+      "expected_volume_mm3": 55991.5045614,
+      "expected_mass_grams": 439.5333108,
+      "expected_valid": true
+    },
+    {
+      "id": "MOUNTING_PLATE_EXPLICIT_HOLES",
+      "model_type": "mounting_plate",
+      "material": "aluminium",
+      "density_kg_m3": 2700,
+      "parameters": {
+        "length": 100, "width": 60, "thickness": 5, "hole_diameter": 8, "hole_count": 4,
+        "hole_positions": [{"x": 15, "y": 15}, {"x": 75, "y": 10}, {"x": 40, "y": 45}, {"x": 85, "y": 45}]
+      },
+      "expected_hole_centers": [[15, 15], [75, 10], [40, 45], [85, 45]],
+      "expected_volume_mm3": 28994.6903509,
+      "expected_mass_grams": 78.2856639474,
+      "expected_valid": true
+    },
+    {
+      "id": "BOX_REF_100X60X40",
+      "model_type": "box",
+      "material": "aluminium",
+      "density_kg_m3": 2700,
+      "parameters": { "length": 100, "width": 60, "height": 40 },
+      "expected_volume_mm3": 240000.0,
+      "expected_mass_grams": 648.0,
+      "expected_valid": true
+    },
+    {
+      "id": "BOX_MOD_HEIGHT_50",
+      "model_type": "box",
+      "material": "aluminium",
+      "density_kg_m3": 2700,
+      "parameters": { "length": 100, "width": 60, "height": 50 },
+      "expected_volume_mm3": 300000.0,
+      "expected_mass_grams": 810.0,
+      "expected_valid": true
+    },
+    {
+      "id": "CYLINDER_REF_R20_H50",
+      "model_type": "cylinder",
+      "material": "aluminium",
+      "density_kg_m3": 2700,
+      "parameters": { "radius": 20, "height": 50 },
+      "expected_volume_mm3": 62831.8530718,
+      "expected_mass_grams": 169.6460033,
+      "expected_valid": true
+    },
+    {
+      "id": "CYLINDER_MOD_H75",
+      "model_type": "cylinder",
+      "material": "aluminium",
+      "density_kg_m3": 2700,
+      "parameters": { "radius": 20, "height": 75 },
+      "expected_volume_mm3": 94247.7796077,
+      "expected_mass_grams": 254.4690049,
+      "expected_valid": true
+    },
+    {
+      "id": "L_BRACKET_REF_80X50X60X5",
+      "model_type": "l_bracket",
+      "material": "aluminium",
+      "density_kg_m3": 2700,
+      "parameters": { "length": 80, "width": 50, "height": 60, "thickness": 5 },
+      "expected_volume_mm3": 33750.0,
+      "expected_mass_grams": 91.125,
+      "expected_valid": true
+    },
+    {
+      "id": "L_BRACKET_MOD_T8",
+      "model_type": "l_bracket",
+      "material": "aluminium",
+      "density_kg_m3": 2700,
+      "parameters": { "length": 80, "width": 50, "height": 60, "thickness": 8 },
+      "expected_volume_mm3": 52800.0,
+      "expected_mass_grams": 142.56,
+      "expected_valid": true
+    },
+    {
+      "id": "CIRCULAR_FLANGE_REF",
+      "model_type": "circular_flange",
+      "material": "aluminium",
+      "density_kg_m3": 2700,
+      "parameters": { "outer_diameter": 100, "inner_diameter": 40, "thickness": 10, "bolt_hole_diameter": 8, "bolt_hole_count": 4, "bolt_circle_diameter": 75 },
+      "expected_hole_centers": [[37.5, 0], [0, 37.5], [-37.5, 0], [0, -37.5]],
+      "expected_volume_mm3": 63962.8264286,
+      "expected_mass_grams": 172.6996314,
+      "expected_valid": true
+    },
+    {
+      "id": "INVALID_HOLE_BOUNDARY_D30_O5",
+      "model_type": "mounting_plate",
+      "material": "aluminium",
+      "parameters": { "length": 100, "width": 60, "thickness": 5, "hole_diameter": 30, "hole_count": 4, "edge_offset": 5 },
+      "expected_valid": false
+    },
+    {
+      "id": "INVALID_HOLE_OVERLAP_20_24",
+      "model_type": "mounting_plate",
+      "material": "aluminium",
+      "parameters": {
+        "length": 100, "width": 60, "thickness": 5, "hole_diameter": 8, "hole_count": 2,
+        "hole_positions": [{"x": 20, "y": 20}, {"x": 24, "y": 20}]
+      },
+      "expected_valid": false
+    },
+    {
+      "id": "INVALID_NEGATIVE_THICKNESS",
+      "model_type": "rectangular_plate",
+      "material": "aluminium",
+      "parameters": { "length": 100, "width": 60, "thickness": -5 },
+      "expected_valid": false
+    }
+  ]
+}

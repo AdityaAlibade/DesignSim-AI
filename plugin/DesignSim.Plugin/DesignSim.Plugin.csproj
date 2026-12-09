@@ -11,6 +11,15 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <None Update="DesignSim.Plugin.config.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="DesignSim.Plugin.config.example.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\DesignSim.Core\DesignSim.Core.csproj" />
     <ProjectReference Include="..\DesignSim.CadEngine\DesignSim.CadEngine.csproj" />
   </ItemGroup>

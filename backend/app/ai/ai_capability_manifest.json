@@ -1,0 +1,65 @@
+{
+  "manifest_version": "day6-v1.0",
+  "project": "DesignSim AI",
+  "component": "AI & Computer Vision Pipeline (Member 3)",
+  "default_provider": "ollama",
+  "default_model": "gemma4:latest",
+  "schema_version": "1.0",
+  "supported_model_types": [
+    "rectangular_plate",
+    "square_plate",
+    "circular_plate",
+    "mounting_plate",
+    "box",
+    "cylinder",
+    "hollow_cylinder",
+    "l_bracket",
+    "circular_flange"
+  ],
+  "providers": {
+    "ollama": {
+      "configured_default": true,
+      "model": "gemma4:latest",
+      "base_url_env": "OLLAMA_BASE_URL",
+      "keep_alive_env": "OLLAMA_KEEP_ALIVE",
+      "default_keep_alive": "10m",
+      "timeout_seconds_default": 60,
+      "capabilities": {
+        "text": true,
+        "structured_json": true,
+        "vision": true,
+        "streaming": true
+      },
+      "cuda_cpu_fallback_enabled": true
+    },
+    "gemini": {
+      "configured_default": false,
+      "requires_env": [
+        "GEMINI_API_KEY",
+        "GEMINI_MODEL"
+      ],
+      "capabilities": {
+        "text": true,
+        "structured_json": true,
+        "vision": true,
+        "streaming": false
+      }
+    },
+    "mock": {
+      "testing_only": true,
+      "capabilities": {
+        "text": true,
+        "structured_json": true,
+        "vision": false,
+        "streaming": false
+      }
+    }
+  },
+  "safety_and_validation_guarantees": [
+    "No arbitrary C#, Python, shell, or AutoCAD command execution",
+    "Strict Length x Width x Thickness positional convention without assuming missing thickness",
+    "Bounding-only pixel hint enforcement in OpenCV (dimensions_extracted_from_pixels=false)",
+    "Bounded JSON repair (max 1 text/mod retry, max 2 vision retries) without dimension fabrication",
+    "Authoritative Pydantic DesignSpecification and deterministic EngineeringValidation enforcement"
+  ]
+}

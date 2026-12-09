@@ -70,7 +70,8 @@ public sealed record CadGenerationOptions(
     int Revision = 1,
     string? DesignId = null,
     bool AllowUnitlessDrawing = true,
-    bool SkipReplacementIfGeometryUnchanged = true);
+    bool SkipReplacementIfGeometryUnchanged = true,
+    string? OperationId = null);
 
 public enum CadExportFormat
 {

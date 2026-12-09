@@ -394,6 +394,29 @@ public sealed class DesignSessionState
     public string? LastConfirmedRevisionId { get; set; }
     public string BackendSyncStatus { get; set; } = "Not synced";
 
+    public bool HasPendingBackendSync { get; set; }
+    public string? PendingSyncConfirmRevisionId { get; set; }
+    public string? PendingSyncOperationId { get; set; }
+    public string? PendingSyncEntityId { get; set; }
+    public string? PendingSyncDocumentKey { get; set; }
+    public DesignSpecification? PendingSyncSpecification { get; set; }
+    public string? PendingSyncOperationType { get; set; }
+    public string? PendingSyncInstruction { get; set; }
+    public double? PendingSyncMeasuredVolume { get; set; }
+
+    public void ClearPendingBackendSync()
+    {
+        HasPendingBackendSync = false;
+        PendingSyncConfirmRevisionId = null;
+        PendingSyncOperationId = null;
+        PendingSyncEntityId = null;
+        PendingSyncDocumentKey = null;
+        PendingSyncSpecification = null;
+        PendingSyncOperationType = null;
+        PendingSyncInstruction = null;
+        PendingSyncMeasuredVolume = null;
+    }
+
     public SidebarState SidebarState { get; set; } = SidebarState.Ready;
     public DesignWorkflowStage WorkflowStage { get; set; } = DesignWorkflowStage.Draft;
     public string StatusMessage { get; set; } = "Plugin initialized. Enter a design prompt or upload a sketch.";
@@ -448,6 +471,7 @@ public sealed class DesignSessionState
         PendingBackendRevisionId = null;
         LastConfirmedRevisionId = null;
         BackendSyncStatus = "Not synced";
+        ClearPendingBackendSync();
         SidebarState = SidebarState.Ready;
         WorkflowStage = DesignWorkflowStage.Draft;
         StatusMessage = "Design context reset. Existing CAD entities in the drawing were preserved.";

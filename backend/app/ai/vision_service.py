@@ -14,7 +14,7 @@ from app.ai.clarification import (
     apply_missing_dimension_checks,
 )
 from app.ai.diagnostics import AIInvocationTrace, emit_ai_diagnostic_log
-from app.ai.image_processing import PreprocessedSketchResult, preprocess_sketch
+from app.ai.image_processing import PreprocessedSketchResult, preprocess_sketch, resize_preserving_aspect
 from app.ai.json_parser import (
     JsonParseError,
     is_unresolved_model_type,
@@ -57,6 +57,7 @@ class VisionInterpretationResult(BaseModel):
     message: str
     warnings: list[str] = Field(default_factory=list)
     parameter_evidence: dict[str, str] = Field(default_factory=dict)
+    repair_attempts: int = 0
     specification: DesignSpecification | None = None
 
 
@@ -168,7 +169,8 @@ class VisionService:
                 ),
             )
 
-        ok, encoded = cv2.imencode(".png", preprocessed.original_bgr)
+        vision_bgr = resize_preserving_aspect(preprocessed.original_bgr, max_dimension=1280)
+        ok, encoded = cv2.imencode(".png", vision_bgr)
         if not ok:
             raise ValueError("Failed to encode preserved original image for vision inference.")
         image_bytes = encoded.tobytes()
@@ -362,6 +364,7 @@ class VisionService:
             message="Sketch validated, preprocessed, and interpreted using vision-capable provider.",
             warnings=all_warnings,
             parameter_evidence=evidence,
+            repair_attempts=repair_attempts,
             specification=spec,
         )
 

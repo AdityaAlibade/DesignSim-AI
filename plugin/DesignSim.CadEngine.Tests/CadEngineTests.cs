@@ -1141,6 +1141,297 @@ public sealed class CadEngineTests
         Assert.IsTrue(sim.EntityExists("doc-1", undoResult.EntityId));
     }
 
+    [TestMethod]
+    public void TestZJ_Day5GeometryFormulasAndSupportedShapes_MatchReferencePrecision()
+    {
+        double plate = GeometryVolumeCalculator.RectangularPlateVolume(100, 60, 5);
+        double box = GeometryVolumeCalculator.BoxVolume(120, 80, 10);
+        double cylR = GeometryVolumeCalculator.CylinderVolume(20, 50);
+        double cylD = GeometryVolumeCalculator.CylinderVolumeFromDiameter(40, 50);
+        double mp4 = GeometryVolumeCalculator.MountingPlateVolume(100, 60, 5, 4, 8);
+        double lBracket = GeometryVolumeCalculator.LBracketVolume(80, 50, 60, 5);
+        double flange4 = GeometryVolumeCalculator.FlangeVolume(100, 40, 10, 4, 8);
+
+        Assert.AreEqual(30_000.0, plate, 1e-4);
+        Assert.AreEqual(96_000.0, box, 1e-4);
+        Assert.AreEqual(62_831.8531, cylR, 1e-4);
+        Assert.AreEqual(cylR, cylD, 1e-6);
+        Assert.AreEqual(28_994.6904, mp4, 1e-4);
+        Assert.AreEqual(33_750.0, lBracket, 1e-4);
+        Assert.AreEqual(63_962.8264, flange4, 1e-4);
+    }
+
+    [TestMethod]
+    public void TestZK_Day5AliasConflictsAndHoleCountZeroExplicit_AreRejectedCleanly()
+    {
+        var mpConflict = MakeSpec("mounting_plate", p =>
+        {
+            p.Length = 100; p.Width = 60; p.Thickness = 5; p.Height = 12;
+            p.HoleCount = 0;
+        });
+        var (mpVal, _) = CadSpecificationMapper.TryMap(mpConflict);
+        Assert.IsFalse(mpVal.IsValid);
+        Assert.AreEqual(CadErrorCodes.ConflictingParameters, mpVal.ErrorCode);
+
+        var cylConflict = MakeSpec("cylinder", p =>
+        {
+            p.Radius = 20; p.Height = 50; p.Thickness = 15;
+        });
+        var (cylVal, _) = CadSpecificationMapper.TryMap(cylConflict);
+        Assert.IsFalse(cylVal.IsValid);
+        Assert.AreEqual(CadErrorCodes.ConflictingParameters, cylVal.ErrorCode);
+
+        var flangeBoreConflict = MakeSpec("circular_flange", p =>
+        {
+            p.OuterDiameter = 100; p.InnerDiameter = 40; p.BoreDiameter = 50; p.Thickness = 10;
+        });
+        var (flangeVal, _) = CadSpecificationMapper.TryMap(flangeBoreConflict);
+        Assert.IsFalse(flangeVal.IsValid);
+        Assert.AreEqual(CadErrorCodes.ConflictingParameters, flangeVal.ErrorCode);
+
+        var directZeroExplicit = new MountingPlateParameters(new Point3D(0, 0, 0), 100, 60, 5, 0, 8, 0)
+        {
+            ExplicitHoles = new[] { new Point2D(25, 30), new Point2D(75, 30) }
+        };
+        Assert.ThrowsException<ArgumentException>(() => HoleLayoutResolver.ResolveMountingPlateHoles(directZeroExplicit));
+    }
+
+    [TestMethod]
+    public void TestZL_Day5SignatureNoiseStabilityPlacementMatrixAndMetadataSanitization()
+    {
+        var clean = MakeSpec("mounting_plate", p =>
+        {
+            p.Length = 100.0; p.Width = 60.0; p.Thickness = 5.0;
+            p.HoleCount = 4; p.HoleDiameter = 8.0; p.EdgeOffset = 10.0;
+        });
+        var noisy = MakeSpec("mounting_plate", p =>
+        {
+            p.Length = 100.00000000000001; p.Width = 59.99999999999999; p.Thickness = 5.0;
+            p.HoleCount = 4; p.HoleDiameter = 8.0; p.EdgeOffset = 10.0;
+        });
+
+        var (_, cleanPlan) = CadSpecificationMapper.TryMap(clean);
+        var (_, noisyPlan) = CadSpecificationMapper.TryMap(noisy);
+        Assert.AreEqual(
+            PlacementValidator.ComputeGeometrySignature(cleanPlan!),
+            PlacementValidator.ComputeGeometrySignature(noisyPlan!));
+
+        // Semicolon in material or designId must not break XData serialization roundtrip
+        string meta = PlacementValidator.SerializePlacementMetadata(
+            new Point3D(50, 30, 2.5),
+            PlacementTransform.Identity,
+            revision: 3,
+            designId: "id;with;semi",
+            material: "6061;T6",
+            geometrySignature: "type=mounting_plate",
+            expectedExtentZ: 5.0);
+        Assert.IsTrue(PlacementValidator.TryParsePlacementMetadata(
+            meta,
+            out _,
+            out _,
+            out int revOut,
+            out string? idOut,
+            out string matOut,
+            out string sigOut,
+            out double bzOut));
+        Assert.AreEqual(3, revOut);
+        Assert.AreEqual("id,with,semi", idOut);
+        Assert.AreEqual("6061,T6", matOut);
+        Assert.AreEqual("type=mounting_plate", sigOut);
+        Assert.AreEqual(5.0, bzOut, 1e-9);
+
+        // Mirrored reflection matrix (det = -1) must be rejected by IsRigidProperTransformMatrix
+        double[] reflectionMatrix =
+        {
+            -1, 0, 0, 0,
+             0, 1, 0, 0,
+             0, 0, 1, 0,
+             0, 0, 0, 1
+        };
+        Assert.IsFalse(PlacementValidator.IsRigidProperTransformMatrix(reflectionMatrix));
+    }
+
+    [TestMethod]
+    public void TestZM_Day5OperationIdDesignIdPreservationAndExportDirectoryGuard()
+    {
+        var customOpts = new CadGenerationOptions(
+            DesignId: "dsgn-day5",
+            OperationId: "op-day5-custom");
+        Assert.AreEqual("op-day5-custom", customOpts.OperationId);
+        Assert.AreEqual("dsgn-day5", customOpts.DesignId);
+
+        string tempDir = Path.Combine(Path.GetTempPath(), $"ds_dir_{Guid.NewGuid():N}.dwg");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var dirBlocked = ExportPathValidator.Validate(tempDir, CadExportFormat.Dwg, overwrite: true);
+            Assert.IsFalse(dirBlocked.IsValid);
+            Assert.AreEqual(CadErrorCodes.ExportFailed, dirBlocked.ErrorCode);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir);
+            }
+        }
+
+        // Verify DrawingUnitValidator rejects Imperial inches and allows Millimeters & Unitless
+        Assert.AreEqual(CadErrorCodes.UnsupportedUnit, DrawingUnitValidator.ValidateUnitName("Inches").ErrorCode);
+        Assert.IsTrue(DrawingUnitValidator.ValidateUnitName("Millimeters").IsValid);
+        Assert.IsTrue(DrawingUnitValidator.ValidateUnitName("Unitless", allowUnitless: true).IsValid);
+        Assert.IsFalse(DrawingUnitValidator.ValidateUnitName("Unitless", allowUnitless: false).IsValid);
+    }
+
+    [TestMethod]
+    public void TestZN_CircularPlateHollowCylinderSquarePlateAndCenterHole_AreMappedAndRejectedCleanly()
+    {
+        // Valid circular plate with central 10mm hole
+        var cpOk = MakeSpec("circular_plate", p =>
+        {
+            p.Diameter = 100; p.Thickness = 5; p.HoleDiameter = 10; p.HoleCount = 1; p.HolePosition = "center";
+        });
+        var (cpVal, cpPlan) = CadSpecificationMapper.TryMap(cpOk);
+        Assert.IsTrue(cpVal.IsValid);
+        Assert.AreEqual(GeometryVolumeCalculator.FlangeVolume(100, 10, 5, 0, 0), cpPlan!.ExpectedVolume, 1e-4);
+
+        // Invalid circular plate: 20mm hole exceeds 10mm diameter
+        var cpBad = MakeSpec("circular_plate", p =>
+        {
+            p.Diameter = 10; p.Thickness = 5; p.HoleDiameter = 20; p.HoleCount = 1;
+        });
+        var (cpBadVal, _) = CadSpecificationMapper.TryMap(cpBad);
+        Assert.IsFalse(cpBadVal.IsValid);
+
+        // Hollow cylinder 80 OD, 40 ID, 50 H
+        var hcOk = MakeSpec("hollow_cylinder", p =>
+        {
+            p.OuterDiameter = 80; p.InnerDiameter = 40; p.Height = 50;
+        });
+        var (hcVal, hcPlan) = CadSpecificationMapper.TryMap(hcOk);
+        Assert.IsTrue(hcVal.IsValid);
+        Assert.AreEqual(GeometryVolumeCalculator.FlangeVolume(80, 40, 50, 0, 0), hcPlan!.ExpectedVolume, 1e-4);
+
+        // Rectangular plate 100x50x5 with central 10mm hole -> routed safely to center hole plan
+        var rpCenter = MakeSpec("rectangular_plate", p =>
+        {
+            p.Length = 100; p.Width = 50; p.Thickness = 5; p.HoleDiameter = 10; p.HoleCount = 1; p.HolePosition = "center";
+        });
+        var (rpVal, rpPlan) = CadSpecificationMapper.TryMap(rpCenter);
+        Assert.IsTrue(rpVal.IsValid);
+        Assert.AreEqual(50.0, rpPlan!.ResolvedHoles![0].X, 1e-6);
+        Assert.AreEqual(25.0, rpPlan.ResolvedHoles[0].Y, 1e-6);
+
+        // Invalid rectangular plate 100x5x3 with central 10mm hole -> rejected cleanly
+        var rpInvalid = MakeSpec("rectangular_plate", p =>
+        {
+            p.Length = 100; p.Width = 5; p.Thickness = 3; p.HoleDiameter = 10; p.HoleCount = 1; p.HolePosition = "center";
+        });
+        var (rpInvalidVal, _) = CadSpecificationMapper.TryMap(rpInvalid);
+        Assert.IsFalse(rpInvalidVal.IsValid);
+    }
+
+    [TestMethod]
+    public void TestZN_Day6IndependentFixtures_ZeroFormulaDuplication_AndPerfBaseline()
+    {
+        string repoRoot = LocateRepoRoot();
+        string fixturePath = Path.Combine(repoRoot, "test-data", "geometry", "day6", "day6_geometry_fixtures.json");
+        Assert.IsTrue(File.Exists(fixturePath), $"Missing fixture file: {fixturePath}");
+
+        using JsonDocument fixtureDoc = JsonDocument.Parse(File.ReadAllText(fixturePath));
+        JsonElement casesEl = fixtureDoc.RootElement.GetProperty("cases");
+        int validatedCount = 0;
+
+        foreach (JsonElement item in casesEl.EnumerateArray())
+        {
+            string id = item.GetProperty("id").GetString()!;
+            string modelType = item.GetProperty("model_type").GetString()!;
+            string material = item.GetProperty("material").GetString() ?? "unspecified";
+            bool expectedValid = item.GetProperty("expected_valid").GetBoolean();
+            DesignParameters p = JsonSerializer.Deserialize<DesignParameters>(item.GetProperty("parameters").GetRawText())!;
+
+            var spec = new DesignSpecification
+            {
+                SchemaVersion = "1.0",
+                Status = "ready",
+                ModelType = modelType,
+                Units = "mm",
+                Material = material,
+                Parameters = p
+            };
+
+            var (validation, plan) = CadSpecificationMapper.TryMap(spec);
+            Assert.AreEqual(expectedValid, validation.IsValid, $"Fixture '{id}' validation mismatch: {validation.ErrorMessage}");
+
+            if (expectedValid)
+            {
+                Assert.IsNotNull(plan, $"Fixture '{id}' produced null plan.");
+                double expectedVol = item.GetProperty("expected_volume_mm3").GetDouble();
+                Assert.IsTrue(
+                    GeometryLimits.IsWithinVerificationVolumeTolerance(plan.ExpectedVolume, expectedVol),
+                    $"Fixture '{id}' volume {plan.ExpectedVolume} deviates from independent expected {expectedVol}");
+
+                if (item.TryGetProperty("density_kg_m3", out JsonElement densityEl) &&
+                    item.TryGetProperty("expected_mass_grams", out JsonElement massEl))
+                {
+                    double density = densityEl.GetDouble();
+                    double massGrams = (plan.ExpectedVolume * density) / 1_000_000.0;
+                    Assert.AreEqual(massEl.GetDouble(), massGrams, 1e-3, $"Fixture '{id}' nominal mass mismatch.");
+                }
+
+                if (item.TryGetProperty("expected_hole_centers", out JsonElement centersEl))
+                {
+                    Assert.IsNotNull(plan.ResolvedHoles, $"Fixture '{id}' expected resolved hole centers.");
+                    int idx = 0;
+                    foreach (JsonElement ptEl in centersEl.EnumerateArray())
+                    {
+                        double ex = ptEl[0].GetDouble();
+                        double ey = ptEl[1].GetDouble();
+                        Assert.AreEqual(ex, plan.ResolvedHoles[idx].X, 1e-6, $"Fixture '{id}' hole[{idx}].X mismatch");
+                        Assert.AreEqual(ey, plan.ResolvedHoles[idx].Y, 1e-6, $"Fixture '{id}' hole[{idx}].Y mismatch");
+                        idx++;
+                    }
+                    Assert.AreEqual(idx, plan.ResolvedHoles.Count, $"Fixture '{id}' hole count mismatch.");
+                }
+            }
+            validatedCount++;
+        }
+
+        Assert.IsTrue(validatedCount >= 18);
+
+        // Microbenchmark host-independent validation + signature preparation (N=200 iterations after warmup)
+        var benchSpec = MakeSpec("mounting_plate", p =>
+        {
+            p.Length = 100; p.Width = 60; p.Thickness = 5;
+            p.HoleDiameter = 8; p.HoleCount = 4; p.EdgeOffset = 10;
+        });
+
+        static (double MinMs, double MedianMs, double P95Ms, double MaxMs) BenchMs(int n, Action fn)
+        {
+            fn();
+            var arr = new double[n];
+            var sw = new System.Diagnostics.Stopwatch();
+            for (int i = 0; i < n; i++)
+            {
+                sw.Restart();
+                fn();
+                sw.Stop();
+                arr[i] = sw.Elapsed.TotalMilliseconds;
+            }
+            Array.Sort(arr);
+            return (arr[0], arr[n / 2], arr[Math.Min(n - 1, (int)Math.Ceiling(n * 0.95) - 1)], arr[n - 1]);
+        }
+
+        var mapStats = BenchMs(200, () => _ = CadSpecificationMapper.TryMap(benchSpec));
+        var (_, benchPlan) = CadSpecificationMapper.TryMap(benchSpec);
+        var sigStats = BenchMs(500, () => _ = PlacementValidator.ComputeGeometrySignature(benchPlan!));
+        Console.WriteLine($"CADENGINE_BENCH_MAP N=200 min={mapStats.MinMs:F4}ms med={mapStats.MedianMs:F4}ms p95={mapStats.P95Ms:F4}ms max={mapStats.MaxMs:F4}ms");
+        Console.WriteLine($"CADENGINE_BENCH_SIG N=500 min={sigStats.MinMs:F4}ms med={sigStats.MedianMs:F4}ms p95={sigStats.P95Ms:F4}ms max={sigStats.MaxMs:F4}ms");
+
+        Assert.IsTrue(mapStats.P95Ms <= 10.0, $"Validation/mapping P95 too slow: {mapStats.P95Ms} ms");
+        Assert.IsTrue(sigStats.P95Ms <= 5.0, $"Signature computation P95 too slow: {sigStats.P95Ms} ms");
+    }
+
     private static string LocateRepoRoot()
     {
         string? dir = AppContext.BaseDirectory;

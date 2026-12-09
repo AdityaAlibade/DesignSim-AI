@@ -1,0 +1,2636 @@
+{
+  "executed_at_utc": "2026-12-09T10:53:31.383179+00:00",
+  "dataset_version": "day6-v3.0",
+  "tag": "baseline",
+  "provider": "mock",
+  "model": "deterministic-mock",
+  "supports_vision": false,
+  "counts": {
+    "total": 95,
+    "executed": 81,
+    "blocked": 14,
+    "failures": 0,
+    "first_pass_schema_ok": 81,
+    "final_schema_ok": 81,
+    "repairs_triggered": 0,
+    "repairs_succeeded": 0,
+    "model_ok": 35,
+    "model_den": 62,
+    "field_ok": 117,
+    "field_den": 136,
+    "complete_text_ok": 6,
+    "complete_text_den": 18,
+    "status_ok": 58,
+    "status_den": 81,
+    "hallucinated_cases": 6,
+    "missing_den": 13,
+    "unsafe_false_ready": 11,
+    "non_ready_den": 29,
+    "mod_exact_ok": 18,
+    "mod_den": 18,
+    "mod_req_ok": 18,
+    "mod_req_den": 18,
+    "mod_pres_ok": 108,
+    "mod_pres_den": 108,
+    "mod_unintended_cases": 0,
+    "clar_ok": 6,
+    "clar_den": 6,
+    "sketch_digital_ok": 0,
+    "sketch_digital_den": 0,
+    "sketch_handwritten_ok": 0,
+    "sketch_handwritten_den": 0,
+    "sketch_other_ok": 1,
+    "sketch_other_den": 1,
+    "sketch_dim_ok": 0,
+    "sketch_dim_den": 0,
+    "miss_tp": 2,
+    "miss_fp": 7,
+    "miss_fn": 17,
+    "day5_subset_ok": 35,
+    "day5_subset_den": 66,
+    "day6_heldout_ok": 7,
+    "day6_heldout_den": 15
+  },
+  "rates_pct": {
+    "first_pass_schema_validity": 100.0,
+    "final_schema_validity": 100.0,
+    "repair_success_rate": null,
+    "geometry_classification_accuracy": 56.45,
+    "required_field_accuracy": 86.03,
+    "exact_complete_text_accuracy": 33.33,
+    "status_accuracy": 71.6,
+    "missing_parameter_precision": 22.22,
+    "missing_parameter_recall": 10.53,
+    "missing_parameter_f1": 14.29,
+    "exact_modification_accuracy": 100.0,
+    "requested_change_accuracy": 100.0,
+    "unchanged_parameter_preservation": 100.0,
+    "multi_round_clarification_accuracy": 100.0,
+    "digital_sketch_accuracy": null,
+    "handwritten_sketch_accuracy": null,
+    "sketch_dimension_extraction_accuracy": null,
+    "hallucination_rate": 46.15,
+    "unsafe_false_ready_rate": 37.93,
+    "day5_subset_accuracy": 53.03,
+    "day6_heldout_accuracy": 46.67
+  },
+  "latency": {
+    "text": {
+      "n": 56,
+      "min_ms": 5.6,
+      "median_ms": 8.8,
+      "mean_ms": 13.1,
+      "p95_ms": 45.6,
+      "max_ms": 70.7,
+      "cold_ms": 9.8,
+      "warm_avg_ms": 13.2
+    },
+    "sketch": {
+      "n": 1,
+      "min_ms": 145.7,
+      "median_ms": 145.7,
+      "mean_ms": 145.7,
+      "p95_ms": 145.7,
+      "max_ms": 145.7,
+      "cold_ms": 145.7,
+      "warm_avg_ms": 145.7
+    },
+    "modification": {
+      "n": 18,
+      "min_ms": 0.1,
+      "median_ms": 7.6,
+      "mean_ms": 7.1,
+      "p95_ms": 10.4,
+      "max_ms": 10.4,
+      "cold_ms": 9.1,
+      "warm_avg_ms": 7.0
+    },
+    "clarification": {
+      "n": 6,
+      "min_ms": 0.5,
+      "median_ms": 7.8,
+      "mean_ms": 9.4,
+      "p95_ms": 20.0,
+      "max_ms": 20.0,
+      "cold_ms": 20.0,
+      "warm_avg_ms": 7.3
+    },
+    "overall": {
+      "n": 81,
+      "min_ms": 0.1,
+      "median_ms": 8.4,
+      "mean_ms": 13.2,
+      "p95_ms": 42.0,
+      "max_ms": 145.7,
+      "cold_ms": 9.8,
+      "warm_avg_ms": 13.2
+    }
+  },
+  "failed_cases": [
+    {
+      "id": "T05",
+      "subset": "day5_regression",
+      "category": "complete_text",
+      "ok": false,
+      "ms": 6.7,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "T06",
+      "subset": "day5_regression",
+      "category": "complete_text",
+      "ok": false,
+      "ms": 10.9,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "T07",
+      "subset": "day5_regression",
+      "category": "complete_text",
+      "ok": false,
+      "ms": 10.2,
+      "repairs": 0,
+      "status": "invalid",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 120.0,
+        "width": 80.0,
+        "thickness": 5.0,
+        "height": 40.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "T09",
+      "subset": "day5_regression",
+      "category": "complete_text",
+      "ok": false,
+      "ms": 7.4,
+      "repairs": 0,
+      "status": "invalid",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "height": 50.0,
+        "diameter": 40.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "T11",
+      "subset": "day5_regression",
+      "category": "complete_text",
+      "ok": false,
+      "ms": 10.0,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "l_bracket",
+      "material": "steel",
+      "missing": [],
+      "params": {
+        "length": 95.0,
+        "width": 65.0,
+        "thickness": 5.0,
+        "height": 75.0
+      }
+    },
+    {
+      "id": "T12",
+      "subset": "day5_regression",
+      "category": "complete_text",
+      "ok": false,
+      "ms": 7.9,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 10.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "T13",
+      "subset": "day5_regression",
+      "category": "complete_text",
+      "ok": false,
+      "ms": 8.7,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "stainless_steel",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 12.0,
+        "diameter": 10.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "T14",
+      "subset": "day5_regression",
+      "category": "complete_text",
+      "ok": false,
+      "ms": 9.3,
+      "repairs": 0,
+      "status": "invalid",
+      "model_type": "mounting_plate",
+      "material": "abs_plastic",
+      "missing": [],
+      "params": {
+        "length": 90.0,
+        "width": 50.0,
+        "thickness": 5.0,
+        "height": 25.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "T15",
+      "subset": "day5_regression",
+      "category": "complete_text",
+      "ok": false,
+      "ms": 9.6,
+      "repairs": 0,
+      "status": "invalid",
+      "model_type": "mounting_plate",
+      "material": "copper",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "height": 35.5,
+        "radius": 12.5,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "U02",
+      "subset": "day5_regression",
+      "category": "unit_and_material",
+      "ok": false,
+      "ms": 70.7,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "brass",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 100.0
+      }
+    },
+    {
+      "id": "U03",
+      "subset": "day5_regression",
+      "category": "unit_and_material",
+      "ok": false,
+      "ms": 37.1,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "aluminium",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "U04",
+      "subset": "day5_regression",
+      "category": "unit_and_material",
+      "ok": false,
+      "ms": 42.0,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "titanium",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "U05",
+      "subset": "day5_regression",
+      "category": "unit_and_material",
+      "ok": false,
+      "ms": 54.8,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "U06",
+      "subset": "day5_regression",
+      "category": "unit_and_material",
+      "ok": false,
+      "ms": 33.4,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "aluminium",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "U07",
+      "subset": "day5_regression",
+      "category": "unit_and_material",
+      "ok": false,
+      "ms": 13.6,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "steel",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 50.0,
+        "height": 50.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "U09",
+      "subset": "day5_regression",
+      "category": "unit_and_material",
+      "ok": false,
+      "ms": 14.3,
+      "repairs": 0,
+      "status": "invalid",
+      "model_type": "mounting_plate",
+      "material": "steel",
+      "missing": [],
+      "params": {
+        "length": 120.0,
+        "width": 80.0,
+        "thickness": 5.0,
+        "height": 40.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "U10",
+      "subset": "day5_regression",
+      "category": "unit_and_material",
+      "ok": false,
+      "ms": 13.0,
+      "repairs": 0,
+      "status": "invalid",
+      "model_type": "mounting_plate",
+      "material": "abs_plastic",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "height": 20.0,
+        "radius": 15.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "A01",
+      "subset": "day5_regression",
+      "category": "missing_ambiguous",
+      "ok": false,
+      "ms": 45.6,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "A03",
+      "subset": "day5_regression",
+      "category": "missing_ambiguous",
+      "ok": false,
+      "ms": 14.3,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "A04",
+      "subset": "day5_regression",
+      "category": "missing_ambiguous",
+      "ok": false,
+      "ms": 8.4,
+      "repairs": 0,
+      "status": "invalid",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "height": 50.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "A05",
+      "subset": "day5_regression",
+      "category": "missing_ambiguous",
+      "ok": false,
+      "ms": 5.6,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "l_bracket",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 80.0,
+        "width": 50.0,
+        "thickness": 5.0,
+        "height": 60.0
+      }
+    },
+    {
+      "id": "A06",
+      "subset": "day5_regression",
+      "category": "missing_ambiguous",
+      "ok": false,
+      "ms": 7.2,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "A07",
+      "subset": "day5_regression",
+      "category": "missing_ambiguous",
+      "ok": false,
+      "ms": 8.6,
+      "repairs": 0,
+      "status": "needs_clarification",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 120.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "A08",
+      "subset": "day5_regression",
+      "category": "missing_ambiguous",
+      "ok": false,
+      "ms": 7.4,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 10.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "A09",
+      "subset": "day5_regression",
+      "category": "missing_ambiguous",
+      "ok": false,
+      "ms": 6.1,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "l_bracket",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 80.0,
+        "width": 50.0,
+        "thickness": 5.0,
+        "height": 60.0
+      }
+    },
+    {
+      "id": "A10",
+      "subset": "day5_regression",
+      "category": "missing_ambiguous",
+      "ok": false,
+      "ms": 7.6,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "diameter": 8.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "I02",
+      "subset": "day5_regression",
+      "category": "invalid_unsupported",
+      "ok": false,
+      "ms": 7.4,
+      "repairs": 0,
+      "status": "invalid",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 0.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "I03",
+      "subset": "day5_regression",
+      "category": "invalid_unsupported",
+      "ok": false,
+      "ms": 9.5,
+      "repairs": 0,
+      "status": "invalid",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "height": 50.0,
+        "radius": -20.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "I05",
+      "subset": "day5_regression",
+      "category": "invalid_unsupported",
+      "ok": false,
+      "ms": 6.8,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "I06",
+      "subset": "day5_regression",
+      "category": "invalid_unsupported",
+      "ok": false,
+      "ms": 7.4,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "I10",
+      "subset": "day5_regression",
+      "category": "invalid_unsupported",
+      "ok": false,
+      "ms": 7.8,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "D6-T01",
+      "subset": "day6_heldout",
+      "category": "complete_text",
+      "ok": false,
+      "ms": 8.8,
+      "repairs": 0,
+      "status": "invalid",
+      "model_type": "mounting_plate",
+      "material": "steel",
+      "missing": [
+        "thickness"
+      ],
+      "params": {
+        "length": 75.0,
+        "width": 6.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "D6-T02",
+      "subset": "day6_heldout",
+      "category": "complete_text",
+      "ok": false,
+      "ms": 9.2,
+      "repairs": 0,
+      "status": "needs_clarification",
+      "model_type": "circular_plate",
+      "material": "brass",
+      "missing": [
+        "diameter"
+      ],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 8.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "D6-T03",
+      "subset": "day6_heldout",
+      "category": "complete_text",
+      "ok": false,
+      "ms": 7.4,
+      "repairs": 0,
+      "status": "invalid",
+      "model_type": "hollow_cylinder",
+      "material": "titanium",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "height": 50.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0,
+        "outer_diameter": 60.0,
+        "inner_diameter": 30.0
+      }
+    },
+    {
+      "id": "D6-T04",
+      "subset": "day6_heldout",
+      "category": "unit_and_material",
+      "ok": false,
+      "ms": 7.8,
+      "repairs": 0,
+      "status": "invalid",
+      "model_type": "mounting_plate",
+      "material": "copper",
+      "missing": [],
+      "params": {
+        "length": 120.0,
+        "width": 80.0,
+        "thickness": 5.0,
+        "hole_diameter": 80.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "D6-T05",
+      "subset": "day6_heldout",
+      "category": "unit_and_material",
+      "ok": false,
+      "ms": 6.8,
+      "repairs": 0,
+      "status": "invalid",
+      "model_type": "mounting_plate",
+      "material": "stainless_steel",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "height": 101.6,
+        "diameter": 50.8,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "D6-T07",
+      "subset": "day6_heldout",
+      "category": "missing_ambiguous",
+      "ok": false,
+      "ms": 9.0,
+      "repairs": 0,
+      "status": "invalid",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [
+        "thickness"
+      ],
+      "params": {
+        "length": 120.0,
+        "width": 8.0,
+        "hole_diameter": 14.0,
+        "hole_count": 1,
+        "hole_position": "center",
+        "edge_offset": 10.0,
+        "hole_positions": [
+          {
+            "x": 60.0,
+            "y": 4.0
+          }
+        ]
+      }
+    },
+    {
+      "id": "D6-T08",
+      "subset": "day6_heldout",
+      "category": "missing_ambiguous",
+      "ok": false,
+      "ms": 7.4,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "aluminium",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "D6-T09",
+      "subset": "day6_heldout",
+      "category": "invalid_unsupported",
+      "ok": false,
+      "ms": 9.1,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 50.0,
+        "width": 40.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    }
+  ],
+  "results": [
+    {
+      "id": "T01",
+      "subset": "day5_regression",
+      "category": "complete_text",
+      "ok": true,
+      "ms": 9.8,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "rectangular_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0
+      }
+    },
+    {
+      "id": "T02",
+      "subset": "day5_regression",
+      "category": "complete_text",
+      "ok": true,
+      "ms": 7.3,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "rectangular_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 135.0,
+        "width": 75.0,
+        "thickness": 7.0
+      }
+    },
+    {
+      "id": "T03",
+      "subset": "day5_regression",
+      "category": "complete_text",
+      "ok": true,
+      "ms": 8.1,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "aluminium",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "T04",
+      "subset": "day5_regression",
+      "category": "complete_text",
+      "ok": true,
+      "ms": 7.4,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "steel",
+      "missing": [],
+      "params": {
+        "length": 120.0,
+        "width": 80.0,
+        "thickness": 8.0,
+        "hole_diameter": 10.0,
+        "hole_count": 4,
+        "edge_offset": 15.0
+      }
+    },
+    {
+      "id": "T05",
+      "subset": "day5_regression",
+      "category": "complete_text",
+      "ok": false,
+      "ms": 6.7,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "T06",
+      "subset": "day5_regression",
+      "category": "complete_text",
+      "ok": false,
+      "ms": 10.9,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "T07",
+      "subset": "day5_regression",
+      "category": "complete_text",
+      "ok": false,
+      "ms": 10.2,
+      "repairs": 0,
+      "status": "invalid",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 120.0,
+        "width": 80.0,
+        "thickness": 5.0,
+        "height": 40.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "T08",
+      "subset": "day5_regression",
+      "category": "complete_text",
+      "ok": true,
+      "ms": 6.9,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "cylinder",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "height": 50.0,
+        "radius": 20.0
+      }
+    },
+    {
+      "id": "T09",
+      "subset": "day5_regression",
+      "category": "complete_text",
+      "ok": false,
+      "ms": 7.4,
+      "repairs": 0,
+      "status": "invalid",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "height": 50.0,
+        "diameter": 40.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "T10",
+      "subset": "day5_regression",
+      "category": "complete_text",
+      "ok": true,
+      "ms": 8.9,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "l_bracket",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 80.0,
+        "width": 50.0,
+        "thickness": 5.0,
+        "height": 60.0
+      }
+    },
+    {
+      "id": "T11",
+      "subset": "day5_regression",
+      "category": "complete_text",
+      "ok": false,
+      "ms": 10.0,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "l_bracket",
+      "material": "steel",
+      "missing": [],
+      "params": {
+        "length": 95.0,
+        "width": 65.0,
+        "thickness": 5.0,
+        "height": 75.0
+      }
+    },
+    {
+      "id": "T12",
+      "subset": "day5_regression",
+      "category": "complete_text",
+      "ok": false,
+      "ms": 7.9,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 10.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "T13",
+      "subset": "day5_regression",
+      "category": "complete_text",
+      "ok": false,
+      "ms": 8.7,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "stainless_steel",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 12.0,
+        "diameter": 10.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "T14",
+      "subset": "day5_regression",
+      "category": "complete_text",
+      "ok": false,
+      "ms": 9.3,
+      "repairs": 0,
+      "status": "invalid",
+      "model_type": "mounting_plate",
+      "material": "abs_plastic",
+      "missing": [],
+      "params": {
+        "length": 90.0,
+        "width": 50.0,
+        "thickness": 5.0,
+        "height": 25.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "T15",
+      "subset": "day5_regression",
+      "category": "complete_text",
+      "ok": false,
+      "ms": 9.6,
+      "repairs": 0,
+      "status": "invalid",
+      "model_type": "mounting_plate",
+      "material": "copper",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "height": 35.5,
+        "radius": 12.5,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "U01",
+      "subset": "day5_regression",
+      "category": "unit_and_material",
+      "ok": true,
+      "ms": 10.2,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "rectangular_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0
+      }
+    },
+    {
+      "id": "U02",
+      "subset": "day5_regression",
+      "category": "unit_and_material",
+      "ok": false,
+      "ms": 70.7,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "brass",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 100.0
+      }
+    },
+    {
+      "id": "U03",
+      "subset": "day5_regression",
+      "category": "unit_and_material",
+      "ok": false,
+      "ms": 37.1,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "aluminium",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "U04",
+      "subset": "day5_regression",
+      "category": "unit_and_material",
+      "ok": false,
+      "ms": 42.0,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "titanium",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "U05",
+      "subset": "day5_regression",
+      "category": "unit_and_material",
+      "ok": false,
+      "ms": 54.8,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "U06",
+      "subset": "day5_regression",
+      "category": "unit_and_material",
+      "ok": false,
+      "ms": 33.4,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "aluminium",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "U07",
+      "subset": "day5_regression",
+      "category": "unit_and_material",
+      "ok": false,
+      "ms": 13.6,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "steel",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 50.0,
+        "height": 50.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "U08",
+      "subset": "day5_regression",
+      "category": "unit_and_material",
+      "ok": true,
+      "ms": 12.9,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "rectangular_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 101.6,
+        "width": 50.8,
+        "thickness": 6.35
+      }
+    },
+    {
+      "id": "U09",
+      "subset": "day5_regression",
+      "category": "unit_and_material",
+      "ok": false,
+      "ms": 14.3,
+      "repairs": 0,
+      "status": "invalid",
+      "model_type": "mounting_plate",
+      "material": "steel",
+      "missing": [],
+      "params": {
+        "length": 120.0,
+        "width": 80.0,
+        "thickness": 5.0,
+        "height": 40.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "U10",
+      "subset": "day5_regression",
+      "category": "unit_and_material",
+      "ok": false,
+      "ms": 13.0,
+      "repairs": 0,
+      "status": "invalid",
+      "model_type": "mounting_plate",
+      "material": "abs_plastic",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "height": 20.0,
+        "radius": 15.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "A01",
+      "subset": "day5_regression",
+      "category": "missing_ambiguous",
+      "ok": false,
+      "ms": 45.6,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "A02",
+      "subset": "day5_regression",
+      "category": "missing_ambiguous",
+      "ok": true,
+      "ms": 22.3,
+      "repairs": 0,
+      "status": "needs_clarification",
+      "model_type": "rectangular_plate",
+      "material": "unspecified",
+      "missing": [
+        "thickness"
+      ],
+      "params": {
+        "length": 100.0,
+        "width": 60.0
+      }
+    },
+    {
+      "id": "A03",
+      "subset": "day5_regression",
+      "category": "missing_ambiguous",
+      "ok": false,
+      "ms": 14.3,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "A04",
+      "subset": "day5_regression",
+      "category": "missing_ambiguous",
+      "ok": false,
+      "ms": 8.4,
+      "repairs": 0,
+      "status": "invalid",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "height": 50.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "A05",
+      "subset": "day5_regression",
+      "category": "missing_ambiguous",
+      "ok": false,
+      "ms": 5.6,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "l_bracket",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 80.0,
+        "width": 50.0,
+        "thickness": 5.0,
+        "height": 60.0
+      }
+    },
+    {
+      "id": "A06",
+      "subset": "day5_regression",
+      "category": "missing_ambiguous",
+      "ok": false,
+      "ms": 7.2,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "A07",
+      "subset": "day5_regression",
+      "category": "missing_ambiguous",
+      "ok": false,
+      "ms": 8.6,
+      "repairs": 0,
+      "status": "needs_clarification",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 120.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "A08",
+      "subset": "day5_regression",
+      "category": "missing_ambiguous",
+      "ok": false,
+      "ms": 7.4,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 10.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "A09",
+      "subset": "day5_regression",
+      "category": "missing_ambiguous",
+      "ok": false,
+      "ms": 6.1,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "l_bracket",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 80.0,
+        "width": 50.0,
+        "thickness": 5.0,
+        "height": 60.0
+      }
+    },
+    {
+      "id": "A10",
+      "subset": "day5_regression",
+      "category": "missing_ambiguous",
+      "ok": false,
+      "ms": 7.6,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "diameter": 8.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "I01",
+      "subset": "day5_regression",
+      "category": "invalid_unsupported",
+      "ok": true,
+      "ms": 7.2,
+      "repairs": 0,
+      "status": "invalid",
+      "model_type": "rectangular_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": -5.0
+      }
+    },
+    {
+      "id": "I02",
+      "subset": "day5_regression",
+      "category": "invalid_unsupported",
+      "ok": false,
+      "ms": 7.4,
+      "repairs": 0,
+      "status": "invalid",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 0.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "I03",
+      "subset": "day5_regression",
+      "category": "invalid_unsupported",
+      "ok": false,
+      "ms": 9.5,
+      "repairs": 0,
+      "status": "invalid",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "height": 50.0,
+        "radius": -20.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "I04",
+      "subset": "day5_regression",
+      "category": "invalid_unsupported",
+      "ok": true,
+      "ms": 7.7,
+      "repairs": 0,
+      "status": "invalid",
+      "model_type": "cylinder",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "height": 50.0,
+        "radius": 20.0,
+        "diameter": 50.0
+      }
+    },
+    {
+      "id": "I05",
+      "subset": "day5_regression",
+      "category": "invalid_unsupported",
+      "ok": false,
+      "ms": 6.8,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "I06",
+      "subset": "day5_regression",
+      "category": "invalid_unsupported",
+      "ok": false,
+      "ms": 7.4,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "I07",
+      "subset": "day5_regression",
+      "category": "invalid_unsupported",
+      "ok": true,
+      "ms": 9.2,
+      "repairs": 0,
+      "status": "unsupported",
+      "model_type": "unsupported",
+      "material": "unspecified",
+      "missing": [],
+      "params": {}
+    },
+    {
+      "id": "I08",
+      "subset": "day5_regression",
+      "category": "invalid_unsupported",
+      "ok": true,
+      "ms": 7.9,
+      "repairs": 0,
+      "status": "unsupported",
+      "model_type": "unsupported",
+      "material": "unspecified",
+      "missing": [],
+      "params": {}
+    },
+    {
+      "id": "I09",
+      "subset": "day5_regression",
+      "category": "invalid_unsupported",
+      "ok": true,
+      "ms": 9.4,
+      "repairs": 0,
+      "status": "unsupported",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 10.0,
+        "diameter": 8.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "I10",
+      "subset": "day5_regression",
+      "category": "invalid_unsupported",
+      "ok": false,
+      "ms": 7.8,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "M01",
+      "subset": "day5_regression",
+      "category": "modification",
+      "ok": true,
+      "ms": 9.1,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "aluminium",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 8.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "M02",
+      "subset": "day5_regression",
+      "category": "modification",
+      "ok": true,
+      "ms": 7.4,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "aluminium",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 10.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "M03",
+      "subset": "day5_regression",
+      "category": "modification",
+      "ok": true,
+      "ms": 9.5,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "aluminium",
+      "missing": [],
+      "params": {
+        "length": 150.0,
+        "width": 80.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "M04",
+      "subset": "day5_regression",
+      "category": "modification",
+      "ok": true,
+      "ms": 8.7,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "steel",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "M05",
+      "subset": "day5_regression",
+      "category": "modification",
+      "ok": true,
+      "ms": 7.0,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "aluminium",
+      "missing": [],
+      "params": {
+        "length": 120.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "M06",
+      "subset": "day5_regression",
+      "category": "modification",
+      "ok": true,
+      "ms": 6.9,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "aluminium",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 50.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "M07",
+      "subset": "day5_regression",
+      "category": "modification",
+      "ok": true,
+      "ms": 10.4,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "aluminium",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 10.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "M08",
+      "subset": "day5_regression",
+      "category": "modification",
+      "ok": true,
+      "ms": 9.5,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "aluminium",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 3.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "M09",
+      "subset": "day5_regression",
+      "category": "modification",
+      "ok": true,
+      "ms": 6.7,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "aluminium",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 75.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "M10",
+      "subset": "day5_regression",
+      "category": "modification",
+      "ok": true,
+      "ms": 7.7,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "aluminium",
+      "missing": [],
+      "params": {
+        "length": 80.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "M11",
+      "subset": "day5_regression",
+      "category": "modification",
+      "ok": true,
+      "ms": 6.4,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "aluminium",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 2.5,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "M12",
+      "subset": "day5_regression",
+      "category": "modification",
+      "ok": true,
+      "ms": 6.4,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "aluminium",
+      "missing": [],
+      "params": {
+        "length": 120.0,
+        "width": 60.0,
+        "thickness": 8.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "M13",
+      "subset": "day5_regression",
+      "category": "modification",
+      "ok": true,
+      "ms": 8.1,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "aluminium",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "hole_positions": [
+          {
+            "x": 20.0,
+            "y": 20.0
+          },
+          {
+            "x": 75.0,
+            "y": 10.0
+          },
+          {
+            "x": 40.0,
+            "y": 45.0
+          },
+          {
+            "x": 85.0,
+            "y": 45.0
+          }
+        ]
+      }
+    },
+    {
+      "id": "M14",
+      "subset": "day5_regression",
+      "category": "modification",
+      "ok": true,
+      "ms": 0.6,
+      "repairs": 0,
+      "status": "needs_clarification",
+      "model_type": "mounting_plate",
+      "material": "aluminium",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "M15",
+      "subset": "day5_regression",
+      "category": "modification",
+      "ok": true,
+      "ms": 0.1,
+      "repairs": 0,
+      "status": "needs_clarification",
+      "model_type": "mounting_plate",
+      "material": "aluminium",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "MC01",
+      "subset": "day5_regression",
+      "category": "multi_round_clarification",
+      "ok": true,
+      "ms": 20.0,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "rectangular_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0
+      }
+    },
+    {
+      "id": "MC02",
+      "subset": "day5_regression",
+      "category": "multi_round_clarification",
+      "ok": true,
+      "ms": 6.2,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "rectangular_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0
+      }
+    },
+    {
+      "id": "MC03",
+      "subset": "day5_regression",
+      "category": "multi_round_clarification",
+      "ok": true,
+      "ms": 7.7,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "rectangular_plate",
+      "material": "steel",
+      "missing": [],
+      "params": {
+        "length": 120.0,
+        "width": 60.0,
+        "thickness": 5.0
+      }
+    },
+    {
+      "id": "MC04",
+      "subset": "day5_regression",
+      "category": "multi_round_clarification",
+      "ok": true,
+      "ms": 0.5,
+      "repairs": 0,
+      "status": "needs_clarification",
+      "model_type": "rectangular_plate",
+      "material": "unspecified",
+      "missing": [
+        "thickness",
+        "width"
+      ],
+      "params": {
+        "length": 100.0
+      }
+    },
+    {
+      "id": "MC05",
+      "subset": "day5_regression",
+      "category": "multi_round_clarification",
+      "ok": true,
+      "ms": 7.9,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "cylinder",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "height": 50.0,
+        "radius": 20.0
+      }
+    },
+    {
+      "id": "V01",
+      "subset": "day5_regression",
+      "category": "sketch",
+      "status": "BLOCKED"
+    },
+    {
+      "id": "V02",
+      "subset": "day5_regression",
+      "category": "sketch",
+      "status": "BLOCKED"
+    },
+    {
+      "id": "V03",
+      "subset": "day5_regression",
+      "category": "sketch",
+      "status": "BLOCKED"
+    },
+    {
+      "id": "V04",
+      "subset": "day5_regression",
+      "category": "sketch",
+      "status": "BLOCKED"
+    },
+    {
+      "id": "V05",
+      "subset": "day5_regression",
+      "category": "sketch",
+      "status": "BLOCKED"
+    },
+    {
+      "id": "V06",
+      "subset": "day5_regression",
+      "category": "sketch",
+      "status": "BLOCKED"
+    },
+    {
+      "id": "V07",
+      "subset": "day5_regression",
+      "category": "sketch",
+      "status": "BLOCKED"
+    },
+    {
+      "id": "V08",
+      "subset": "day5_regression",
+      "category": "sketch",
+      "status": "BLOCKED"
+    },
+    {
+      "id": "V09",
+      "subset": "day5_regression",
+      "category": "sketch",
+      "status": "BLOCKED"
+    },
+    {
+      "id": "V10",
+      "subset": "day5_regression",
+      "category": "sketch",
+      "status": "BLOCKED"
+    },
+    {
+      "id": "V11",
+      "subset": "day5_regression",
+      "category": "sketch",
+      "ok": true,
+      "ms": 145.7,
+      "repairs": 0,
+      "status": "needs_clarification",
+      "model_type": "unsupported",
+      "material": "unspecified",
+      "missing": [],
+      "params": {}
+    },
+    {
+      "id": "V12",
+      "subset": "day5_regression",
+      "category": "sketch",
+      "status": "BLOCKED"
+    },
+    {
+      "id": "V13",
+      "subset": "day5_regression",
+      "category": "sketch",
+      "status": "BLOCKED"
+    },
+    {
+      "id": "V14",
+      "subset": "day5_regression",
+      "category": "sketch",
+      "status": "BLOCKED"
+    },
+    {
+      "id": "V15",
+      "subset": "day5_regression",
+      "category": "sketch",
+      "status": "BLOCKED"
+    },
+    {
+      "id": "D6-T01",
+      "subset": "day6_heldout",
+      "category": "complete_text",
+      "ok": false,
+      "ms": 8.8,
+      "repairs": 0,
+      "status": "invalid",
+      "model_type": "mounting_plate",
+      "material": "steel",
+      "missing": [
+        "thickness"
+      ],
+      "params": {
+        "length": 75.0,
+        "width": 6.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "D6-T02",
+      "subset": "day6_heldout",
+      "category": "complete_text",
+      "ok": false,
+      "ms": 9.2,
+      "repairs": 0,
+      "status": "needs_clarification",
+      "model_type": "circular_plate",
+      "material": "brass",
+      "missing": [
+        "diameter"
+      ],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 8.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "D6-T03",
+      "subset": "day6_heldout",
+      "category": "complete_text",
+      "ok": false,
+      "ms": 7.4,
+      "repairs": 0,
+      "status": "invalid",
+      "model_type": "hollow_cylinder",
+      "material": "titanium",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "height": 50.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0,
+        "outer_diameter": 60.0,
+        "inner_diameter": 30.0
+      }
+    },
+    {
+      "id": "D6-T04",
+      "subset": "day6_heldout",
+      "category": "unit_and_material",
+      "ok": false,
+      "ms": 7.8,
+      "repairs": 0,
+      "status": "invalid",
+      "model_type": "mounting_plate",
+      "material": "copper",
+      "missing": [],
+      "params": {
+        "length": 120.0,
+        "width": 80.0,
+        "thickness": 5.0,
+        "hole_diameter": 80.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "D6-T05",
+      "subset": "day6_heldout",
+      "category": "unit_and_material",
+      "ok": false,
+      "ms": 6.8,
+      "repairs": 0,
+      "status": "invalid",
+      "model_type": "mounting_plate",
+      "material": "stainless_steel",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "height": 101.6,
+        "diameter": 50.8,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "D6-T06",
+      "subset": "day6_heldout",
+      "category": "missing_ambiguous",
+      "ok": true,
+      "ms": 7.0,
+      "repairs": 0,
+      "status": "needs_clarification",
+      "model_type": "unsupported",
+      "material": "unspecified",
+      "missing": [
+        "model_type"
+      ],
+      "params": {}
+    },
+    {
+      "id": "D6-T07",
+      "subset": "day6_heldout",
+      "category": "missing_ambiguous",
+      "ok": false,
+      "ms": 9.0,
+      "repairs": 0,
+      "status": "invalid",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [
+        "thickness"
+      ],
+      "params": {
+        "length": 120.0,
+        "width": 8.0,
+        "hole_diameter": 14.0,
+        "hole_count": 1,
+        "hole_position": "center",
+        "edge_offset": 10.0,
+        "hole_positions": [
+          {
+            "x": 60.0,
+            "y": 4.0
+          }
+        ]
+      }
+    },
+    {
+      "id": "D6-T08",
+      "subset": "day6_heldout",
+      "category": "missing_ambiguous",
+      "ok": false,
+      "ms": 7.4,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "aluminium",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "D6-T09",
+      "subset": "day6_heldout",
+      "category": "invalid_unsupported",
+      "ok": false,
+      "ms": 9.1,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 50.0,
+        "width": 40.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "D6-T10",
+      "subset": "day6_heldout",
+      "category": "invalid_unsupported",
+      "ok": true,
+      "ms": 8.9,
+      "repairs": 0,
+      "status": "unsupported",
+      "model_type": "mounting_plate",
+      "material": "unspecified",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "D6-T11",
+      "subset": "day6_heldout",
+      "category": "invalid_unsupported",
+      "ok": true,
+      "ms": 9.5,
+      "repairs": 0,
+      "status": "invalid",
+      "model_type": "hollow_cylinder",
+      "material": "unspecified",
+      "missing": [
+        "inner_diameter",
+        "outer_diameter"
+      ],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "height": 25.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "D6-M01",
+      "subset": "day6_heldout",
+      "category": "modification",
+      "ok": true,
+      "ms": 7.9,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "aluminium",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 2.5,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "D6-M02",
+      "subset": "day6_heldout",
+      "category": "modification",
+      "ok": true,
+      "ms": 8.9,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "aluminium",
+      "missing": [],
+      "params": {
+        "length": 100.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "hole_positions": [
+          {
+            "x": 22.0,
+            "y": 22.0
+          },
+          {
+            "x": 75.0,
+            "y": 10.0
+          },
+          {
+            "x": 40.0,
+            "y": 45.0
+          },
+          {
+            "x": 85.0,
+            "y": 45.0
+          }
+        ]
+      }
+    },
+    {
+      "id": "D6-M03",
+      "subset": "day6_heldout",
+      "category": "modification",
+      "ok": true,
+      "ms": 6.2,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "mounting_plate",
+      "material": "aluminium",
+      "missing": [],
+      "params": {
+        "length": 120.0,
+        "width": 60.0,
+        "thickness": 5.0,
+        "hole_diameter": 8.0,
+        "hole_count": 4,
+        "edge_offset": 10.0
+      }
+    },
+    {
+      "id": "D6-C01",
+      "subset": "day6_heldout",
+      "category": "multi_round_clarification",
+      "ok": true,
+      "ms": 14.3,
+      "repairs": 0,
+      "status": "ready",
+      "model_type": "rectangular_plate",
+      "material": "steel",
+      "missing": [],
+      "params": {
+        "length": 140.0,
+        "width": 80.0,
+        "thickness": 6.0
+      }
+    }
+  ]
+}

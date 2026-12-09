@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     gemini_model: str = Field(default="")
     ollama_base_url: str = Field(default="http://127.0.0.1:11434")
     ollama_model: str = Field(default="")
+    ollama_keep_alive: str = Field(default="10m")
     ai_timeout_seconds: int = Field(default=60, ge=1, le=600)
     ai_debug_logging: bool = Field(default=False)
 

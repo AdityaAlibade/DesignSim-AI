@@ -130,9 +130,38 @@ def analyze_design(spec: DesignSpecification) -> AnalysisResponse:
             f"Flange OD={od:.2f} mm, bore ID={id_val:.2f} mm, thickness={thk:.2f} mm, bolt holes={bolt_count}."
         )
 
-    elif normalized.model_type in ("rectangular_plate", "box", "mounting_plate"):
-        length = float(p.length or 0.0)
-        width = float(p.width or 0.0)
+    elif normalized.model_type == "hollow_cylinder":
+        od = float(p.outer_diameter or 0.0)
+        id_val = float(p.inner_diameter if p.inner_diameter is not None else (p.bore_diameter or 0.0))
+        height = float(p.height or 0.0)
+        area_mm2 = circular_area_mm2(od / 2.0) - circular_area_mm2(id_val / 2.0)
+        area_meaning = "Hollow cylinder annular cross-sectional area"
+        gross_vol, removed_vol, net_vol = flange_net_volume_mm3(
+            outer_diameter=od,
+            inner_diameter=id_val,
+            thickness=height,
+            bolt_hole_count=0,
+            bolt_hole_diameter=0.0,
+        )
+        assumptions.append(f"Hollow cylinder OD={od:.2f} mm, ID={id_val:.2f} mm, H={height:.2f} mm.")
+
+    elif normalized.model_type == "circular_plate":
+        dia = float(p.diameter if p.diameter is not None else (p.outer_diameter if p.outer_diameter is not None else 2.0 * (p.radius or 0.0)))
+        thk = float(p.thickness or 0.0)
+        hole_dia = float(p.hole_diameter if p.hole_diameter is not None else (p.inner_diameter if p.inner_diameter is not None else (p.bore_diameter or 0.0)))
+        outer_area = circular_area_mm2(dia / 2.0)
+        area_mm2 = outer_area - (circular_area_mm2(hole_dia / 2.0) if hole_dia > 0 else 0.0)
+        area_meaning = "Circular plate top surface area"
+        gross_vol = cylinder_volume_mm3(dia / 2.0, thk)
+        removed_vol = cylinder_volume_mm3(hole_dia / 2.0, thk) if hole_dia > 0 else 0.0
+        net_vol = gross_vol - removed_vol
+        assumptions.append(
+            f"Circular plate D={dia:.2f} mm, t={thk:.2f} mm" + (f", central hole D={hole_dia:.2f} mm." if hole_dia > 0 else ".")
+        )
+
+    elif normalized.model_type in ("rectangular_plate", "square_plate", "box", "mounting_plate"):
+        length = float(p.length if p.length is not None else (p.side or 0.0))
+        width = float(p.width if p.width is not None else length)
         z_dim = (
             float(p.height if p.height is not None else (p.thickness or 0.0))
             if normalized.model_type == "box"
@@ -145,9 +174,9 @@ def analyze_design(spec: DesignSpecification) -> AnalysisResponse:
         hole_count = int(
             p.hole_count
             if p.hole_count is not None
-            else (len(p.hole_positions) if p.hole_positions else 0)
+            else (len(p.hole_positions) if p.hole_positions else (1 if p.hole_diameter is not None and normalized.model_type != "box" else 0))
         )
-        if normalized.model_type == "mounting_plate" and hole_count > 0 and p.hole_diameter is not None:
+        if normalized.model_type in ("mounting_plate", "rectangular_plate", "square_plate") and hole_count > 0 and p.hole_diameter is not None:
             removed_vol = through_hole_removed_volume_mm3(
                 float(p.hole_diameter),
                 z_dim,

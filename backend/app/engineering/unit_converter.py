@@ -13,6 +13,7 @@ UNIT_TO_MM_FACTOR: dict[str, float] = {
 LINEAR_DIMENSION_FIELDS = (
     "length",
     "width",
+    "side",
     "thickness",
     "height",
     "radius",

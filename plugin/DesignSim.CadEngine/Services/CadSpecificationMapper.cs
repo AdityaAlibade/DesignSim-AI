@@ -56,11 +56,20 @@ public static class CadSpecificationMapper
                 case "box":
                     return MapPlateOrBox(normalizedModelType, p, warnings);
 
+                case "square_plate":
+                    return MapSquarePlate(p, warnings);
+
+                case "circular_plate":
+                    return MapCircularPlate(p, warnings);
+
                 case "mounting_plate":
                     return MapMountingPlate(p, warnings);
 
                 case "cylinder":
                     return MapCylinder(p, warnings);
+
+                case "hollow_cylinder":
+                    return MapHollowCylinder(p, warnings);
 
                 case "l_bracket":
                     return MapLBracket(p, warnings);
@@ -103,23 +112,17 @@ public static class CadSpecificationMapper
         DesignParameters p,
         List<string> warnings)
     {
-        double? heightOrThickness = p.Thickness ?? p.Height;
+        if (!TryResolveConsistentDouble(p.Thickness, p.Height, "thickness", "height", out double? heightOrThickness, out var conflict))
+        {
+            return (conflict!, null);
+        }
+
         if (p.Length is not double length || p.Width is not double width || heightOrThickness is not double zDim)
         {
             return (
                 GeometryValidationResult.Fail(
                     CadErrorCodes.MissingParameters,
                     $"'{normalizedModelType}' requires length, width, and thickness (or height) in mm."),
-                null);
-        }
-
-        if (p.Thickness.HasValue && p.Height.HasValue &&
-            Math.Abs(p.Thickness.Value - p.Height.Value) > GeometryLimits.ToleranceMm)
-        {
-            return (
-                GeometryValidationResult.Fail(
-                    CadErrorCodes.ConflictingParameters,
-                    $"Conflicting dimensions: thickness={p.Thickness.Value} mm conflicts with height={p.Height.Value} mm."),
                 null);
         }
 
@@ -146,6 +149,12 @@ public static class CadSpecificationMapper
                 new CadGenerationPlan(CadModelKind.Box, "box", expectedVolume, warnings, dims, Box: box));
         }
 
+        if ((p.HoleCount ?? 0) > 0 || p.HoleDiameter.HasValue || p.HolePositions is { Count: > 0 } ||
+            string.Equals(p.HolePosition?.Trim(), "center", StringComparison.OrdinalIgnoreCase))
+        {
+            return MapMountingPlate(p, warnings);
+        }
+
         var plate = new RectangularPlateParameters(origin, length, width, zDim);
         GeometryValidator.ValidateRectangularPlate(plate);
         return (
@@ -153,11 +162,162 @@ public static class CadSpecificationMapper
             new CadGenerationPlan(CadModelKind.RectangularPlate, "rectangular_plate", expectedVolume, warnings, dims, RectangularPlate: plate));
     }
 
+    private static (GeometryValidationResult, CadGenerationPlan?) MapSquarePlate(
+        DesignParameters p,
+        List<string> warnings)
+    {
+        if (!TryResolveConsistentDouble(p.Length, p.Width, "length", "width", out double? lw, out var lwConflict))
+        {
+            return (lwConflict!, null);
+        }
+        if (!TryResolveConsistentDouble(p.Side, lw, "side", "length", out double? sideOpt, out var sideConflict))
+        {
+            return (sideConflict!, null);
+        }
+        if (!TryResolveConsistentDouble(p.Thickness, p.Height, "thickness", "height", out double? thkOpt, out var thkConflict))
+        {
+            return (thkConflict!, null);
+        }
+        if (sideOpt is not double side || thkOpt is not double thk)
+        {
+            return (
+                GeometryValidationResult.Fail(
+                    CadErrorCodes.MissingParameters,
+                    "'square_plate' requires side (or length) and thickness in mm."),
+                null);
+        }
+
+        var normalizedParams = p.DeepClone();
+        normalizedParams.Length = side;
+        normalizedParams.Width = side;
+        normalizedParams.Thickness = thk;
+        return MapPlateOrBox("rectangular_plate", normalizedParams, warnings);
+    }
+
+    private static (GeometryValidationResult, CadGenerationPlan?) MapCircularPlate(
+        DesignParameters p,
+        List<string> warnings)
+    {
+        if (!TryResolveConsistentDouble(p.Thickness, p.Height, "thickness", "height", out double? thkOpt, out var thkConflict))
+        {
+            return (thkConflict!, null);
+        }
+        if (!TryResolveConsistentDouble(p.OuterDiameter, p.Diameter, "outer_diameter", "diameter", out double? diaOpt, out var diaConflict))
+        {
+            return (diaConflict!, null);
+        }
+        double? radiusOrDia = diaOpt ?? (p.Radius.HasValue ? p.Radius.Value * 2.0 : null);
+        if (radiusOrDia is not double plateDia || thkOpt is not double thickness)
+        {
+            return (
+                GeometryValidationResult.Fail(
+                    CadErrorCodes.MissingParameters,
+                    "'circular_plate' requires diameter (or radius) and thickness in mm."),
+                null);
+        }
+        if (p.Radius.HasValue && diaOpt.HasValue && Math.Abs(diaOpt.Value - 2.0 * p.Radius.Value) > GeometryLimits.ToleranceMm)
+        {
+            return (
+                GeometryValidationResult.Fail(
+                    CadErrorCodes.ConflictingParameters,
+                    $"Conflicting dimensions: radius={p.Radius.Value} mm conflicts with diameter={diaOpt.Value} mm."),
+                null);
+        }
+
+        if (!TryResolveConsistentDouble(p.InnerDiameter, p.BoreDiameter, "inner_diameter", "bore_diameter", out double? boreOpt, out var boreConflict))
+        {
+            return (boreConflict!, null);
+        }
+        double? holeDiaOpt = p.HoleDiameter ?? boreOpt;
+
+        if (holeDiaOpt is double holeDia && holeDia > 0)
+        {
+            var flange = new FlangeParameters(new Point3D(0, 0, 0), plateDia, holeDia, thickness, 0, 0, 0);
+            GeometryValidator.ValidateFlange(flange);
+            double vol = GeometryVolumeCalculator.FlangeVolume(plateDia, holeDia, thickness, 0, 0);
+            return (
+                GeometryValidationResult.Ok(warnings),
+                new CadGenerationPlan(
+                    CadModelKind.CircularFlange,
+                    "circular_plate",
+                    vol,
+                    warnings,
+                    new Dictionary<string, double>
+                    {
+                        ["diameter"] = plateDia,
+                        ["thickness"] = thickness,
+                        ["hole_diameter"] = holeDia,
+                    },
+                    Flange: flange));
+        }
+
+        double rad = plateDia / 2.0;
+        var cyl = new CylinderParameters(new Point3D(0, 0, 0), rad, thickness);
+        GeometryValidator.ValidateCylinder(cyl);
+        return (
+            GeometryValidationResult.Ok(warnings),
+            new CadGenerationPlan(
+                CadModelKind.Cylinder,
+                "circular_plate",
+                GeometryVolumeCalculator.CylinderVolume(rad, thickness),
+                warnings,
+                new Dictionary<string, double>
+                {
+                    ["diameter"] = plateDia,
+                    ["thickness"] = thickness,
+                },
+                Cylinder: cyl));
+    }
+
+    private static (GeometryValidationResult, CadGenerationPlan?) MapHollowCylinder(
+        DesignParameters p,
+        List<string> warnings)
+    {
+        if (!TryResolveConsistentDouble(p.Height, p.Thickness, "height", "thickness", out double? hOpt, out var hConflict))
+        {
+            return (hConflict!, null);
+        }
+        if (!TryResolveConsistentDouble(p.InnerDiameter, p.BoreDiameter, "inner_diameter", "bore_diameter", out double? idOpt, out var idConflict))
+        {
+            return (idConflict!, null);
+        }
+        if (p.OuterDiameter is not double od || idOpt is not double id || hOpt is not double height)
+        {
+            return (
+                GeometryValidationResult.Fail(
+                    CadErrorCodes.MissingParameters,
+                    "'hollow_cylinder' requires outer_diameter, inner_diameter, and height in mm."),
+                null);
+        }
+
+        var flange = new FlangeParameters(new Point3D(0, 0, 0), od, id, height, 0, 0, 0);
+        GeometryValidator.ValidateFlange(flange);
+        double vol = GeometryVolumeCalculator.FlangeVolume(od, id, height, 0, 0);
+        return (
+            GeometryValidationResult.Ok(warnings),
+            new CadGenerationPlan(
+                CadModelKind.CircularFlange,
+                "hollow_cylinder",
+                vol,
+                warnings,
+                new Dictionary<string, double>
+                {
+                    ["outer_diameter"] = od,
+                    ["inner_diameter"] = id,
+                    ["height"] = height,
+                },
+                Flange: flange));
+    }
+
     private static (GeometryValidationResult, CadGenerationPlan?) MapMountingPlate(
         DesignParameters p,
         List<string> warnings)
     {
-        double? thk = p.Thickness ?? p.Height;
+        if (!TryResolveConsistentDouble(p.Thickness, p.Height, "thickness", "height", out double? thk, out var conflict))
+        {
+            return (conflict!, null);
+        }
+
         if (p.Length is not double length || p.Width is not double width || thk is not double thickness)
         {
             return (
@@ -329,6 +489,56 @@ public static class CadSpecificationMapper
                 null);
         }
 
+        bool isCenterSingleHole =
+            holeCount == 1 &&
+            p.HolePositions is null &&
+            string.Equals(p.HolePosition?.Trim(), "center", StringComparison.OrdinalIgnoreCase);
+
+        if (isCenterSingleHole)
+        {
+            if (p.HoleDiameter is not double centerHoleDia)
+            {
+                return (
+                    GeometryValidationResult.Fail(
+                        CadErrorCodes.MissingParameters,
+                        "'mounting_plate' with central hole requires 'hole_diameter' in mm."),
+                    null);
+            }
+
+            var centerPoint = new Point2D[] { new(length / 2.0, width / 2.0) };
+            var centerMp = new MountingPlateParameters(
+                new Point3D(0, 0, 0),
+                length,
+                width,
+                thickness,
+                1,
+                centerHoleDia,
+                0.0)
+            {
+                ExplicitHoles = centerPoint
+            };
+
+            IReadOnlyList<Point2D> resolvedCenter = HoleLayoutResolver.ResolveMountingPlateHoles(centerMp, warnings);
+            double centerVol = GeometryVolumeCalculator.MountingPlateVolume(length, width, thickness, 1, centerHoleDia);
+            return (
+                GeometryValidationResult.Ok(warnings),
+                new CadGenerationPlan(
+                    CadModelKind.MountingPlate,
+                    "mounting_plate",
+                    centerVol,
+                    warnings,
+                    new Dictionary<string, double>
+                    {
+                        ["length"] = length,
+                        ["width"] = width,
+                        ["thickness"] = thickness,
+                        ["hole_count"] = 1,
+                        ["hole_diameter"] = centerHoleDia,
+                    },
+                    MountingPlate: centerMp,
+                    ResolvedHoles: resolvedCenter));
+        }
+
         if (holeCount != 4)
         {
             return (
@@ -388,7 +598,11 @@ public static class CadSpecificationMapper
         DesignParameters p,
         List<string> warnings)
     {
-        double? zDim = p.Height ?? p.Thickness;
+        if (!TryResolveConsistentDouble(p.Height, p.Thickness, "height", "thickness", out double? zDim, out var conflict))
+        {
+            return (conflict!, null);
+        }
+
         if (zDim is not double height)
         {
             return (
@@ -475,9 +689,22 @@ public static class CadSpecificationMapper
         DesignParameters p,
         List<string> warnings)
     {
-        double? outerDiameter = p.OuterDiameter ?? p.Diameter ?? GetExtraDouble(p, "od");
-        double? innerDiameter = p.InnerDiameter ?? p.BoreDiameter ?? GetExtraDouble(p, "bore") ?? GetExtraDouble(p, "id");
-        double? thickness = p.Thickness ?? p.Height;
+        if (!TryResolveConsistentDouble(p.OuterDiameter, p.Diameter, "outer_diameter", "diameter", out double? outerDiameter, out var odConflict))
+        {
+            return (odConflict!, null);
+        }
+        outerDiameter ??= GetExtraDouble(p, "od");
+
+        if (!TryResolveConsistentDouble(p.InnerDiameter, p.BoreDiameter, "inner_diameter", "bore_diameter", out double? innerDiameter, out var idConflict))
+        {
+            return (idConflict!, null);
+        }
+        innerDiameter ??= GetExtraDouble(p, "bore") ?? GetExtraDouble(p, "id");
+
+        if (!TryResolveConsistentDouble(p.Thickness, p.Height, "thickness", "height", out double? thickness, out var thkConflict))
+        {
+            return (thkConflict!, null);
+        }
 
         if (outerDiameter is not double od || innerDiameter is not double id || thickness is not double thk)
         {
@@ -488,9 +715,28 @@ public static class CadSpecificationMapper
                 null);
         }
 
-        int boltCount = p.BoltHoleCount ?? p.HoleCount ?? GetExtraInt(p, "bolt_count") ?? 0;
-        double? boltDiameterOpt = p.BoltHoleDiameter ?? p.HoleDiameter;
-        double? boltCircleDiameterOpt = p.BoltCircleDiameter ?? GetExtraDouble(p, "pcd") ?? GetExtraDouble(p, "pitch_circle_diameter");
+        if (!TryResolveConsistentInt(p.BoltHoleCount, p.HoleCount, "bolt_hole_count", "hole_count", out int? boltCountOpt, out var bcConflict))
+        {
+            return (bcConflict!, null);
+        }
+
+        int? extraBoltCount = GetExtraInt(p, "bolt_count");
+        if (!TryResolveConsistentInt(boltCountOpt, extraBoltCount, "bolt_hole_count", "bolt_count", out int? mergedBoltCount, out var ebcConflict))
+        {
+            return (ebcConflict!, null);
+        }
+        int boltCount = mergedBoltCount ?? 0;
+
+        if (!TryResolveConsistentDouble(p.BoltHoleDiameter, p.HoleDiameter, "bolt_hole_diameter", "hole_diameter", out double? boltDiameterOpt, out var bdConflict))
+        {
+            return (bdConflict!, null);
+        }
+
+        double? pcdAlias = GetExtraDouble(p, "pcd") ?? GetExtraDouble(p, "pitch_circle_diameter");
+        if (!TryResolveConsistentDouble(p.BoltCircleDiameter, pcdAlias, "bolt_circle_diameter", "pcd", out double? boltCircleDiameterOpt, out var pcdConflict))
+        {
+            return (pcdConflict!, null);
+        }
 
         if (boltCount > 0)
         {
@@ -552,6 +798,51 @@ public static class CadSpecificationMapper
                 dims,
                 Flange: flange,
                 ResolvedHoles: boltOffsets));
+    }
+
+    private static bool TryResolveConsistentDouble(
+        double? primary,
+        double? alias,
+        string primaryName,
+        string aliasName,
+        out double? resolved,
+        out GeometryValidationResult? conflict)
+    {
+        if (primary.HasValue && alias.HasValue &&
+            Math.Abs(primary.Value - alias.Value) > GeometryLimits.ToleranceMm)
+        {
+            resolved = null;
+            conflict = GeometryValidationResult.Fail(
+                CadErrorCodes.ConflictingParameters,
+                $"Conflicting dimensions: {primaryName}={primary.Value} mm conflicts with {aliasName}={alias.Value} mm.");
+            return false;
+        }
+
+        resolved = primary ?? alias;
+        conflict = null;
+        return true;
+    }
+
+    private static bool TryResolveConsistentInt(
+        int? primary,
+        int? alias,
+        string primaryName,
+        string aliasName,
+        out int? resolved,
+        out GeometryValidationResult? conflict)
+    {
+        if (primary.HasValue && alias.HasValue && primary.Value != alias.Value)
+        {
+            resolved = null;
+            conflict = GeometryValidationResult.Fail(
+                CadErrorCodes.ConflictingParameters,
+                $"Conflicting parameters: {primaryName}={primary.Value} conflicts with {aliasName}={alias.Value}.");
+            return false;
+        }
+
+        resolved = primary ?? alias;
+        conflict = null;
+        return true;
     }
 
     private static double? GetExtraDouble(DesignParameters p, string key)

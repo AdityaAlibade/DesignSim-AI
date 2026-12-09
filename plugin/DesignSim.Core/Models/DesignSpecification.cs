@@ -30,6 +30,13 @@ public class DesignSpecification
     [JsonPropertyName("missing_parameters")]
     public List<string> MissingParameters { get; set; } = new();
 
+    [JsonPropertyName("validation_errors")]
+    public List<string> ValidationErrors { get; set; } = new();
+
+    [JsonPropertyName("error_title")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ErrorTitle { get; set; }
+
     [JsonPropertyName("clarification_questions")]
     public List<string> ClarificationQuestions { get; set; } = new();
 
@@ -46,6 +53,8 @@ public class DesignSpecification
         Parameters = Parameters?.DeepClone() ?? new DesignParameters(),
         Material = Material,
         MissingParameters = new List<string>(MissingParameters),
+        ValidationErrors = new List<string>(ValidationErrors),
+        ErrorTitle = ErrorTitle,
         ClarificationQuestions = new List<string>(ClarificationQuestions)
     };
 }
@@ -73,6 +82,10 @@ public sealed class DesignParameters
     [JsonPropertyName("width")]
     public double? Width { get; set; }
 
+    [JsonPropertyName("side")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? Side { get; set; }
+
     [JsonPropertyName("thickness")]
     public double? Thickness { get; set; }
 
@@ -90,6 +103,10 @@ public sealed class DesignParameters
 
     [JsonPropertyName("hole_count")]
     public int? HoleCount { get; set; }
+
+    [JsonPropertyName("hole_position")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? HolePosition { get; set; }
 
     [JsonPropertyName("edge_offset")]
     public double? EdgeOffset { get; set; }
@@ -122,12 +139,14 @@ public sealed class DesignParameters
     {
         Length = Length,
         Width = Width,
+        Side = Side,
         Thickness = Thickness,
         Height = Height,
         Radius = Radius,
         Diameter = Diameter,
         HoleDiameter = HoleDiameter,
         HoleCount = HoleCount,
+        HolePosition = HolePosition,
         EdgeOffset = EdgeOffset,
         HolePositions = HolePositions?.Select(h => h.DeepClone()).ToList(),
         OuterDiameter = OuterDiameter,

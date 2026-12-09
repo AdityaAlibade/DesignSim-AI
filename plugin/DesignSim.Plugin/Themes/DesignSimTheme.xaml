@@ -1,0 +1,943 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- =====================================================================
+         DesignSim AI — Industrial Engineering Dark Palette
+         ===================================================================== -->
+    <Color x:Key="DsMainBgColor">#0F172A</Color>
+    <Color x:Key="DsSectionBgColor">#182230</Color>
+    <Color x:Key="DsInputBgColor">#111827</Color>
+    <Color x:Key="DsBorderColor">#334155</Color>
+
+    <Color x:Key="DsPrimaryColor">#2563EB</Color>
+    <Color x:Key="DsPrimaryHoverColor">#1D4ED8</Color>
+    <Color x:Key="DsPrimaryPressedColor">#1E40AF</Color>
+
+    <Color x:Key="DsPrimaryTextColor">#F1F5F9</Color>
+    <Color x:Key="DsSecondaryTextColor">#CBD5E1</Color>
+    <Color x:Key="DsMutedTextColor">#94A3B8</Color>
+    <Color x:Key="DsSectionHeadingColor">#60A5FA</Color>
+
+    <Color x:Key="DsDisabledBgColor">#273344</Color>
+    <Color x:Key="DsDisabledTextColor">#8491A3</Color>
+
+    <Color x:Key="DsSuccessColor">#22C55E</Color>
+    <Color x:Key="DsWarningColor">#F59E0B</Color>
+    <Color x:Key="DsErrorColor">#EF4444</Color>
+
+    <SolidColorBrush x:Key="DsMainBgBrush" Color="{StaticResource DsMainBgColor}" />
+    <SolidColorBrush x:Key="DsSectionBgBrush" Color="{StaticResource DsSectionBgColor}" />
+    <SolidColorBrush x:Key="DsInputBgBrush" Color="{StaticResource DsInputBgColor}" />
+    <SolidColorBrush x:Key="DsBorderBrush" Color="{StaticResource DsBorderColor}" />
+
+    <SolidColorBrush x:Key="DsPrimaryBrush" Color="{StaticResource DsPrimaryColor}" />
+    <SolidColorBrush x:Key="DsPrimaryHoverBrush" Color="{StaticResource DsPrimaryHoverColor}" />
+    <SolidColorBrush x:Key="DsPrimaryPressedBrush" Color="{StaticResource DsPrimaryPressedColor}" />
+
+    <SolidColorBrush x:Key="DsSecondaryActionBrush" Color="#1E293B" />
+    <SolidColorBrush x:Key="DsSecondaryHoverBrush" Color="#283548" />
+    <SolidColorBrush x:Key="DsSecondaryPressedBrush" Color="#334155" />
+
+    <SolidColorBrush x:Key="DsDestructiveBrush" Color="#B91C1C" />
+    <SolidColorBrush x:Key="DsDestructiveHoverBrush" Color="#991B1B" />
+    <SolidColorBrush x:Key="DsDestructivePressedBrush" Color="#7F1D1D" />
+
+    <SolidColorBrush x:Key="DsPrimaryTextBrush" Color="{StaticResource DsPrimaryTextColor}" />
+    <SolidColorBrush x:Key="DsSecondaryTextBrush" Color="{StaticResource DsSecondaryTextColor}" />
+    <SolidColorBrush x:Key="DsMutedTextBrush" Color="{StaticResource DsMutedTextColor}" />
+    <SolidColorBrush x:Key="DsSectionHeadingBrush" Color="{StaticResource DsSectionHeadingColor}" />
+
+    <SolidColorBrush x:Key="DsDisabledBgBrush" Color="{StaticResource DsDisabledBgColor}" />
+    <SolidColorBrush x:Key="DsDisabledTextBrush" Color="{StaticResource DsDisabledTextColor}" />
+
+    <SolidColorBrush x:Key="DsSuccessBrush" Color="{StaticResource DsSuccessColor}" />
+    <SolidColorBrush x:Key="DsWarningBrush" Color="{StaticResource DsWarningColor}" />
+    <SolidColorBrush x:Key="DsErrorBrush" Color="{StaticResource DsErrorColor}" />
+
+    <SolidColorBrush x:Key="DsSuccessSurfaceBrush" Color="#11271C" />
+    <SolidColorBrush x:Key="DsWarningSurfaceBrush" Color="#251C12" />
+    <SolidColorBrush x:Key="DsErrorSurfaceBrush" Color="#281418" />
+    <SolidColorBrush x:Key="DsInfoSurfaceBrush" Color="#10213A" />
+
+    <!-- =====================================================================
+         Common Converters
+         ===================================================================== -->
+    <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+
+    <!-- =====================================================================
+         Section Card & Typography Styles
+         ===================================================================== -->
+    <Style x:Key="SectionCardStyle" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource DsSectionBgBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource DsBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="Padding" Value="12" />
+        <Setter Property="Margin" Value="0,0,0,12" />
+    </Style>
+
+    <Style x:Key="SubCardStyle" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource DsInputBgBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource DsBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="Padding" Value="10" />
+    </Style>
+
+    <Style x:Key="ValidationErrorBannerStyle" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource DsErrorSurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource DsErrorBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="Padding" Value="10,8" />
+    </Style>
+
+    <Style x:Key="WarningBannerStyle" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource DsWarningSurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource DsWarningBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="Padding" Value="10,8" />
+    </Style>
+
+    <Style x:Key="InfoBannerStyle" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource DsInfoSurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource DsPrimaryBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="Padding" Value="10,8" />
+    </Style>
+
+    <Style x:Key="RevisionItemCardStyle" TargetType="Border">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Padding" Value="4,3" />
+    </Style>
+
+    <Style x:Key="SectionHeaderStyle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="Segoe UI" />
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{StaticResource DsSectionHeadingBrush}" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <Style x:Key="FieldLabelStyle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="Segoe UI" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Foreground" Value="{StaticResource DsSecondaryTextBrush}" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
+
+    <Style x:Key="UnitLabelStyle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="Segoe UI" />
+        <Setter Property="FontSize" Value="11.5" />
+        <Setter Property="Foreground" Value="{StaticResource DsMutedTextBrush}" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+    </Style>
+
+    <Style x:Key="SupportingTextStyle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="Segoe UI" />
+        <Setter Property="FontSize" Value="11.5" />
+        <Setter Property="Foreground" Value="{StaticResource DsMutedTextBrush}" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+
+    <!-- =====================================================================
+         ToolTip (Dark Theme)
+         ===================================================================== -->
+    <Style TargetType="ToolTip">
+        <Setter Property="Background" Value="{StaticResource DsInputBgBrush}" />
+        <Setter Property="Foreground" Value="{StaticResource DsPrimaryTextBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource DsBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Padding" Value="10,6" />
+        <Setter Property="FontFamily" Value="Segoe UI" />
+        <Setter Property="FontSize" Value="11.5" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToolTip">
+                    <Border Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="6"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- =====================================================================
+         Button Base & Action Styles (Eliminates Windows White Disabled Chrome)
+         ===================================================================== -->
+    <Style x:Key="DsButtonBaseStyle" TargetType="Button">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="FontFamily" Value="Segoe UI" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Height" Value="34" />
+        <Setter Property="Padding" Value="12,0" />
+        <Setter Property="Foreground" Value="{StaticResource DsPrimaryTextBrush}" />
+        <Setter Property="Background" Value="{StaticResource DsSecondaryActionBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource DsBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="ToolTipService.ShowOnDisabled" Value="True" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Grid>
+                        <Border x:Name="OuterBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6"
+                                SnapsToDevicePixels="True">
+                            <Border x:Name="FocusRing"
+                                    CornerRadius="5"
+                                    BorderThickness="1"
+                                    BorderBrush="Transparent"
+                                    Padding="{TemplateBinding Padding}">
+                                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                  VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                                  RecognizesAccessKey="True" />
+                            </Border>
+                        </Border>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="FocusRing" Property="BorderBrush" Value="{StaticResource DsSectionHeadingBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="OuterBorder" Property="Background" Value="{StaticResource DsDisabledBgBrush}" />
+                            <Setter TargetName="OuterBorder" Property="BorderBrush" Value="{StaticResource DsBorderBrush}" />
+                            <Setter Property="Foreground" Value="{StaticResource DsDisabledTextBrush}" />
+                            <Setter Property="Cursor" Value="Arrow" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="DsPrimaryButtonStyle" TargetType="Button" BasedOn="{StaticResource DsButtonBaseStyle}">
+        <Setter Property="Background" Value="{StaticResource DsPrimaryBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource DsPrimaryBrush}" />
+        <Setter Property="Foreground" Value="{StaticResource DsPrimaryTextBrush}" />
+        <Setter Property="Height" Value="36" />
+        <Style.Triggers>
+            <MultiTrigger>
+                <MultiTrigger.Conditions>
+                    <Condition Property="IsMouseOver" Value="True" />
+                    <Condition Property="IsEnabled" Value="True" />
+                </MultiTrigger.Conditions>
+                <Setter Property="Background" Value="{StaticResource DsPrimaryHoverBrush}" />
+                <Setter Property="BorderBrush" Value="{StaticResource DsPrimaryHoverBrush}" />
+            </MultiTrigger>
+            <MultiTrigger>
+                <MultiTrigger.Conditions>
+                    <Condition Property="IsPressed" Value="True" />
+                    <Condition Property="IsEnabled" Value="True" />
+                </MultiTrigger.Conditions>
+                <Setter Property="Background" Value="{StaticResource DsPrimaryPressedBrush}" />
+                <Setter Property="BorderBrush" Value="{StaticResource DsPrimaryPressedBrush}" />
+            </MultiTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style x:Key="DsSecondaryButtonStyle" TargetType="Button" BasedOn="{StaticResource DsButtonBaseStyle}">
+        <Setter Property="Background" Value="{StaticResource DsSecondaryActionBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource DsBorderBrush}" />
+        <Setter Property="Foreground" Value="{StaticResource DsPrimaryTextBrush}" />
+        <Style.Triggers>
+            <MultiTrigger>
+                <MultiTrigger.Conditions>
+                    <Condition Property="IsMouseOver" Value="True" />
+                    <Condition Property="IsEnabled" Value="True" />
+                </MultiTrigger.Conditions>
+                <Setter Property="Background" Value="{StaticResource DsSecondaryHoverBrush}" />
+                <Setter Property="BorderBrush" Value="#475569" />
+            </MultiTrigger>
+            <MultiTrigger>
+                <MultiTrigger.Conditions>
+                    <Condition Property="IsPressed" Value="True" />
+                    <Condition Property="IsEnabled" Value="True" />
+                </MultiTrigger.Conditions>
+                <Setter Property="Background" Value="{StaticResource DsSecondaryPressedBrush}" />
+                <Setter Property="BorderBrush" Value="#64748B" />
+            </MultiTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style x:Key="DsCompactSecondaryButtonStyle" TargetType="Button" BasedOn="{StaticResource DsSecondaryButtonStyle}">
+        <Setter Property="Height" Value="28" />
+        <Setter Property="FontSize" Value="11.5" />
+        <Setter Property="Padding" Value="10,0" />
+    </Style>
+
+    <Style x:Key="DsDestructiveButtonStyle" TargetType="Button" BasedOn="{StaticResource DsButtonBaseStyle}">
+        <Setter Property="Background" Value="{StaticResource DsDestructiveBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource DsErrorBrush}" />
+        <Setter Property="Foreground" Value="{StaticResource DsPrimaryTextBrush}" />
+        <Style.Triggers>
+            <MultiTrigger>
+                <MultiTrigger.Conditions>
+                    <Condition Property="IsMouseOver" Value="True" />
+                    <Condition Property="IsEnabled" Value="True" />
+                </MultiTrigger.Conditions>
+                <Setter Property="Background" Value="{StaticResource DsDestructiveHoverBrush}" />
+            </MultiTrigger>
+            <MultiTrigger>
+                <MultiTrigger.Conditions>
+                    <Condition Property="IsPressed" Value="True" />
+                    <Condition Property="IsEnabled" Value="True" />
+                </MultiTrigger.Conditions>
+                <Setter Property="Background" Value="{StaticResource DsDestructivePressedBrush}" />
+            </MultiTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style x:Key="DsSuccessButtonStyle" TargetType="Button" BasedOn="{StaticResource DsButtonBaseStyle}">
+        <Setter Property="Background" Value="#15803D" />
+        <Setter Property="BorderBrush" Value="{StaticResource DsSuccessBrush}" />
+        <Setter Property="Foreground" Value="{StaticResource DsPrimaryTextBrush}" />
+        <Setter Property="Height" Value="36" />
+        <Style.Triggers>
+            <MultiTrigger>
+                <MultiTrigger.Conditions>
+                    <Condition Property="IsMouseOver" Value="True" />
+                    <Condition Property="IsEnabled" Value="True" />
+                </MultiTrigger.Conditions>
+                <Setter Property="Background" Value="#166534" />
+            </MultiTrigger>
+            <MultiTrigger>
+                <MultiTrigger.Conditions>
+                    <Condition Property="IsPressed" Value="True" />
+                    <Condition Property="IsEnabled" Value="True" />
+                </MultiTrigger.Conditions>
+                <Setter Property="Background" Value="#14532D" />
+            </MultiTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style x:Key="DsWarningButtonStyle" TargetType="Button" BasedOn="{StaticResource DsButtonBaseStyle}">
+        <Setter Property="Background" Value="#B45309" />
+        <Setter Property="BorderBrush" Value="{StaticResource DsWarningBrush}" />
+        <Setter Property="Foreground" Value="{StaticResource DsPrimaryTextBrush}" />
+        <Style.Triggers>
+            <MultiTrigger>
+                <MultiTrigger.Conditions>
+                    <Condition Property="IsMouseOver" Value="True" />
+                    <Condition Property="IsEnabled" Value="True" />
+                </MultiTrigger.Conditions>
+                <Setter Property="Background" Value="#92400E" />
+            </MultiTrigger>
+            <MultiTrigger>
+                <MultiTrigger.Conditions>
+                    <Condition Property="IsPressed" Value="True" />
+                    <Condition Property="IsEnabled" Value="True" />
+                </MultiTrigger.Conditions>
+                <Setter Property="Background" Value="#78350F" />
+            </MultiTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- Implicit default Button style prevents unstyled buttons from inheriting Windows white Chrome -->
+    <Style TargetType="Button" BasedOn="{StaticResource DsSecondaryButtonStyle}" />
+
+    <!-- =====================================================================
+         TextBox Styles (Single-Line, Multiline, ReadOnly Code, Inline Validation)
+         ===================================================================== -->
+    <Style x:Key="DsTextBoxStyle" TargetType="TextBox">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="FontFamily" Value="Segoe UI" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="Background" Value="{StaticResource DsInputBgBrush}" />
+        <Setter Property="Foreground" Value="{StaticResource DsPrimaryTextBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource DsBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CaretBrush" Value="{StaticResource DsPrimaryTextBrush}" />
+        <Setter Property="SelectionBrush" Value="{StaticResource DsPrimaryBrush}" />
+        <Setter Property="Padding" Value="8,5" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="TextBox">
+                    <Border x:Name="BoxBorder"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="6"
+                            SnapsToDevicePixels="True">
+                        <ScrollViewer x:Name="PART_ContentHost"
+                                      Margin="0"
+                                      Padding="{TemplateBinding Padding}"
+                                      VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                      Focusable="False"
+                                      HorizontalScrollBarVisibility="Hidden"
+                                      VerticalScrollBarVisibility="Hidden" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="BoxBorder" Property="BorderBrush" Value="#475569" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="BoxBorder" Property="BorderBrush" Value="{StaticResource DsPrimaryBrush}" />
+                        </Trigger>
+                        <Trigger Property="Tag" Value="Invalid">
+                            <Setter TargetName="BoxBorder" Property="BorderBrush" Value="{StaticResource DsErrorBrush}" />
+                            <Setter TargetName="BoxBorder" Property="Background" Value="{StaticResource DsErrorSurfaceBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="BoxBorder" Property="Background" Value="{StaticResource DsDisabledBgBrush}" />
+                            <Setter TargetName="BoxBorder" Property="BorderBrush" Value="{StaticResource DsBorderBrush}" />
+                            <Setter Property="Foreground" Value="{StaticResource DsDisabledTextBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="DsMultilineTextBoxStyle" TargetType="TextBox" BasedOn="{StaticResource DsTextBoxStyle}">
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="AcceptsReturn" Value="True" />
+        <Setter Property="VerticalContentAlignment" Value="Top" />
+        <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
+        <Setter Property="Padding" Value="9,8" />
+    </Style>
+
+    <Style x:Key="ParamTextBoxStyle" TargetType="TextBox" BasedOn="{StaticResource DsTextBoxStyle}">
+        <Setter Property="Height" Value="30" />
+        <Setter Property="Padding" Value="8,3" />
+        <Setter Property="Margin" Value="0,3" />
+        <Setter Property="FontSize" Value="12" />
+    </Style>
+
+    <Style TargetType="TextBox" BasedOn="{StaticResource DsTextBoxStyle}" />
+
+    <!-- =====================================================================
+         ComboBox Dark Theme (Full ControlTemplate + Dark Dropdown Popup)
+         ===================================================================== -->
+    <Style TargetType="ComboBoxItem">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="FontFamily" Value="Segoe UI" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Foreground" Value="{StaticResource DsPrimaryTextBrush}" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Padding" Value="8,6" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ComboBoxItem">
+                    <Border x:Name="ItemBorder"
+                            Background="{TemplateBinding Background}"
+                            Padding="{TemplateBinding Padding}"
+                            CornerRadius="4">
+                        <ContentPresenter />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsHighlighted" Value="True">
+                            <Setter TargetName="ItemBorder" Property="Background" Value="{StaticResource DsSecondaryHoverBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="ItemBorder" Property="Background" Value="{StaticResource DsPrimaryPressedBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <ControlTemplate x:Key="DsComboBoxToggleTemplate" TargetType="ToggleButton">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition />
+                <ColumnDefinition Width="24" />
+            </Grid.ColumnDefinitions>
+            <Border x:Name="ToggleBorder"
+                    Grid.ColumnSpan="2"
+                    Background="{StaticResource DsInputBgBrush}"
+                    BorderBrush="{StaticResource DsBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="6" />
+            <Path x:Name="Arrow"
+                  Grid.Column="1"
+                  HorizontalAlignment="Center"
+                  VerticalAlignment="Center"
+                  Fill="{StaticResource DsSecondaryTextBrush}"
+                  Data="M 0 0 L 4 4 L 8 0 Z" />
+        </Grid>
+        <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="ToggleBorder" Property="BorderBrush" Value="#475569" />
+            </Trigger>
+            <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="ToggleBorder" Property="BorderBrush" Value="{StaticResource DsPrimaryBrush}" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="ToggleBorder" Property="Background" Value="{StaticResource DsDisabledBgBrush}" />
+                <Setter TargetName="Arrow" Property="Fill" Value="{StaticResource DsDisabledTextBrush}" />
+            </Trigger>
+        </ControlTemplate.Triggers>
+    </ControlTemplate>
+
+    <Style x:Key="DsComboBoxStyle" TargetType="ComboBox">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="FontFamily" Value="Segoe UI" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Height" Value="30" />
+        <Setter Property="Background" Value="{StaticResource DsInputBgBrush}" />
+        <Setter Property="Foreground" Value="{StaticResource DsPrimaryTextBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource DsBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Auto" />
+        <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ComboBox">
+                    <Grid>
+                        <ToggleButton x:Name="ToggleButton"
+                                      Template="{StaticResource DsComboBoxToggleTemplate}"
+                                      Focusable="False"
+                                      IsChecked="{Binding Path=IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                      ClickMode="Press" />
+                        <ContentPresenter x:Name="ContentSite"
+                                          IsHitTestVisible="False"
+                                          Content="{TemplateBinding SelectionBoxItem}"
+                                          ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                          ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"
+                                          Margin="8,3,28,3"
+                                          VerticalAlignment="Center"
+                                          HorizontalAlignment="Left" />
+                        <TextBox x:Name="PART_EditableTextBox"
+                                 OverridesDefaultStyle="True"
+                                 HorizontalAlignment="Stretch"
+                                 VerticalAlignment="Center"
+                                 Margin="3,2,26,2"
+                                 Padding="5,2"
+                                 Focusable="True"
+                                 Background="Transparent"
+                                 Foreground="{StaticResource DsPrimaryTextBrush}"
+                                 CaretBrush="{StaticResource DsPrimaryTextBrush}"
+                                 SelectionBrush="{StaticResource DsPrimaryBrush}"
+                                 BorderThickness="0"
+                                 Visibility="Hidden"
+                                 IsReadOnly="{TemplateBinding IsReadOnly}">
+                            <TextBox.Template>
+                                <ControlTemplate TargetType="TextBox">
+                                    <ScrollViewer x:Name="PART_ContentHost" Focusable="False" Background="Transparent" />
+                                </ControlTemplate>
+                            </TextBox.Template>
+                        </TextBox>
+                        <Popup x:Name="Popup"
+                               Placement="Bottom"
+                               IsOpen="{TemplateBinding IsDropDownOpen}"
+                               AllowsTransparency="True"
+                               Focusable="False"
+                               PopupAnimation="Fade">
+                            <Grid x:Name="DropDown"
+                                  SnapsToDevicePixels="True"
+                                  MinWidth="{TemplateBinding ActualWidth}"
+                                  MaxHeight="{TemplateBinding MaxDropDownHeight}">
+                                <Border x:Name="DropDownBorder"
+                                        Background="{StaticResource DsInputBgBrush}"
+                                        BorderBrush="{StaticResource DsBorderBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="6"
+                                        Margin="0,3,0,0"
+                                        Padding="4">
+                                    <ScrollViewer SnapsToDevicePixels="True">
+                                        <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Contained" />
+                                    </ScrollViewer>
+                                </Border>
+                            </Grid>
+                        </Popup>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsEditable" Value="True">
+                            <Setter Property="IsTabStop" Value="False" />
+                            <Setter TargetName="PART_EditableTextBox" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="ContentSite" Property="Visibility" Value="Hidden" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Foreground" Value="{StaticResource DsDisabledTextBrush}" />
+                            <Setter TargetName="PART_EditableTextBox" Property="Foreground" Value="{StaticResource DsDisabledTextBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style TargetType="ComboBox" BasedOn="{StaticResource DsComboBoxStyle}" />
+
+    <!-- =====================================================================
+         CheckBox & RadioButton Dark Theme
+         ===================================================================== -->
+    <Style TargetType="CheckBox">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="FontFamily" Value="Segoe UI" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Foreground" Value="{StaticResource DsSecondaryTextBrush}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="CheckBox">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="{TemplateBinding VerticalContentAlignment}">
+                        <Border x:Name="CheckBoxBorder"
+                                Width="16"
+                                Height="16"
+                                Background="{StaticResource DsInputBgBrush}"
+                                BorderBrush="{StaticResource DsBorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="4"
+                                VerticalAlignment="Center"
+                                Margin="0,0,8,0">
+                            <Path x:Name="CheckMark"
+                                  Data="M 3 8 L 6.5 11.5 L 13 4.5"
+                                  Stroke="{StaticResource DsPrimaryTextBrush}"
+                                  StrokeThickness="1.8"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  Visibility="Collapsed" />
+                        </Border>
+                        <ContentPresenter VerticalAlignment="Center" />
+                    </StackPanel>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="CheckBoxBorder" Property="Background" Value="{StaticResource DsPrimaryBrush}" />
+                            <Setter TargetName="CheckBoxBorder" Property="BorderBrush" Value="{StaticResource DsPrimaryBrush}" />
+                            <Setter TargetName="CheckMark" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="CheckBoxBorder" Property="BorderBrush" Value="{StaticResource DsSectionHeadingBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Foreground" Value="{StaticResource DsDisabledTextBrush}" />
+                            <Setter TargetName="CheckBoxBorder" Property="Background" Value="{StaticResource DsDisabledBgBrush}" />
+                            <Setter TargetName="CheckBoxBorder" Property="BorderBrush" Value="{StaticResource DsBorderBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style TargetType="RadioButton">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="FontFamily" Value="Segoe UI" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Foreground" Value="{StaticResource DsSecondaryTextBrush}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RadioButton">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border x:Name="OuterCircle"
+                                Width="16"
+                                Height="16"
+                                CornerRadius="8"
+                                Background="{StaticResource DsInputBgBrush}"
+                                BorderBrush="{StaticResource DsBorderBrush}"
+                                BorderThickness="1"
+                                Margin="0,0,8,0">
+                            <Ellipse x:Name="InnerDot"
+                                     Width="8"
+                                     Height="8"
+                                     Fill="{StaticResource DsPrimaryBrush}"
+                                     Visibility="Collapsed" />
+                        </Border>
+                        <ContentPresenter VerticalAlignment="Center" />
+                    </StackPanel>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="OuterCircle" Property="BorderBrush" Value="{StaticResource DsPrimaryBrush}" />
+                            <Setter TargetName="InnerDot" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Foreground" Value="{StaticResource DsDisabledTextBrush}" />
+                            <Setter TargetName="OuterCircle" Property="Background" Value="{StaticResource DsDisabledBgBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- =====================================================================
+         Collapsible Section Card & Nested Expander Styles
+         ===================================================================== -->
+    <Style x:Key="DsSectionExpanderStyle" TargetType="Expander">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="Background" Value="{StaticResource DsSectionBgBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource DsBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Foreground" Value="{StaticResource DsSectionHeadingBrush}" />
+        <Setter Property="Padding" Value="12" />
+        <Setter Property="Margin" Value="0,0,0,12" />
+        <Setter Property="FontFamily" Value="Segoe UI" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Expander">
+                    <Border Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="8"
+                            SnapsToDevicePixels="True">
+                        <StackPanel>
+                            <ToggleButton x:Name="HeaderSite"
+                                          OverridesDefaultStyle="True"
+                                          IsChecked="{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                          Cursor="Hand"
+                                          Focusable="True"
+                                          Background="Transparent">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Border x:Name="HeaderBg"
+                                                Background="Transparent"
+                                                Padding="12,10"
+                                                CornerRadius="8">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <ContentPresenter Grid.Column="0"
+                                                                  VerticalAlignment="Center" />
+                                                <Path x:Name="Chevron"
+                                                      Grid.Column="1"
+                                                      VerticalAlignment="Center"
+                                                      Margin="8,0,0,0"
+                                                      Stroke="{StaticResource DsMutedTextBrush}"
+                                                      StrokeThickness="1.8"
+                                                      StrokeStartLineCap="Round"
+                                                      StrokeEndLineCap="Round"
+                                                      Data="M 0 0 L 4.5 4.5 L 9 0" />
+                                            </Grid>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="HeaderBg" Property="Background" Value="#1E293B" />
+                                                <Setter TargetName="Chevron" Property="Stroke" Value="{StaticResource DsSectionHeadingBrush}" />
+                                            </Trigger>
+                                            <Trigger Property="IsChecked" Value="True">
+                                                <Setter TargetName="Chevron" Property="Data" Value="M 0 4.5 L 4.5 0 L 9 4.5" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                                <ContentPresenter ContentSource="Header" />
+                            </ToggleButton>
+                            <Border x:Name="ContentDivider"
+                                    Height="1"
+                                    Background="#253244"
+                                    Margin="12,0,12,0"
+                                    Visibility="Collapsed" />
+                            <ContentPresenter x:Name="ExpandSite"
+                                              Margin="12,10,12,12"
+                                              Visibility="Collapsed" />
+                        </StackPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsExpanded" Value="True">
+                            <Setter TargetName="ContentDivider" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="ExpandSite" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="DsSubExpanderStyle" TargetType="Expander">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="Foreground" Value="{StaticResource DsMutedTextBrush}" />
+        <Setter Property="FontFamily" Value="Segoe UI" />
+        <Setter Property="FontSize" Value="11.5" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Expander">
+                    <Border Background="{StaticResource DsInputBgBrush}"
+                            BorderBrush="{StaticResource DsBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="8,6">
+                        <StackPanel>
+                            <ToggleButton OverridesDefaultStyle="True"
+                                          IsChecked="{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                          Cursor="Hand">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Grid Background="Transparent">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="16" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Path x:Name="SubArrow"
+                                                  Grid.Column="0"
+                                                  VerticalAlignment="Center"
+                                                  HorizontalAlignment="Left"
+                                                  Stroke="{StaticResource DsMutedTextBrush}"
+                                                  StrokeThickness="1.6"
+                                                  Data="M 0 0 L 4 4 L 0 8" />
+                                            <ContentPresenter Grid.Column="1" VerticalAlignment="Center" />
+                                        </Grid>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsChecked" Value="True">
+                                                <Setter TargetName="SubArrow" Property="Data" Value="M 0 1 L 4 5 L 8 1" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                                <ContentPresenter ContentSource="Header" />
+                            </ToggleButton>
+                            <ContentPresenter x:Name="SubExpandSite"
+                                              Margin="0,8,0,2"
+                                              Visibility="Collapsed" />
+                        </StackPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsExpanded" Value="True">
+                            <Setter TargetName="SubExpandSite" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style TargetType="Expander" BasedOn="{StaticResource DsSubExpanderStyle}" />
+
+    <!-- =====================================================================
+         ListBox & ListBoxItem Dark Theme
+         ===================================================================== -->
+    <Style TargetType="ListBox">
+        <Setter Property="Background" Value="{StaticResource DsInputBgBrush}" />
+        <Setter Property="Foreground" Value="{StaticResource DsPrimaryTextBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource DsBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Padding" Value="4" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListBox">
+                    <Border Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="6"
+                            Padding="{TemplateBinding Padding}">
+                        <ScrollViewer Focusable="False">
+                            <ItemsPresenter />
+                        </ScrollViewer>
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style TargetType="ListBoxItem">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="Foreground" Value="{StaticResource DsPrimaryTextBrush}" />
+        <Setter Property="Padding" Value="8,6" />
+        <Setter Property="Margin" Value="0,1" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                    <Border x:Name="RowBorder"
+                            Background="Transparent"
+                            BorderBrush="Transparent"
+                            BorderThickness="1"
+                            CornerRadius="5"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="RowBorder" Property="Background" Value="{StaticResource DsSecondaryActionBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="RowBorder" Property="Background" Value="{StaticResource DsInfoSurfaceBrush}" />
+                            <Setter TargetName="RowBorder" Property="BorderBrush" Value="{StaticResource DsPrimaryBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- =====================================================================
+         Slim Dark ScrollBar
+         ===================================================================== -->
+    <Style TargetType="ScrollBar">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="Width" Value="8" />
+        <Setter Property="MinWidth" Value="8" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ScrollBar">
+                    <Grid Background="{StaticResource DsMainBgBrush}">
+                        <Track x:Name="PART_Track" IsDirectionReversed="True">
+                            <Track.Thumb>
+                                <Thumb>
+                                    <Thumb.Template>
+                                        <ControlTemplate TargetType="Thumb">
+                                            <Border x:Name="ThumbRect"
+                                                    Background="#334155"
+                                                    CornerRadius="4"
+                                                    Margin="1,2" />
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="ThumbRect" Property="Background" Value="#475569" />
+                                                </Trigger>
+                                                <Trigger Property="IsDragging" Value="True">
+                                                    <Setter TargetName="ThumbRect" Property="Background" Value="{StaticResource DsPrimaryBrush}" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Thumb.Template>
+                                </Thumb>
+                            </Track.Thumb>
+                        </Track>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <Trigger Property="Orientation" Value="Horizontal">
+                <Setter Property="Width" Value="Auto" />
+                <Setter Property="Height" Value="8" />
+                <Setter Property="MinHeight" Value="8" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ScrollBar">
+                            <Grid Background="{StaticResource DsMainBgBrush}">
+                                <Track x:Name="PART_Track" IsDirectionReversed="False">
+                                    <Track.Thumb>
+                                        <Thumb>
+                                            <Thumb.Template>
+                                                <ControlTemplate TargetType="Thumb">
+                                                    <Border x:Name="ThumbRect"
+                                                            Background="#334155"
+                                                            CornerRadius="4"
+                                                            Margin="2,1" />
+                                                </ControlTemplate>
+                                            </Thumb.Template>
+                                        </Thumb>
+                                    </Track.Thumb>
+                                </Track>
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+</ResourceDictionary>

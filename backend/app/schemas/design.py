@@ -8,8 +8,11 @@ DesignStatus = Literal["ready", "needs_clarification", "invalid", "unsupported",
 SupportedModelType = Literal[
     "mounting_plate",
     "rectangular_plate",
+    "square_plate",
+    "circular_plate",
     "box",
     "cylinder",
+    "hollow_cylinder",
     "l_bracket",
     "circular_flange",
     "unsupported",
@@ -35,12 +38,14 @@ class DesignParameters(BaseModel):
 
     length: float | None = None
     width: float | None = None
+    side: float | None = None
     thickness: float | None = None
     height: float | None = None
     radius: float | None = None
     diameter: float | None = None
     hole_diameter: float | None = None
     hole_count: int | None = None
+    hole_position: str | None = None
     edge_offset: float | None = None
     hole_positions: list[dict[str, float]] | None = None
     outer_diameter: float | None = None
@@ -53,6 +58,7 @@ class DesignParameters(BaseModel):
     @field_validator(
         "length",
         "width",
+        "side",
         "thickness",
         "height",
         "radius",
@@ -92,4 +98,6 @@ class DesignSpecification(BaseModel):
     parameters: DesignParameters = Field(default_factory=DesignParameters)
     material: str = Field(default="unspecified", min_length=1)
     missing_parameters: list[str] = Field(default_factory=list)
+    validation_errors: list[str] = Field(default_factory=list)
+    error_title: str | None = None
     clarification_questions: list[str] = Field(default_factory=list)

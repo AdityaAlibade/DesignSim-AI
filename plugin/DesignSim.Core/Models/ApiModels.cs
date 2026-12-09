@@ -261,6 +261,10 @@ public sealed class RevisionConfirmRequest
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? CadDocumentKey { get; set; }
 
+    [JsonPropertyName("measured_volume_mm3")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? MeasuredVolumeMm3 { get; set; }
+
     [JsonPropertyName("error_code")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ErrorCode { get; set; }
@@ -349,6 +353,9 @@ public sealed class PersistedRevisionDto
     [JsonPropertyName("revision_status")]
     public string RevisionStatus { get; set; } = string.Empty;
 
+    [JsonPropertyName("measured_volume_mm3")]
+    public double? MeasuredVolumeMm3 { get; set; }
+
     [JsonPropertyName("cad_entity_id")]
     public string? CadEntityId { get; set; }
 }
@@ -363,6 +370,94 @@ public sealed class PersistenceMutationResponse
 
     [JsonPropertyName("revision")]
     public PersistedRevisionDto Revision { get; set; } = new();
+}
+
+public sealed class HistoryItemDto
+{
+    [JsonPropertyName("design_id")]
+    public string DesignId { get; set; } = string.Empty;
+
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = string.Empty;
+
+    [JsonPropertyName("description")]
+    public string Description { get; set; } = string.Empty;
+
+    [JsonPropertyName("model_type")]
+    public string ModelType { get; set; } = string.Empty;
+
+    [JsonPropertyName("source_type")]
+    public string SourceType { get; set; } = string.Empty;
+
+    [JsonPropertyName("original_prompt")]
+    public string OriginalPrompt { get; set; } = string.Empty;
+
+    [JsonPropertyName("current_revision_id")]
+    public string? CurrentRevisionId { get; set; }
+
+    [JsonPropertyName("current_revision_number")]
+    public int CurrentRevisionNumber { get; set; }
+
+    [JsonPropertyName("revision_count")]
+    public int RevisionCount { get; set; }
+
+    [JsonPropertyName("status")]
+    public string Status { get; set; } = string.Empty;
+
+    [JsonPropertyName("material")]
+    public string Material { get; set; } = string.Empty;
+
+    [JsonPropertyName("updated_at")]
+    public string UpdatedAt { get; set; } = string.Empty;
+
+    [JsonPropertyName("created_at")]
+    public string CreatedAt { get; set; } = string.Empty;
+
+    [JsonPropertyName("analysis_summary")]
+    public string? AnalysisSummary { get; set; }
+
+    [JsonIgnore]
+    public string DisplayTitle =>
+        $"{(string.IsNullOrWhiteSpace(Name) ? DesignId : Name)} — {ModelType} (Rev {CurrentRevisionNumber}, {Status})";
+
+    [JsonIgnore]
+    public string DisplayDetail =>
+        string.IsNullOrWhiteSpace(AnalysisSummary)
+            ? $"ID: {DesignId} | {Material} | Updated: {UpdatedAt}"
+            : $"{AnalysisSummary} | Updated: {UpdatedAt}";
+}
+
+public sealed class HistoryListResponse
+{
+    [JsonPropertyName("items")]
+    public List<HistoryItemDto> Items { get; set; } = new();
+
+    [JsonPropertyName("total")]
+    public int Total { get; set; }
+
+    [JsonPropertyName("limit")]
+    public int Limit { get; set; }
+
+    [JsonPropertyName("offset")]
+    public int Offset { get; set; }
+}
+
+public sealed class DesignDetailResponse
+{
+    [JsonPropertyName("design")]
+    public HistoryItemDto Design { get; set; } = new();
+
+    [JsonPropertyName("current_revision")]
+    public PersistedRevisionDto? CurrentRevision { get; set; }
+
+    [JsonPropertyName("current_specification")]
+    public DesignSpecification? CurrentSpecification { get; set; }
+
+    [JsonPropertyName("engineering_analysis")]
+    public AnalysisResponse? EngineeringAnalysis { get; set; }
+
+    [JsonPropertyName("revisions")]
+    public List<PersistedRevisionDto> Revisions { get; set; } = new();
 }
 
 public sealed class ErrorResponse

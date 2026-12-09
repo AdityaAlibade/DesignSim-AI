@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using DesignSim.CadEngine.Models;
 
 namespace DesignSim.CadEngine.Utilities;
@@ -194,21 +195,54 @@ public static class PlacementValidator
     {
         ArgumentNullException.ThrowIfNull(plan);
 
-        var parts = new List<string> { $"type={plan.ModelType}" };
-        foreach (KeyValuePair<string, double> kv in plan.AppliedDimensions.OrderBy(k => k.Key, StringComparer.Ordinal))
+        var sb = new StringBuilder(128);
+        sb.Append("type=").Append(plan.ModelType);
+
+        int dimCount = plan.AppliedDimensions.Count;
+        if (dimCount > 0)
         {
-            parts.Add(string.Create(CultureInfo.InvariantCulture, $"{kv.Key}={kv.Value:R}"));
+            var dims = new KeyValuePair<string, double>[dimCount];
+            int d = 0;
+            foreach (KeyValuePair<string, double> kv in plan.AppliedDimensions)
+            {
+                dims[d++] = kv;
+            }
+
+            if (dimCount > 1)
+            {
+                Array.Sort(dims, static (a, b) => string.CompareOrdinal(a.Key, b.Key));
+            }
+
+            for (int i = 0; i < dimCount; i++)
+            {
+                double normalized = Math.Round(dims[i].Value, 6, MidpointRounding.AwayFromZero);
+                sb.Append('|').Append(dims[i].Key).Append('=').AppendFormat(CultureInfo.InvariantCulture, "{0:0.######}", normalized);
+            }
         }
 
         if (plan.ResolvedHoles is { Count: > 0 } holes)
         {
-            string holeSig = string.Join(
-                ",",
-                holes.Select(h => string.Create(CultureInfo.InvariantCulture, $"({h.X:R},{h.Y:R})")));
-            parts.Add($"holes=[{holeSig}]");
+            sb.Append("|holes=[");
+            for (int i = 0; i < holes.Count; i++)
+            {
+                if (i > 0)
+                {
+                    sb.Append(',');
+                }
+
+                double hx = Math.Round(holes[i].X, 6, MidpointRounding.AwayFromZero);
+                double hy = Math.Round(holes[i].Y, 6, MidpointRounding.AwayFromZero);
+                sb.Append('(')
+                  .AppendFormat(CultureInfo.InvariantCulture, "{0:0.######}", hx)
+                  .Append(',')
+                  .AppendFormat(CultureInfo.InvariantCulture, "{0:0.######}", hy)
+                  .Append(')');
+            }
+
+            sb.Append(']');
         }
 
-        return string.Join("|", parts);
+        return sb.ToString();
     }
 
     public static string SerializeCentroidMetadata(Point3D centroid, int revision, string? designId) =>
@@ -228,13 +262,25 @@ public static class PlacementValidator
         string? designId,
         string material,
         string geometrySignature,
-        double expectedExtentZ) =>
-        string.Create(
+        double expectedExtentZ)
+    {
+        string safeId = SanitizeMetadataToken(designId);
+        string safeMat = SanitizeMetadataToken(material);
+        if (string.IsNullOrWhiteSpace(safeMat))
+        {
+            safeMat = "unspecified";
+        }
+
+        return string.Create(
             CultureInfo.InvariantCulture,
             $"cx={centroid.X:R};cy={centroid.Y:R};cz={centroid.Z:R};" +
             $"tx={placement.Translation.X:R};ty={placement.Translation.Y:R};tz={placement.Translation.Z:R};" +
             $"rz={placement.RotationZDegrees:R};bz={expectedExtentZ:R};" +
-            $"rev={revision};id={designId ?? string.Empty};mat={material};gsig={geometrySignature}");
+            $"rev={revision};id={safeId};mat={safeMat};gsig={geometrySignature}");
+    }
+
+    private static string SanitizeMetadataToken(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? string.Empty : value.Trim().Replace(';', ',');
 
     public static bool TryParseCentroidMetadata(string? raw, out Point3D canonicalCentroid, out int revision)
     {

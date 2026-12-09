@@ -61,8 +61,11 @@ _VISION_OLLAMA_SCHEMA: dict[str, Any] = {
             "enum": [
                 "mounting_plate",
                 "rectangular_plate",
+                "square_plate",
+                "circular_plate",
                 "box",
                 "cylinder",
+                "hollow_cylinder",
                 "l_bracket",
                 "circular_flange",
                 "unsupported",
@@ -100,6 +103,18 @@ _MODIFICATION_PATCH_OLLAMA_SCHEMA: dict[str, Any] = {
         "percentage_deltas": {"type": "object"},
         "units": {"type": "string", "enum": ["mm", "cm", "m", "in", "inch"]},
         "material": {"type": ["string", "null"]},
+        "hole_positions": {
+            "type": ["array", "null"],
+            "items": {
+                "type": "object",
+                "required": ["x", "y"],
+                "additionalProperties": False,
+                "properties": {
+                    "x": {"type": "number"},
+                    "y": {"type": "number"},
+                },
+            },
+        },
         "reason": {"type": ["string", "null"]},
         "clarification_questions": {"type": "array", "items": {"type": "string"}},
     },
@@ -270,6 +285,7 @@ class OllamaService:
             "format": schema_format,
             "options": options,
             "think": False,
+            "keep_alive": self._settings.ollama_keep_alive,
         }
 
     def _parse_chat_response(

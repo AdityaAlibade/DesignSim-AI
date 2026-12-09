@@ -1,0 +1,7 @@
+{
+  "backend_url": "http://127.0.0.1:8000",
+  "request_timeout_seconds": 60,
+  "health_check_timeout_seconds": 5,
+  "readonly_retry_count": 1,
+  "log_level": "Info"
+}

@@ -337,44 +337,51 @@ def detect_sketch_features(
             seen_boxes.append((x, y, bw, bh))
             detected_shapes.append({"type": "l_shape", "bounding_box": [int(x), int(y), int(bw), int(bh)]})
 
-    # Circular feature detection via HoughCircles + deduplication
+    # Circular feature detection: closed circular contours + edge-verified HoughCircles (excludes tiny text loops)
     detected_circles: list[dict[str, Any]] = []
-    min_dist = max(10, min(h, w) // 16)
-    max_radius = max(12, min(h, w) // 2)
+    for cnt in contours:
+        area = cv2.contourArea(cnt)
+        if area < 120 or area > image_area * 0.45:
+            continue
+        peri = cv2.arcLength(cnt, True)
+        if peri <= 0:
+            continue
+        circularity = (4.0 * math.pi * area) / (peri * peri)
+        if circularity >= 0.80:
+            (cx, cy), rad = cv2.minEnclosingCircle(cnt)
+            cx_i, cy_i, rad_i = int(round(cx)), int(round(cy)), int(round(rad))
+            if rad_i >= 9 and not any(
+                math.hypot(c["center"][0] - cx_i, c["center"][1] - cy_i) < max(12, rad_i)
+                for c in detected_circles
+            ):
+                detected_circles.append({"center": [cx_i, cy_i], "radius_pixels": rad_i})
+
+    min_dist = max(16, min(h, w) // 12)
+    max_radius = max(14, min(h, w) // 3)
     hough = cv2.HoughCircles(
         blurred_gray,
         cv2.HOUGH_GRADIENT,
         dp=1.2,
         minDist=min_dist,
         param1=100,
-        param2=28,
-        minRadius=4,
+        param2=42,
+        minRadius=9,
         maxRadius=max_radius,
     )
     if hough is not None:
+        dilated_edges = cv2.dilate(edge_image, np.ones((5, 5), np.uint8))
+        angles = np.linspace(0.0, 2.0 * math.pi, 36, endpoint=False)
         for circle in np.round(hough[0, :]).astype(int):
             cx, cy, rad = int(circle[0]), int(circle[1]), int(circle[2])
-            if 0 <= cx < w and 0 <= cy < h and rad >= 4:
-                detected_circles.append({"center": [cx, cy], "radius_pixels": rad})
-
-    # Fallback circularity check when HoughCircles misses tiny/clean vector circles
-    if not detected_circles:
-        for cnt in contours:
-            area = cv2.contourArea(cnt)
-            if area < 30 or area > image_area * 0.5:
-                continue
-            peri = cv2.arcLength(cnt, True)
-            if peri <= 0:
-                continue
-            circularity = (4.0 * math.pi * area) / (peri * peri)
-            if circularity >= 0.78:
-                (cx, cy), rad = cv2.minEnclosingCircle(cnt)
-                cx_i, cy_i, rad_i = int(round(cx)), int(round(cy)), int(round(rad))
-                if rad_i >= 4 and not any(
-                    math.hypot(c["center"][0] - cx_i, c["center"][1] - cy_i) < max(8, rad_i)
+            if 0 <= cx < w and 0 <= cy < h and rad >= 9:
+                xs = np.clip(np.round(cx + rad * np.cos(angles)).astype(int), 0, w - 1)
+                ys = np.clip(np.round(cy + rad * np.sin(angles)).astype(int), 0, h - 1)
+                edge_support = float(np.mean(dilated_edges[ys, xs] > 0))
+                if edge_support >= 0.80 and not any(
+                    math.hypot(c["center"][0] - cx, c["center"][1] - cy) < max(12, rad)
                     for c in detected_circles
                 ):
-                    detected_circles.append({"center": [cx_i, cy_i], "radius_pixels": rad_i})
+                    detected_circles.append({"center": [cx, cy], "radius_pixels": rad})
 
     # Dominant line orientations via Sobel gradients
     orientations: list[str] = []

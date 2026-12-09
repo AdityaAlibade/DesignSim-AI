@@ -1,0 +1,739 @@
+{
+  "dataset_version": "day6-backend-v2.0",
+  "description": "Day 6 100-case Backend, Engineering, SQLite, Revision Lifecycle, Concurrency, and Performance Benchmark.",
+  "cases": [
+    {
+      "id": "API-01",
+      "category": "api_contract_validation",
+      "kind": "health_root"
+    },
+    {
+      "id": "API-02",
+      "category": "api_contract_validation",
+      "kind": "health_check"
+    },
+    {
+      "id": "API-03",
+      "category": "api_contract_validation",
+      "kind": "validate_valid_plate"
+    },
+    {
+      "id": "API-04",
+      "category": "api_contract_validation",
+      "kind": "validate_422_malformed_json"
+    },
+    {
+      "id": "API-05",
+      "category": "api_contract_validation",
+      "kind": "analyze_422_engineering_failure"
+    },
+    {
+      "id": "API-06",
+      "category": "api_contract_validation",
+      "kind": "not_found_404_design"
+    },
+    {
+      "id": "API-07",
+      "category": "api_contract_validation",
+      "kind": "not_found_404_revision"
+    },
+    {
+      "id": "API-08",
+      "category": "api_contract_validation",
+      "kind": "not_found_404_report"
+    },
+    {
+      "id": "API-09",
+      "category": "api_contract_validation",
+      "kind": "clarify_400_empty_answers"
+    },
+    {
+      "id": "API-10",
+      "category": "api_contract_validation",
+      "kind": "openapi_contract_routes"
+    },
+    {
+      "id": "VAL-01",
+      "category": "engineering_validation",
+      "model_type": "mounting_plate",
+      "units": "mm",
+      "params": {
+        "length": 100,
+        "width": 60,
+        "thickness": 5,
+        "hole_diameter": 8,
+        "hole_count": 4,
+        "edge_offset": 10
+      },
+      "expect_valid": true
+    },
+    {
+      "id": "VAL-02",
+      "category": "engineering_validation",
+      "model_type": "rectangular_plate",
+      "units": "cm",
+      "params": {
+        "length": 12,
+        "width": 8,
+        "thickness": 0.6
+      },
+      "expect_valid": true,
+      "expect_length_mm": 120.0
+    },
+    {
+      "id": "VAL-03",
+      "category": "engineering_validation",
+      "model_type": "box",
+      "units": "mm",
+      "params": {
+        "length": 80,
+        "width": 50,
+        "height": 30
+      },
+      "expect_valid": true
+    },
+    {
+      "id": "VAL-04",
+      "category": "engineering_validation",
+      "model_type": "cylinder",
+      "units": "mm",
+      "params": {
+        "diameter": 40,
+        "height": 60
+      },
+      "expect_valid": true
+    },
+    {
+      "id": "VAL-05",
+      "category": "engineering_validation",
+      "model_type": "l_bracket",
+      "units": "mm",
+      "params": {
+        "length": 80,
+        "width": 50,
+        "height": 60,
+        "thickness": 6
+      },
+      "expect_valid": true
+    },
+    {
+      "id": "VAL-06",
+      "category": "engineering_validation",
+      "model_type": "circular_flange",
+      "units": "mm",
+      "params": {
+        "outer_diameter": 120,
+        "inner_diameter": 40,
+        "thickness": 10,
+        "bolt_circle_diameter": 80,
+        "bolt_hole_diameter": 8,
+        "bolt_hole_count": 6
+      },
+      "expect_valid": true
+    },
+    {
+      "id": "VAL-07",
+      "category": "engineering_validation",
+      "model_type": "mounting_plate",
+      "units": "mm",
+      "params": {
+        "length": 100,
+        "width": 60,
+        "thickness": -5,
+        "hole_diameter": 8,
+        "hole_count": 4,
+        "edge_offset": 10
+      },
+      "expect_valid": false
+    },
+    {
+      "id": "VAL-08",
+      "category": "engineering_validation",
+      "model_type": "mounting_plate",
+      "units": "mm",
+      "params": {
+        "length": 100,
+        "width": 60,
+        "thickness": 5,
+        "hole_diameter": 12,
+        "hole_count": 4,
+        "edge_offset": 5
+      },
+      "expect_valid": false
+    },
+    {
+      "id": "VAL-09",
+      "category": "engineering_validation",
+      "model_type": "mounting_plate",
+      "units": "mm",
+      "params": {
+        "length": 100,
+        "width": 60,
+        "thickness": 5,
+        "hole_diameter": 8,
+        "hole_count": 2,
+        "hole_positions": [
+          {
+            "x": 20,
+            "y": 30
+          },
+          {
+            "x": 22,
+            "y": 30
+          }
+        ]
+      },
+      "expect_valid": false
+    },
+    {
+      "id": "VAL-10",
+      "category": "engineering_validation",
+      "model_type": "circular_flange",
+      "units": "mm",
+      "params": {
+        "outer_diameter": 80,
+        "inner_diameter": 90,
+        "thickness": 10
+      },
+      "expect_valid": false
+    },
+    {
+      "id": "VAL-11",
+      "category": "engineering_validation",
+      "model_type": "l_bracket",
+      "units": "mm",
+      "params": {
+        "length": 40,
+        "width": 30,
+        "height": 50,
+        "thickness": 45
+      },
+      "expect_valid": false
+    },
+    {
+      "id": "VAL-12",
+      "category": "engineering_validation",
+      "model_type": "rectangular_plate",
+      "units": "mm",
+      "params": {
+        "length": 100,
+        "width": 60,
+        "thickness": 10,
+        "height": 20
+      },
+      "expect_valid": false
+    },
+    {
+      "id": "VAL-13",
+      "category": "engineering_validation",
+      "model_type": "cylinder",
+      "units": "mm",
+      "params": {
+        "diameter": 50,
+        "height": 40,
+        "thickness": 12
+      },
+      "expect_valid": false
+    },
+    {
+      "id": "VAL-14",
+      "category": "engineering_validation",
+      "model_type": "circular_flange",
+      "units": "mm",
+      "params": {
+        "outer_diameter": 120,
+        "inner_diameter": 40,
+        "bore_diameter": 50,
+        "thickness": 10
+      },
+      "expect_valid": false
+    },
+    {
+      "id": "VAL-15",
+      "category": "engineering_validation",
+      "model_type": "mounting_plate",
+      "units": "mm",
+      "params": {
+        "length": 100,
+        "width": 60,
+        "thickness": 8,
+        "hole_diameter": 8,
+        "hole_count": 0,
+        "hole_positions": [
+          {
+            "x": 15,
+            "y": 15
+          }
+        ]
+      },
+      "expect_valid": false
+    },
+    {
+      "id": "CALC-01",
+      "category": "engineering_calculations",
+      "model_type": "rectangular_plate",
+      "material": "aluminium",
+      "units": "mm",
+      "params": {
+        "length": 100,
+        "width": 50,
+        "thickness": 10
+      },
+      "expected_net_volume_mm3": 50000.0
+    },
+    {
+      "id": "CALC-02",
+      "category": "engineering_calculations",
+      "model_type": "mounting_plate",
+      "material": "aluminium",
+      "units": "mm",
+      "params": {
+        "length": 120,
+        "width": 80,
+        "thickness": 6,
+        "hole_diameter": 8,
+        "hole_count": 4,
+        "edge_offset": 10
+      },
+      "expected_net_volume_mm3": 56393.628421
+    },
+    {
+      "id": "CALC-03",
+      "category": "engineering_calculations",
+      "model_type": "mounting_plate",
+      "material": "aluminium",
+      "units": "mm",
+      "params": {
+        "length": 100,
+        "width": 60,
+        "thickness": 8,
+        "hole_diameter": 8,
+        "hole_count": 4,
+        "edge_offset": 10
+      },
+      "expected_net_volume_mm3": 46391.504561
+    },
+    {
+      "id": "CALC-04",
+      "category": "engineering_calculations",
+      "model_type": "box",
+      "material": "mild_steel",
+      "units": "mm",
+      "params": {
+        "length": 40,
+        "width": 30,
+        "height": 20
+      },
+      "expected_net_volume_mm3": 24000.0
+    },
+    {
+      "id": "CALC-05",
+      "category": "engineering_calculations",
+      "model_type": "cylinder",
+      "material": "copper",
+      "units": "mm",
+      "params": {
+        "diameter": 40,
+        "height": 50
+      },
+      "expected_net_volume_mm3": 62831.853072
+    },
+    {
+      "id": "CALC-06",
+      "category": "engineering_calculations",
+      "model_type": "l_bracket",
+      "material": "stainless_steel",
+      "units": "mm",
+      "params": {
+        "length": 80,
+        "width": 50,
+        "height": 60,
+        "thickness": 5
+      },
+      "expected_net_volume_mm3": 33750.0
+    },
+    {
+      "id": "CALC-07",
+      "category": "engineering_calculations",
+      "model_type": "circular_flange",
+      "material": "steel",
+      "units": "mm",
+      "params": {
+        "outer_diameter": 120,
+        "inner_diameter": 40,
+        "thickness": 10,
+        "bolt_circle_diameter": 80,
+        "bolt_hole_diameter": 8,
+        "bolt_hole_count": 6
+      },
+      "expected_net_volume_mm3": 97515.035969
+    },
+    {
+      "id": "CALC-08",
+      "category": "engineering_calculations",
+      "model_type": "rectangular_plate",
+      "material": "titanium",
+      "units": "cm",
+      "params": {
+        "length": 10,
+        "width": 5,
+        "thickness": 1
+      },
+      "expected_net_volume_mm3": 50000.0
+    },
+    {
+      "id": "CALC-09",
+      "category": "engineering_calculations",
+      "model_type": "rectangular_plate",
+      "material": "abs_plastic",
+      "units": "in",
+      "params": {
+        "length": 2,
+        "width": 1,
+        "thickness": 0.5
+      },
+      "expected_net_volume_mm3": 16387.064
+    },
+    {
+      "id": "CALC-10",
+      "category": "engineering_calculations",
+      "model_type": "mounting_plate",
+      "material": "brass",
+      "units": "mm",
+      "params": {
+        "length": 100,
+        "width": 60,
+        "thickness": 5,
+        "hole_diameter": 8,
+        "hole_count": 4,
+        "edge_offset": 10
+      },
+      "expected_net_volume_mm3": 28994.690438
+    },
+    {
+      "id": "DB-01",
+      "category": "database_persistence_integrity",
+      "kind": "fresh_schema_init"
+    },
+    {
+      "id": "DB-02",
+      "category": "database_persistence_integrity",
+      "kind": "create_and_fetch_design"
+    },
+    {
+      "id": "DB-03",
+      "category": "database_persistence_integrity",
+      "kind": "search_history_filter"
+    },
+    {
+      "id": "DB-04",
+      "category": "database_persistence_integrity",
+      "kind": "patch_metadata_no_rev"
+    },
+    {
+      "id": "DB-05",
+      "category": "database_persistence_integrity",
+      "kind": "confirm_with_measured_volume"
+    },
+    {
+      "id": "DB-06",
+      "category": "database_persistence_integrity",
+      "kind": "wal_integrity_check"
+    },
+    {
+      "id": "DB-07",
+      "category": "database_persistence_integrity",
+      "kind": "online_backup_and_reopen"
+    },
+    {
+      "id": "DB-08",
+      "category": "database_persistence_integrity",
+      "kind": "cross_design_isolation"
+    },
+    {
+      "id": "DB-09",
+      "category": "database_persistence_integrity",
+      "kind": "legacy_v1_to_v2_migration"
+    },
+    {
+      "id": "DB-10",
+      "category": "database_persistence_integrity",
+      "kind": "persisted_report_generation"
+    },
+    {
+      "id": "REV-01",
+      "category": "revision_restoration_lifecycle",
+      "kind": "modify_creates_validated_pending"
+    },
+    {
+      "id": "REV-02",
+      "category": "revision_restoration_lifecycle",
+      "kind": "confirm_advances_head"
+    },
+    {
+      "id": "REV-03",
+      "category": "revision_restoration_lifecycle",
+      "kind": "authoritative_db_ignores_stale_spec"
+    },
+    {
+      "id": "REV-04",
+      "category": "revision_restoration_lifecycle",
+      "kind": "restore_creates_non_destructive_candidate"
+    },
+    {
+      "id": "REV-05",
+      "category": "revision_restoration_lifecycle",
+      "kind": "restore_confirm_preserves_lineage"
+    },
+    {
+      "id": "REV-06",
+      "category": "revision_restoration_lifecycle",
+      "kind": "historical_report_r1_vs_r2"
+    },
+    {
+      "id": "REV-07",
+      "category": "revision_restoration_lifecycle",
+      "kind": "failed_cad_preserves_committed_head"
+    },
+    {
+      "id": "REV-08",
+      "category": "revision_restoration_lifecycle",
+      "kind": "block_recommit_of_failed_revision"
+    },
+    {
+      "id": "REV-09",
+      "category": "revision_restoration_lifecycle",
+      "kind": "block_out_of_order_older_confirm"
+    },
+    {
+      "id": "REV-10",
+      "category": "revision_restoration_lifecycle",
+      "kind": "restart_reload_full_history"
+    },
+    {
+      "id": "CONC-01",
+      "category": "concurrency_failure_recovery",
+      "kind": "idempotent_retry_no_double_apply"
+    },
+    {
+      "id": "CONC-02",
+      "category": "concurrency_failure_recovery",
+      "kind": "operation_id_payload_conflict_409"
+    },
+    {
+      "id": "CONC-03",
+      "category": "concurrency_failure_recovery",
+      "kind": "stale_expected_revision_409"
+    },
+    {
+      "id": "CONC-04",
+      "category": "concurrency_failure_recovery",
+      "kind": "parallel_optimistic_lock_single_winner"
+    },
+    {
+      "id": "CONC-05",
+      "category": "concurrency_failure_recovery",
+      "kind": "pending_recovery_after_restart"
+    },
+    {
+      "id": "API-11",
+      "category": "api_contract_validation",
+      "kind": "analyze_missing_spec_422"
+    },
+    {
+      "id": "API-12",
+      "category": "api_contract_validation",
+      "kind": "upload_empty_image_400"
+    },
+    {
+      "id": "API-13",
+      "category": "api_contract_validation",
+      "kind": "upload_bad_ext_415"
+    },
+    {
+      "id": "API-14",
+      "category": "api_contract_validation",
+      "kind": "swagger_docs_200"
+    },
+    {
+      "id": "API-15",
+      "category": "api_contract_validation",
+      "kind": "error_envelope_no_traceback"
+    },
+    {
+      "id": "VAL-16",
+      "category": "engineering_validation",
+      "kind": "reject_nan_dimension"
+    },
+    {
+      "id": "VAL-17",
+      "category": "engineering_validation",
+      "kind": "reject_inf_dimension"
+    },
+    {
+      "id": "VAL-18",
+      "category": "engineering_validation",
+      "kind": "reject_boolean_dimension"
+    },
+    {
+      "id": "VAL-19",
+      "category": "engineering_validation",
+      "kind": "valid_square_plate"
+    },
+    {
+      "id": "VAL-20",
+      "category": "engineering_validation",
+      "kind": "valid_hollow_cylinder"
+    },
+    {
+      "id": "CALC-11",
+      "category": "engineering_calculations",
+      "kind": "ref_plate_135x75x7_alu"
+    },
+    {
+      "id": "CALC-12",
+      "category": "engineering_calculations",
+      "kind": "abs_plastic_density_1040"
+    },
+    {
+      "id": "CALC-13",
+      "category": "engineering_calculations",
+      "kind": "titanium_density_4500"
+    },
+    {
+      "id": "CALC-14",
+      "category": "engineering_calculations",
+      "kind": "brass_copper_densities"
+    },
+    {
+      "id": "CALC-15",
+      "category": "engineering_calculations",
+      "kind": "circular_plate_with_center_hole"
+    },
+    {
+      "id": "DB-11",
+      "category": "database_persistence_integrity",
+      "kind": "fk_violation_blocked"
+    },
+    {
+      "id": "DB-12",
+      "category": "database_persistence_integrity",
+      "kind": "idempotent_reinit_no_data_loss"
+    },
+    {
+      "id": "DB-13",
+      "category": "database_persistence_integrity",
+      "kind": "history_filter_status_and_sql_inj"
+    },
+    {
+      "id": "DB-14",
+      "category": "database_persistence_integrity",
+      "kind": "inaccessible_db_path_controlled_error"
+    },
+    {
+      "id": "DB-15",
+      "category": "database_persistence_integrity",
+      "kind": "design_revision_count_zero_orphans"
+    },
+    {
+      "id": "REV-11",
+      "category": "revision_restoration_lifecycle",
+      "kind": "material_only_mod_preserves_dims"
+    },
+    {
+      "id": "REV-12",
+      "category": "revision_restoration_lifecycle",
+      "kind": "multi_param_mod_atomic_rollback_on_invalid"
+    },
+    {
+      "id": "REV-13",
+      "category": "revision_restoration_lifecycle",
+      "kind": "restore_nonexistent_revision_404"
+    },
+    {
+      "id": "REV-14",
+      "category": "revision_restoration_lifecycle",
+      "kind": "restore_cross_design_blocked_404"
+    },
+    {
+      "id": "REV-15",
+      "category": "revision_restoration_lifecycle",
+      "kind": "multi_round_clarification_isolation"
+    },
+    {
+      "id": "CONC-06",
+      "category": "concurrency_failure_recovery",
+      "kind": "ten_concurrent_optimistic_lock"
+    },
+    {
+      "id": "CONC-07",
+      "category": "concurrency_failure_recovery",
+      "kind": "lost_confirm_response_replay"
+    },
+    {
+      "id": "CONC-08",
+      "category": "concurrency_failure_recovery",
+      "kind": "confirm_failure_then_new_candidate_succeeds"
+    },
+    {
+      "id": "CONC-09",
+      "category": "concurrency_failure_recovery",
+      "kind": "ephemeral_modify_payload_conflict_409"
+    },
+    {
+      "id": "CONC-10",
+      "category": "concurrency_failure_recovery",
+      "kind": "concurrent_reads_during_write_wal"
+    },
+    {
+      "id": "PERF-01",
+      "category": "performance_and_deployment",
+      "kind": "bench_health_30_samples"
+    },
+    {
+      "id": "PERF-02",
+      "category": "performance_and_deployment",
+      "kind": "bench_validate_30_samples"
+    },
+    {
+      "id": "PERF-03",
+      "category": "performance_and_deployment",
+      "kind": "bench_analyze_30_samples"
+    },
+    {
+      "id": "PERF-04",
+      "category": "performance_and_deployment",
+      "kind": "bench_history_get_30_samples"
+    },
+    {
+      "id": "PERF-05",
+      "category": "performance_and_deployment",
+      "kind": "bench_designs_get_30_samples"
+    },
+    {
+      "id": "PERF-06",
+      "category": "performance_and_deployment",
+      "kind": "bench_confirm_restore_30_samples"
+    },
+    {
+      "id": "PERF-07",
+      "category": "performance_and_deployment",
+      "kind": "bench_report_30_samples"
+    },
+    {
+      "id": "PERF-08",
+      "category": "performance_and_deployment",
+      "kind": "config_no_exposed_secrets"
+    },
+    {
+      "id": "PERF-09",
+      "category": "performance_and_deployment",
+      "kind": "sqlite_explain_query_plan_uses_index"
+    },
+    {
+      "id": "PERF-10",
+      "category": "performance_and_deployment",
+      "kind": "repeat_requests_no_unbounded_growth"
+    }
+  ]
+}

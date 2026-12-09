@@ -112,6 +112,7 @@ def normalize_units_to_mm(
             (float(m.group("val")), UNIT_TO_MM_FACTOR[canonicalize_unit(m.group("unit"))])
             for m in _MIXED_DIM_UNIT_PATTERN.finditer(source_prompt)
         ]
+        canonical_factor = UNIT_TO_MM_FACTOR.get(canonical_unit, 1.0)
         params_data = spec.parameters.model_dump()
         converted_any = False
 
@@ -123,6 +124,14 @@ def normalize_units_to_mm(
             if not isinstance(val, (int, float)) or isinstance(val, bool):
                 continue
             fval = float(val)
+            # First check if LLM expressed this field in its declared top-level non-mm unit (e.g. units="m", width=0.06 for "60 mm")
+            if canonical_factor != 1.0:
+                scaled_by_top_unit = round(fval * canonical_factor, 6)
+                if any(_almost_equal(scaled_by_top_unit, raw_v * fac) for raw_v, fac in prompt_pairs):
+                    params_data[field] = scaled_by_top_unit
+                    converted_any = True
+                    continue
+
             # Check if LLM kept raw number from a non-mm prompt token (e.g. 0.1 for 0.1 m, or 0.5 for 0.5 cm)
             matching_raw = [raw_v * fac for raw_v, fac in prompt_pairs if _almost_equal(fval, raw_v)]
             matching_mm = [raw_v * fac for raw_v, fac in prompt_pairs if _almost_equal(fval, raw_v * fac)]
@@ -134,6 +143,21 @@ def normalize_units_to_mm(
                 if not _almost_equal(mm_target, fval):
                     params_data[field] = mm_target
                     converted_any = True
+                continue
+
+            # Fallback: if value looks scaled down (e.g. 0.06 or 0.05 in m when prompt has 60 mm or 5 cm)
+            if fval > 0:
+                for infer_fac in (1000.0, 10.0, 25.4):
+                    inferred_mm = round(fval * infer_fac, 6)
+                    if any(
+                        _almost_equal(inferred_mm, raw_v * fac)
+                        and not _almost_equal(fval, raw_v * fac)
+                        and not _almost_equal(fval, raw_v)
+                        for raw_v, fac in prompt_pairs
+                    ):
+                        params_data[field] = inferred_mm
+                        converted_any = True
+                        break
 
         spec.parameters = DesignParameters.model_validate(params_data)
         if converted_any:

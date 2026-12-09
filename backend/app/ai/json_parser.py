@@ -12,8 +12,11 @@ _VALID_UNITS = {"mm", "cm", "m", "in", "inch"}
 _VALID_MODEL_TYPES = {
     "mounting_plate",
     "rectangular_plate",
+    "square_plate",
+    "circular_plate",
     "box",
     "cylinder",
+    "hollow_cylinder",
     "l_bracket",
     "circular_flange",
     "unsupported",
@@ -21,6 +24,11 @@ _VALID_MODEL_TYPES = {
 _MODEL_TYPE_ALIASES: dict[str, str] = {
     "flange": "circular_flange",
     "circular flange": "circular_flange",
+    "circular plate": "circular_plate",
+    "round plate": "circular_plate",
+    "circular disc": "circular_plate",
+    "square plate": "square_plate",
+    "hollow cylinder": "hollow_cylinder",
     "l-bracket": "l_bracket",
     "l bracket": "l_bracket",
     "angle_bracket": "l_bracket",
@@ -34,6 +42,7 @@ _MODEL_TYPE_ALIASES: dict[str, str] = {
 _NUMERIC_PARAMETER_FIELDS = (
     "length",
     "width",
+    "side",
     "thickness",
     "height",
     "radius",
@@ -289,7 +298,7 @@ def sanitize_specification_payload(payload: dict[str, Any]) -> dict[str, Any]:
                     y_val = _coerce_safe_float(item["y"])
                     if isinstance(x_val, (int, float)) and isinstance(y_val, (int, float)):
                         pts.append({"x": float(x_val), "y": float(y_val)})
-            normalized_params["hole_positions"] = pts
+            normalized_params["hole_positions"] = pts if pts else None
         else:
             normalized_params[clean_key] = val
 

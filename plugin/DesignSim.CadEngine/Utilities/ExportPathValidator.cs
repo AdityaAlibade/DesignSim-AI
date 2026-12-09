@@ -40,6 +40,15 @@ public static class ExportPathValidator
                 fullPath);
         }
 
+        if (Directory.Exists(fullPath))
+        {
+            return (
+                false,
+                CadErrorCodes.ExportFailed,
+                $"Target export path points to an existing directory: '{fullPath}'.",
+                fullPath);
+        }
+
         bool exists = overrideTargetExists ?? File.Exists(fullPath);
         if (exists && !overwrite)
         {

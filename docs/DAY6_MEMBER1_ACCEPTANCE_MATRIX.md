@@ -1,0 +1,23 @@
+# DesignSim AI — Day 6 Member 1 Acceptance Matrix
+
+**Owner**: Aditya Bachute (Member 1 — AutoCAD Plugin & UI Developer)  
+**Allowed Statuses**: `PASS`, `FAIL`, `PARTIAL`, `BLOCKED`, `NOT APPLICABLE`, `NOT MEASURED`, `DEFERRED TO MASTER TESTING`
+
+| Feature ID | Feature Name | Priority | Day 5 Baseline | Day 6 Implementation Status | Automated Test Status | Integration Test Status | Deployment Verification Status | Native Manual Verification Status | Remaining Blocker |
+|---|---|---|---|---|---|---|---|---|---|
+| `M1-01` | Plugin Init (`IExtensionApplication`, logging, config) | P0 | Implemented | `PASS` | `PASS` (Config & logger tests) | `NOT APPLICABLE` | `PASS` (Clean staging closure) | `DEFERRED TO MASTER TESTING` | AutoCAD 2026 `NETLOAD` |
+| `M1-02` | `DESIGNSIM` Command & `PaletteSet` Lifecycle | P0 | Implemented | `PASS` | `PASS` (STA UI instantiation) | `NOT APPLICABLE` | `PASS` (`DesignSim.Plugin.dll` x64) | `DEFERRED TO MASTER TESTING` | AutoCAD 2026 desktop GUI |
+| `M1-03` | Dark WPF Sidebar, Responsiveness & State UI | P0 | Implemented | `PASS` | `PASS` (`300..600 px`, disabled & badge colors) | `NOT APPLICABLE` | `PASS` (BAML resource load) | `DEFERRED TO MASTER TESTING` | Visual scaling check |
+| `M1-04` | Portable Configuration & Bounded File Logging | P0 | Missing (Env-only) | `PASS` | `PASS` (Missing, malformed JSON, invalid URLs, 1 MB rotate) | `NOT APPLICABLE` | `PASS` (`DesignSim.Plugin.config.json`) | `DEFERRED TO MASTER TESTING` | Target install test |
+| `M1-05` | Backend Health, AI/DB Separation & Bounded GET Retry | P0 | Implemented | `PASS` | `PASS` (`Day 5/6 Health`, `GET` 1x retry vs `POST` 0x) | `PASS` (Day 5 live HTTP; Day 6 mocked HTTP) | `PASS` | `DEFERRED TO MASTER TESTING` | Live AutoCAD + backend test |
+| `M1-06` | Text-to-CAD & Strict No-Assumption UI | P0 | Implemented | `PASS` | `PASS` (`Strict Validation UI`, `Clarification 1-2`) | `PASS` (Backend offline + Day 5 live) | `PASS` | `DEFERRED TO MASTER TESTING` | Live AutoCAD text flow |
+| `M1-07` | Sketch Upload, Preview & Parameter Review | P0 | Implemented | `PASS` | `PASS` (`Sketch Upload/Review/502/Ext`) | `PASS` (Day 5 live; Day 6 offline) | `PASS` | `DEFERRED TO MASTER TESTING` | Live AutoCAD sketch flow |
+| `M1-08` | Direct Parameter Editing & Dynamic Model Fields | P0 | Implemented | `PASS` | `PASS` (`Parameter Editing`, red field border) | `PASS` (`t=5->8` Day 5; Day 6 offline) | `PASS` | `DEFERRED TO MASTER TESTING` | Native regen check |
+| `M1-09` | Natural Language Modification & Multi-Round Clarification | P0 | Implemented | `PASS` | `PASS` (`Modification Ref`, `409 Conflict`) | `PASS` (Day 5 live; Day 6 offline) | `PASS` | `DEFERRED TO MASTER TESTING` | Native modify check |
+| `M1-10` | Document Context Isolation, Stale Response & Closure Guard | P0 | Implemented | `PASS` | `PASS` (`Doc Isolation 1-3`, `Switch Guard`, `Doc Closure`) | `PASS` (`FakeCad` + M2 contract) | `PASS` | `DEFERRED TO MASTER TESTING` | Multi-tab DWG test |
+| `M1-11` | Native CAD Engine Invocation & Safe Regeneration | P0 | Implemented | `PASS` | `PASS` (`CadEngine.Tests 40/40`, `Member 2 Integration`) | `PASS` (`CadParameterMapper`) | `PASS` (`CopyLocal=False`, compatible Release DLLs) | `DEFERRED TO MASTER TESTING` | Live Solid3d geometry check |
+| `M1-12` | Persistent History, Revision Restore & Lost Confirm Recovery | P0 | Implemented | `PASS` | `PASS` (`Revision Restore`, `Lost Response`, `Sync Recovery`) | `PASS` (Day 5 live; Day 6 mocked replay) | `PASS` | `DEFERRED TO MASTER TESTING` | Live SQLite + AutoCAD check |
+| `M1-13` | Engineering Analysis Refresh, Reports & Export Controls | P1 | Implemented | `PASS` | `PASS` (`Analysis Separate Failure`, `Report`, `Export JSON/CAD`) | `PASS` (Day 5 live; Day 6 offline) | `PASS` | `DEFERRED TO MASTER TESTING` | Native `Wblock` `.dwg`/`.dxf` |
+| `M1-14` | Release Build (`Release|x64`), Packaging & Staging Closure | P0 | Missing (`Debug` only) | `PASS` | `PASS` (`--verify-package` SHA-256 & closure check) | `PASS` (Includes M2 Release DLLs) | `PASS` (`dist/DesignSimAI`) | `DEFERRED TO MASTER TESTING` | Clean profile `NETLOAD` |
+| `M1-15` | Optional AutoCAD `.bundle` Packaging (`PackageContents.xml`) | P2 | Missing | `PASS` (Packaged) | `NOT MEASURED` (XML emitted) | `NOT APPLICABLE` | `PASS` (Included in `dist/DesignSimAI/DesignSimAI.bundle`) | `DEFERRED TO MASTER TESTING` | Native autoload test |
+| `M1-16` | Host-Independent Performance Benchmarks | P1 | Day 5 baselines | `PASS` | `PASS` (JSON `0.019 ms`, State `0.003 ms`, History `0.009 ms` P95) | `NOT APPLICABLE` | `NOT APPLICABLE` | `NOT MEASURED` (Native UI deferred) | Native AutoCAD timing |

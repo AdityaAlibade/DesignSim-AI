@@ -1,0 +1,836 @@
+{
+  "executed_at_utc": "2026-12-09T16:44:10.138935+00:00",
+  "benchmark": "DesignSim AI Day 6 Member 4 Backend & Engineering Benchmark v2",
+  "tag": "baseline",
+  "environment": {
+    "os": "Windows 11",
+    "machine": "AMD64",
+    "python_version": "3.14.0",
+    "sqlite_version": "3.50.4",
+    "schema_version": 2
+  },
+  "total_cases": 100,
+  "passed_cases": 99,
+  "failed_cases": 1,
+  "pass_rate_pct": 99.0,
+  "category_summary": {
+    "api_contract_validation": {
+      "total": 15,
+      "passed": 15,
+      "failed": 0
+    },
+    "engineering_validation": {
+      "total": 20,
+      "passed": 20,
+      "failed": 0
+    },
+    "engineering_calculations": {
+      "total": 15,
+      "passed": 15,
+      "failed": 0
+    },
+    "database_persistence_integrity": {
+      "total": 15,
+      "passed": 15,
+      "failed": 0
+    },
+    "revision_restoration_lifecycle": {
+      "total": 15,
+      "passed": 15,
+      "failed": 0
+    },
+    "concurrency_failure_recovery": {
+      "total": 10,
+      "passed": 10,
+      "failed": 0
+    },
+    "performance_and_deployment": {
+      "total": 10,
+      "passed": 9,
+      "failed": 1
+    }
+  },
+  "latency_summary_ms": {
+    "/health": {
+      "samples": 30,
+      "min_ms": 55.672,
+      "median_ms": 74.409,
+      "p95_ms": 278.482,
+      "max_ms": 299.311
+    },
+    "/validate": {
+      "samples": 30,
+      "min_ms": 19.547,
+      "median_ms": 26.747,
+      "p95_ms": 55.169,
+      "max_ms": 75.329
+    },
+    "/analyze": {
+      "samples": 30,
+      "min_ms": 18.608,
+      "median_ms": 26.613,
+      "p95_ms": 53.649,
+      "max_ms": 57.716
+    },
+    "/history_get": {
+      "samples": 30,
+      "min_ms": 41.619,
+      "median_ms": 61.554,
+      "p95_ms": 163.472,
+      "max_ms": 254.698
+    },
+    "/designs_get": {
+      "samples": 30,
+      "min_ms": 35.112,
+      "median_ms": 48.313,
+      "p95_ms": 82.475,
+      "max_ms": 113.248
+    },
+    "/confirm": {
+      "samples": 30,
+      "min_ms": 53.323,
+      "median_ms": 68.676,
+      "p95_ms": 96.012,
+      "max_ms": 218.236
+    },
+    "/restore": {
+      "samples": 30,
+      "min_ms": 51.334,
+      "median_ms": 71.346,
+      "p95_ms": 95.805,
+      "max_ms": 114.417
+    },
+    "/report": {
+      "samples": 30,
+      "min_ms": 59.461,
+      "median_ms": 81.04,
+      "p95_ms": 122.924,
+      "max_ms": 129.432
+    },
+    "sqlite_integrity_check": {
+      "samples": 1,
+      "min_ms": 33.132,
+      "median_ms": 33.132,
+      "p95_ms": 33.132,
+      "max_ms": 33.132
+    },
+    "sqlite_backup": {
+      "samples": 1,
+      "min_ms": 95.081,
+      "median_ms": 95.081,
+      "p95_ms": 95.081,
+      "max_ms": 95.081
+    }
+  },
+  "failed_details": [
+    {
+      "id": "PERF-01",
+      "category": "performance_and_deployment",
+      "passed": false,
+      "duration_ms": 3284.947,
+      "detail": ""
+    }
+  ],
+  "results": [
+    {
+      "id": "API-01",
+      "category": "api_contract_validation",
+      "passed": true,
+      "duration_ms": 184.279,
+      "detail": ""
+    },
+    {
+      "id": "API-02",
+      "category": "api_contract_validation",
+      "passed": true,
+      "duration_ms": 2709.252,
+      "detail": ""
+    },
+    {
+      "id": "API-03",
+      "category": "api_contract_validation",
+      "passed": true,
+      "duration_ms": 82.537,
+      "detail": ""
+    },
+    {
+      "id": "API-04",
+      "category": "api_contract_validation",
+      "passed": true,
+      "duration_ms": 23.907,
+      "detail": ""
+    },
+    {
+      "id": "API-05",
+      "category": "api_contract_validation",
+      "passed": true,
+      "duration_ms": 41.854,
+      "detail": ""
+    },
+    {
+      "id": "API-06",
+      "category": "api_contract_validation",
+      "passed": true,
+      "duration_ms": 124.318,
+      "detail": ""
+    },
+    {
+      "id": "API-07",
+      "category": "api_contract_validation",
+      "passed": true,
+      "duration_ms": 152.801,
+      "detail": ""
+    },
+    {
+      "id": "API-08",
+      "category": "api_contract_validation",
+      "passed": true,
+      "duration_ms": 107.542,
+      "detail": ""
+    },
+    {
+      "id": "API-09",
+      "category": "api_contract_validation",
+      "passed": true,
+      "duration_ms": 43.502,
+      "detail": ""
+    },
+    {
+      "id": "API-10",
+      "category": "api_contract_validation",
+      "passed": true,
+      "duration_ms": 324.296,
+      "detail": ""
+    },
+    {
+      "id": "VAL-01",
+      "category": "engineering_validation",
+      "passed": true,
+      "duration_ms": 0.362,
+      "detail": ""
+    },
+    {
+      "id": "VAL-02",
+      "category": "engineering_validation",
+      "passed": true,
+      "duration_ms": 0.482,
+      "detail": ""
+    },
+    {
+      "id": "VAL-03",
+      "category": "engineering_validation",
+      "passed": true,
+      "duration_ms": 0.152,
+      "detail": ""
+    },
+    {
+      "id": "VAL-04",
+      "category": "engineering_validation",
+      "passed": true,
+      "duration_ms": 0.112,
+      "detail": ""
+    },
+    {
+      "id": "VAL-05",
+      "category": "engineering_validation",
+      "passed": true,
+      "duration_ms": 0.127,
+      "detail": ""
+    },
+    {
+      "id": "VAL-06",
+      "category": "engineering_validation",
+      "passed": true,
+      "duration_ms": 0.147,
+      "detail": ""
+    },
+    {
+      "id": "VAL-07",
+      "category": "engineering_validation",
+      "passed": true,
+      "duration_ms": 0.153,
+      "detail": ""
+    },
+    {
+      "id": "VAL-08",
+      "category": "engineering_validation",
+      "passed": true,
+      "duration_ms": 0.177,
+      "detail": ""
+    },
+    {
+      "id": "VAL-09",
+      "category": "engineering_validation",
+      "passed": true,
+      "duration_ms": 0.213,
+      "detail": ""
+    },
+    {
+      "id": "VAL-10",
+      "category": "engineering_validation",
+      "passed": true,
+      "duration_ms": 0.159,
+      "detail": ""
+    },
+    {
+      "id": "VAL-11",
+      "category": "engineering_validation",
+      "passed": true,
+      "duration_ms": 0.108,
+      "detail": ""
+    },
+    {
+      "id": "VAL-12",
+      "category": "engineering_validation",
+      "passed": true,
+      "duration_ms": 0.107,
+      "detail": ""
+    },
+    {
+      "id": "VAL-13",
+      "category": "engineering_validation",
+      "passed": true,
+      "duration_ms": 0.113,
+      "detail": ""
+    },
+    {
+      "id": "VAL-14",
+      "category": "engineering_validation",
+      "passed": true,
+      "duration_ms": 0.112,
+      "detail": ""
+    },
+    {
+      "id": "VAL-15",
+      "category": "engineering_validation",
+      "passed": true,
+      "duration_ms": 0.131,
+      "detail": ""
+    },
+    {
+      "id": "CALC-01",
+      "category": "engineering_calculations",
+      "passed": true,
+      "duration_ms": 0.199,
+      "detail": "net=50000.0000"
+    },
+    {
+      "id": "CALC-02",
+      "category": "engineering_calculations",
+      "passed": true,
+      "duration_ms": 0.227,
+      "detail": "net=56393.6284"
+    },
+    {
+      "id": "CALC-03",
+      "category": "engineering_calculations",
+      "passed": true,
+      "duration_ms": 0.211,
+      "detail": "net=46391.5046"
+    },
+    {
+      "id": "CALC-04",
+      "category": "engineering_calculations",
+      "passed": true,
+      "duration_ms": 0.166,
+      "detail": "net=24000.0000"
+    },
+    {
+      "id": "CALC-05",
+      "category": "engineering_calculations",
+      "passed": true,
+      "duration_ms": 0.144,
+      "detail": "net=62831.8531"
+    },
+    {
+      "id": "CALC-06",
+      "category": "engineering_calculations",
+      "passed": true,
+      "duration_ms": 0.15,
+      "detail": "net=33750.0000"
+    },
+    {
+      "id": "CALC-07",
+      "category": "engineering_calculations",
+      "passed": true,
+      "duration_ms": 0.222,
+      "detail": "net=97515.0360"
+    },
+    {
+      "id": "CALC-08",
+      "category": "engineering_calculations",
+      "passed": true,
+      "duration_ms": 0.777,
+      "detail": "net=50000.0000"
+    },
+    {
+      "id": "CALC-09",
+      "category": "engineering_calculations",
+      "passed": true,
+      "duration_ms": 0.308,
+      "detail": "net=16387.0640"
+    },
+    {
+      "id": "CALC-10",
+      "category": "engineering_calculations",
+      "passed": true,
+      "duration_ms": 0.422,
+      "detail": "net=28994.6904"
+    },
+    {
+      "id": "DB-01",
+      "category": "database_persistence_integrity",
+      "passed": true,
+      "duration_ms": 137.247,
+      "detail": ""
+    },
+    {
+      "id": "DB-02",
+      "category": "database_persistence_integrity",
+      "passed": true,
+      "duration_ms": 168.516,
+      "detail": ""
+    },
+    {
+      "id": "DB-03",
+      "category": "database_persistence_integrity",
+      "passed": true,
+      "duration_ms": 60.326,
+      "detail": ""
+    },
+    {
+      "id": "DB-04",
+      "category": "database_persistence_integrity",
+      "passed": true,
+      "duration_ms": 155.398,
+      "detail": ""
+    },
+    {
+      "id": "DB-05",
+      "category": "database_persistence_integrity",
+      "passed": true,
+      "duration_ms": 305.689,
+      "detail": ""
+    },
+    {
+      "id": "DB-06",
+      "category": "database_persistence_integrity",
+      "passed": true,
+      "duration_ms": 33.15,
+      "detail": ""
+    },
+    {
+      "id": "DB-07",
+      "category": "database_persistence_integrity",
+      "passed": true,
+      "duration_ms": 199.472,
+      "detail": ""
+    },
+    {
+      "id": "DB-08",
+      "category": "database_persistence_integrity",
+      "passed": true,
+      "duration_ms": 271.006,
+      "detail": ""
+    },
+    {
+      "id": "DB-09",
+      "category": "database_persistence_integrity",
+      "passed": true,
+      "duration_ms": 271.279,
+      "detail": ""
+    },
+    {
+      "id": "DB-10",
+      "category": "database_persistence_integrity",
+      "passed": true,
+      "duration_ms": 235.198,
+      "detail": ""
+    },
+    {
+      "id": "REV-01",
+      "category": "revision_restoration_lifecycle",
+      "passed": true,
+      "duration_ms": 601.443,
+      "detail": ""
+    },
+    {
+      "id": "REV-02",
+      "category": "revision_restoration_lifecycle",
+      "passed": true,
+      "duration_ms": 106.015,
+      "detail": ""
+    },
+    {
+      "id": "REV-03",
+      "category": "revision_restoration_lifecycle",
+      "passed": true,
+      "duration_ms": 367.564,
+      "detail": ""
+    },
+    {
+      "id": "REV-04",
+      "category": "revision_restoration_lifecycle",
+      "passed": true,
+      "duration_ms": 150.741,
+      "detail": ""
+    },
+    {
+      "id": "REV-05",
+      "category": "revision_restoration_lifecycle",
+      "passed": true,
+      "duration_ms": 101.516,
+      "detail": ""
+    },
+    {
+      "id": "REV-06",
+      "category": "revision_restoration_lifecycle",
+      "passed": true,
+      "duration_ms": 260.488,
+      "detail": ""
+    },
+    {
+      "id": "REV-07",
+      "category": "revision_restoration_lifecycle",
+      "passed": true,
+      "duration_ms": 349.909,
+      "detail": ""
+    },
+    {
+      "id": "REV-08",
+      "category": "revision_restoration_lifecycle",
+      "passed": true,
+      "duration_ms": 55.701,
+      "detail": ""
+    },
+    {
+      "id": "REV-09",
+      "category": "revision_restoration_lifecycle",
+      "passed": true,
+      "duration_ms": 60.754,
+      "detail": ""
+    },
+    {
+      "id": "REV-10",
+      "category": "revision_restoration_lifecycle",
+      "passed": true,
+      "duration_ms": 41.753,
+      "detail": ""
+    },
+    {
+      "id": "CONC-01",
+      "category": "concurrency_failure_recovery",
+      "passed": true,
+      "duration_ms": 521.694,
+      "detail": ""
+    },
+    {
+      "id": "CONC-02",
+      "category": "concurrency_failure_recovery",
+      "passed": true,
+      "duration_ms": 136.327,
+      "detail": ""
+    },
+    {
+      "id": "CONC-03",
+      "category": "concurrency_failure_recovery",
+      "passed": true,
+      "duration_ms": 117.188,
+      "detail": ""
+    },
+    {
+      "id": "CONC-04",
+      "category": "concurrency_failure_recovery",
+      "passed": true,
+      "duration_ms": 162.322,
+      "detail": ""
+    },
+    {
+      "id": "CONC-05",
+      "category": "concurrency_failure_recovery",
+      "passed": true,
+      "duration_ms": 197.201,
+      "detail": ""
+    },
+    {
+      "id": "API-11",
+      "category": "api_contract_validation",
+      "passed": true,
+      "duration_ms": 22.337,
+      "detail": ""
+    },
+    {
+      "id": "API-12",
+      "category": "api_contract_validation",
+      "passed": true,
+      "duration_ms": 45.762,
+      "detail": ""
+    },
+    {
+      "id": "API-13",
+      "category": "api_contract_validation",
+      "passed": true,
+      "duration_ms": 89.285,
+      "detail": ""
+    },
+    {
+      "id": "API-14",
+      "category": "api_contract_validation",
+      "passed": true,
+      "duration_ms": 68.825,
+      "detail": ""
+    },
+    {
+      "id": "API-15",
+      "category": "api_contract_validation",
+      "passed": true,
+      "duration_ms": 115.838,
+      "detail": ""
+    },
+    {
+      "id": "VAL-16",
+      "category": "engineering_validation",
+      "passed": true,
+      "duration_ms": 0.704,
+      "detail": ""
+    },
+    {
+      "id": "VAL-17",
+      "category": "engineering_validation",
+      "passed": true,
+      "duration_ms": 0.175,
+      "detail": ""
+    },
+    {
+      "id": "VAL-18",
+      "category": "engineering_validation",
+      "passed": true,
+      "duration_ms": 0.028,
+      "detail": ""
+    },
+    {
+      "id": "VAL-19",
+      "category": "engineering_validation",
+      "passed": true,
+      "duration_ms": 0.341,
+      "detail": ""
+    },
+    {
+      "id": "VAL-20",
+      "category": "engineering_validation",
+      "passed": true,
+      "duration_ms": 0.15,
+      "detail": ""
+    },
+    {
+      "id": "CALC-11",
+      "category": "engineering_calculations",
+      "passed": true,
+      "duration_ms": 0.282,
+      "detail": ""
+    },
+    {
+      "id": "CALC-12",
+      "category": "engineering_calculations",
+      "passed": true,
+      "duration_ms": 0.172,
+      "detail": ""
+    },
+    {
+      "id": "CALC-13",
+      "category": "engineering_calculations",
+      "passed": true,
+      "duration_ms": 0.161,
+      "detail": ""
+    },
+    {
+      "id": "CALC-14",
+      "category": "engineering_calculations",
+      "passed": true,
+      "duration_ms": 0.809,
+      "detail": ""
+    },
+    {
+      "id": "CALC-15",
+      "category": "engineering_calculations",
+      "passed": true,
+      "duration_ms": 0.211,
+      "detail": ""
+    },
+    {
+      "id": "DB-11",
+      "category": "database_persistence_integrity",
+      "passed": true,
+      "duration_ms": 14.262,
+      "detail": ""
+    },
+    {
+      "id": "DB-12",
+      "category": "database_persistence_integrity",
+      "passed": true,
+      "duration_ms": 60.706,
+      "detail": ""
+    },
+    {
+      "id": "DB-13",
+      "category": "database_persistence_integrity",
+      "passed": true,
+      "duration_ms": 113.767,
+      "detail": ""
+    },
+    {
+      "id": "DB-14",
+      "category": "database_persistence_integrity",
+      "passed": true,
+      "duration_ms": 10.106,
+      "detail": ""
+    },
+    {
+      "id": "DB-15",
+      "category": "database_persistence_integrity",
+      "passed": true,
+      "duration_ms": 6.702,
+      "detail": ""
+    },
+    {
+      "id": "REV-11",
+      "category": "revision_restoration_lifecycle",
+      "passed": true,
+      "duration_ms": 222.269,
+      "detail": ""
+    },
+    {
+      "id": "REV-12",
+      "category": "revision_restoration_lifecycle",
+      "passed": true,
+      "duration_ms": 167.863,
+      "detail": ""
+    },
+    {
+      "id": "REV-13",
+      "category": "revision_restoration_lifecycle",
+      "passed": true,
+      "duration_ms": 81.84,
+      "detail": ""
+    },
+    {
+      "id": "REV-14",
+      "category": "revision_restoration_lifecycle",
+      "passed": true,
+      "duration_ms": 57.983,
+      "detail": ""
+    },
+    {
+      "id": "REV-15",
+      "category": "revision_restoration_lifecycle",
+      "passed": true,
+      "duration_ms": 84.139,
+      "detail": ""
+    },
+    {
+      "id": "CONC-06",
+      "category": "concurrency_failure_recovery",
+      "passed": true,
+      "duration_ms": 265.111,
+      "detail": ""
+    },
+    {
+      "id": "CONC-07",
+      "category": "concurrency_failure_recovery",
+      "passed": true,
+      "duration_ms": 210.364,
+      "detail": ""
+    },
+    {
+      "id": "CONC-08",
+      "category": "concurrency_failure_recovery",
+      "passed": true,
+      "duration_ms": 384.862,
+      "detail": ""
+    },
+    {
+      "id": "CONC-09",
+      "category": "concurrency_failure_recovery",
+      "passed": true,
+      "duration_ms": 108.959,
+      "detail": "status2=200"
+    },
+    {
+      "id": "CONC-10",
+      "category": "concurrency_failure_recovery",
+      "passed": true,
+      "duration_ms": 120.046,
+      "detail": ""
+    },
+    {
+      "id": "PERF-01",
+      "category": "performance_and_deployment",
+      "passed": false,
+      "duration_ms": 3284.947,
+      "detail": ""
+    },
+    {
+      "id": "PERF-02",
+      "category": "performance_and_deployment",
+      "passed": true,
+      "duration_ms": 919.511,
+      "detail": ""
+    },
+    {
+      "id": "PERF-03",
+      "category": "performance_and_deployment",
+      "passed": true,
+      "duration_ms": 888.454,
+      "detail": ""
+    },
+    {
+      "id": "PERF-04",
+      "category": "performance_and_deployment",
+      "passed": true,
+      "duration_ms": 2296.931,
+      "detail": ""
+    },
+    {
+      "id": "PERF-05",
+      "category": "performance_and_deployment",
+      "passed": true,
+      "duration_ms": 1578.989,
+      "detail": ""
+    },
+    {
+      "id": "PERF-06",
+      "category": "performance_and_deployment",
+      "passed": true,
+      "duration_ms": 6991.812,
+      "detail": ""
+    },
+    {
+      "id": "PERF-07",
+      "category": "performance_and_deployment",
+      "passed": true,
+      "duration_ms": 2514.536,
+      "detail": ""
+    },
+    {
+      "id": "PERF-08",
+      "category": "performance_and_deployment",
+      "passed": true,
+      "duration_ms": 9.258,
+      "detail": ""
+    },
+    {
+      "id": "PERF-09",
+      "category": "performance_and_deployment",
+      "passed": true,
+      "duration_ms": 25.052,
+      "detail": "p1=(5, 0, 223, 'SCAN designs USING INDEX idx_designs_updated_at') | p2=(4, 0, 61, 'SEARCH design_revisions USING INDEX idx_revisions_design_num (design_id=?)')"
+    },
+    {
+      "id": "PERF-10",
+      "category": "performance_and_deployment",
+      "passed": true,
+      "duration_ms": 0.016,
+      "detail": ""
+    }
+  ]
+}

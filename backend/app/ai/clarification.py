@@ -33,15 +33,19 @@ logger = logging.getLogger("designsim.ai.clarification")
 REQUIRED_PARAMETERS_BY_MODEL: dict[str, tuple[str, ...]] = {
     "mounting_plate": ("length", "width", "thickness"),
     "rectangular_plate": ("length", "width", "thickness"),
+    "square_plate": ("length", "thickness"),
+    "circular_plate": ("diameter", "thickness"),
     "box": ("length", "width"),
     "l_bracket": ("length", "width", "height", "thickness"),
     "circular_flange": ("outer_diameter", "thickness"),
     "cylinder": ("height",),
+    "hollow_cylinder": ("outer_diameter", "inner_diameter", "height"),
 }
 
 POSITIVE_DIMENSION_FIELDS = (
     "length",
     "width",
+    "side",
     "thickness",
     "height",
     "hole_diameter",
@@ -61,13 +65,16 @@ _UNSUPPORTED_FEATURE_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bblind[\s_-]*holes?\b", re.IGNORECASE), "Blind holes are not yet supported (only through-holes)."),
     (re.compile(r"\bcounters(?:unk|ink)\b", re.IGNORECASE), "Countersunk holes are not yet supported (only plain cylindrical through-holes)."),
     (re.compile(r"\bcounterbor(?:e|ed)\b", re.IGNORECASE), "Counterbored holes are not yet supported (only plain cylindrical through-holes)."),
-    (re.compile(r"\bhollow\s+(?:pipe|tube|cylinder)\b", re.IGNORECASE), "Hollow pipes/tubes cannot be mapped to a solid cylinder."),
+    (re.compile(r"\bhollow\s+(?:pipe|tube)\b", re.IGNORECASE), "Hollow pipes/tubes cannot be mapped to a solid cylinder."),
     (re.compile(r"\b(?:gear|gears|gear\s+mechanism|spur\s+gear|helical\s+gear|turbine|threaded|threads|screw\s+thread|knurl|chamfer|fillet)\b", re.IGNORECASE), "Complex mechanical features such as gears, threads, fillets, or chamfers are unsupported by current geometry builders."),
 ]
 
 _VAGUE_COMPARATIVE_PATTERN = re.compile(
     r"(?:\b(?:make\s+it|make\s+the\s+\w+|grow|shrink|enlarge|scale)\s+"
+    r"(?:(?:slightly|a\s+little|a\s+bit|somewhat|much)\s+)?"
     r"(?:bigger|smaller|larger|thicker|thinner|longer|shorter|wider|narrower|taller|stronger|lighter|normal\s+size)\b"
+    r"|\b(?:increase|decrease|reduce|expand|shrink)\s+(?:the\s+)?(?:length|width|thickness|height|radius|diameter|hole\s+diameter|edge\s+offset|size)\b(?!.*\d)(?!.*\bby\s+(?:a\s+)?half\b)"
+    r"|\b(?:small|medium|large)(?:-sized)?\s+(?:plate|mounting\s+plate|bracket|l-bracket|cylinder|box|flange)\b"
     r"|\bmove\s+(?:the\s+)?holes?\s+(?:outward|inward|closer|farther|further)\b"
     r"|\bimprove\s+(?:the\s+)?design\b)",
     re.IGNORECASE,
@@ -84,7 +91,7 @@ _INLINE_CONFLICT_DIM_PATTERN = re.compile(
     r"bolt[\s_]circle[\s_]diameter|hole[\s_]diameter|edge[\s_]offset|"
     r"length|width|thickness|height|radius|diameter"
     r")\s*"
-    r"(?:is|of|=|:|to)?\s*(?P<val>[-+]?\d+(?:\.\d+)?)\s*"
+    r"(?:is|of|=|:|to)?\s*(?P<val>[-+]?\d+(?:\.\d+)?)(?!\s*(?:%|percent\b))\s*"
     r"(?P<unit>millimetres?|millimeters?|mm|centimetres?|centimeters?|cm|metres?|meters?|m|inches?|inch|in)?\b",
     re.IGNORECASE,
 )
@@ -113,10 +120,19 @@ _HOLE_COORD_EDIT_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+_HOLE_AT_COORD_EDIT_PATTERN = re.compile(
+    r"\b(?:move|shift|change|set|relocate|update)\s+(?:the\s+)?hole\s+at\s*"
+    r"\(\s*(?P<sx>[-+]?\d+(?:\.\d+)?)\s*,\s*(?P<sy>[-+]?\d+(?:\.\d+)?)\s*\)"
+    r"(?:\s*(?P<sunit>mm|cm|m|in|inch))?\s+to\s*"
+    r"\(\s*(?P<tx>[-+]?\d+(?:\.\d+)?)\s*,\s*(?P<ty>[-+]?\d+(?:\.\d+)?)\s*\)"
+    r"(?:\s*(?P<tunit>mm|cm|m|in|inch))?",
+    re.IGNORECASE,
+)
+
 _FIELD_TOKEN = (
     r"outer[\s_]diameter|inner[\s_]diameter|bore[\s_]diameter|bolt[\s_]hole[\s_]diameter|"
     r"bolt[\s_]circle[\s_]diameter|bolt[\s_]hole[\s_]count|hole[\s_]diameter|hole[\s_]count|"
-    r"edge[\s_]offset|length|width|thickness|height|radius|diameter|pcd"
+    r"edge[\s_]offset|length|width|side|thickness|height|radius|diameter|pcd"
 )
 _UNIT_TOKEN = r"millimetres?|millimeters?|mm|centimetres?|centimeters?|cm|metres?|meters?|m|inches?|inch|in"
 
@@ -151,12 +167,37 @@ _POLARITY_VERB_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+_ABSOLUTE_PERCENT_OF_PATTERN = re.compile(
+    rf"(?:set|change|make|update)\s+(?:the\s+)?(?P<field>{_FIELD_TOKEN})\s+"
+    rf"(?:to|is|=|:)?\s*(?P<val>[-+]?\d+(?:\.\d+)?)\s*(?:%|percent\b)"
+    rf"(?:\s+(?:of|from)\s+(?:its\s+|the\s+)?(?:current|existing|original|present)(?:\s+value)?)?",
+    re.IGNORECASE,
+)
+
 _EDIT_DIM_PATTERN = re.compile(
     rf"(?:change|set|update|make)?\s*(?:the\s+)?(?P<field>{_FIELD_TOKEN})\s*"
-    rf"(?:to|is|=|:|should\s+be|be|of)?\s*(?P<val>[-+]?\d+(?:\.\d+)?)\s*"
+    rf"(?:to|is|=|:|should\s+be|be|of)?\s*(?P<val>[-+]?\d+(?:\.\d+)?)(?!\s*(?:%|percent\b))\s*"
     rf"(?P<unit>{_UNIT_TOKEN})?\b",
     re.IGNORECASE,
 )
+
+_MODEL_SWITCH_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"\bmounting[\s_-]+plate\b", re.IGNORECASE), "mounting_plate"),
+    (re.compile(r"\brectangular[\s_-]+plate\b", re.IGNORECASE), "rectangular_plate"),
+    (re.compile(r"\b(?:l[\s_-]*bracket|angle[\s_-]+bracket)\b", re.IGNORECASE), "l_bracket"),
+    (re.compile(r"\b(?:circular[\s_-]+flange|flange)\b", re.IGNORECASE), "circular_flange"),
+    (re.compile(r"\b(?:cylinder|shaft)\b", re.IGNORECASE), "cylinder"),
+    (re.compile(r"\bbox\b", re.IGNORECASE), "box"),
+]
+
+
+def _detect_explicit_model_switch(text: str | None) -> str | None:
+    if not text:
+        return None
+    for pat, model_name in _MODEL_SWITCH_PATTERNS:
+        if pat.search(text):
+            return model_name
+    return None
 
 _POSTFIX_ADJ_PATTERN = re.compile(
     rf"(?P<val>[-+]?\d+(?:\.\d+)?)\s*(?P<unit>{_UNIT_TOKEN})?\s+"
@@ -178,6 +219,17 @@ _ADJ_TO_FIELD: dict[str, str] = {
 }
 
 
+_SHORTHAND_TRIPLET_PATTERN = re.compile(
+    rf"(?P<l>[-+]?\d+(?:\.\d+)?)\s*[x×]\s*(?P<w>[-+]?\d+(?:\.\d+)?)\s*[x×]\s*(?P<t>[-+]?\d+(?:\.\d+)?)\s*(?P<unit>{_UNIT_TOKEN})?\b",
+    re.IGNORECASE,
+)
+
+_CONFLICT_ADVISORY_PATTERN = re.compile(
+    r"\b(?:conflict|contradict|ambiguous|unclear|illegible|blur|which\s+value|multiple\s+values|readable)\b",
+    re.IGNORECASE,
+)
+
+
 def _canonical_param_name(raw_field: str) -> str:
     key = re.sub(r"[\s_]+", "_", raw_field.strip().lower())
     if key == "pcd":
@@ -196,6 +248,13 @@ def _detect_inline_prompt_conflicts(source_prompt: str | None) -> list[str]:
         return []
 
     observed: dict[str, list[tuple[float, str]]] = {}
+    for match in _SHORTHAND_TRIPLET_PATTERN.finditer(source_prompt):
+        unit = canonicalize_unit(match.group("unit") or "mm")
+        fac = UNIT_TO_MM_FACTOR.get(unit, 1.0)
+        for field_name, grp in (("length", "l"), ("width", "w"), ("thickness", "t")):
+            val = float(match.group(grp))
+            observed.setdefault(field_name, []).append((round(val * fac, 4), f"{val:g} {unit}"))
+
     for match in _INLINE_CONFLICT_DIM_PATTERN.finditer(source_prompt):
         raw_field = _canonical_param_name(match.group("field"))
         val = float(match.group("val"))
@@ -219,24 +278,65 @@ def _detect_inline_prompt_conflicts(source_prompt: str | None) -> list[str]:
 
 
 def detect_semantic_conflicts(spec: DesignSpecification, source_prompt: str | None = None) -> list[str]:
-    """Detect semantic geometry conflicts (e.g. cylinder radius vs diameter mismatch, unsupported features)."""
+    """Detect semantic geometry conflicts and invalid physical relationships even when some fields are missing."""
     conflicts: list[str] = []
     params = spec.parameters
 
-    if spec.model_type == "cylinder" and params.radius is not None and params.diameter is not None:
+    if spec.model_type in ("cylinder", "circular_plate") and params.radius is not None and params.diameter is not None:
         if params.radius > 0 and params.diameter > 0:
             if abs(params.diameter - (2.0 * params.radius)) > 1e-4:
                 conflicts.append(
-                    f"Conflicting cylinder dimensions: radius={params.radius} {spec.units} "
+                    f"Conflicting {spec.model_type} dimensions: radius={params.radius} {spec.units} "
                     f"(implied diameter {2.0 * params.radius} {spec.units}) conflicts with diameter={params.diameter} {spec.units}."
                 )
 
-    if spec.model_type == "box":
+    if spec.model_type in {"box", "rectangular_plate", "square_plate", "mounting_plate", "circular_plate", "circular_flange", "cylinder", "hollow_cylinder"}:
         if params.height is not None and params.thickness is not None:
             if abs(params.height - params.thickness) > 1e-4:
                 conflicts.append(
-                    f"Conflicting box dimensions: height={params.height} {spec.units} "
+                    f"Conflicting {spec.model_type} dimensions: height={params.height} {spec.units} "
                     f"conflicts with thickness={params.thickness} {spec.units}."
+                )
+
+    if spec.model_type == "square_plate":
+        if params.length is not None and params.width is not None and abs(params.length - params.width) > 1e-4:
+            conflicts.append(
+                f"Square plate requires equal length ({params.length} {spec.units}) and width ({params.width} {spec.units})."
+            )
+        if params.side is not None and params.length is not None and abs(params.side - params.length) > 1e-4:
+            conflicts.append(
+                f"Conflicting square_plate side ({params.side} {spec.units}) and length ({params.length} {spec.units})."
+            )
+
+    if spec.model_type in {"circular_flange", "hollow_cylinder", "circular_plate"}:
+        if params.inner_diameter is not None and params.bore_diameter is not None:
+            if abs(params.inner_diameter - params.bore_diameter) > 1e-4:
+                conflicts.append(
+                    f"Conflicting bore dimensions: inner_diameter={params.inner_diameter} {spec.units} "
+                    f"conflicts with bore_diameter={params.bore_diameter} {spec.units}."
+                )
+        od = params.outer_diameter if params.outer_diameter is not None else (
+            params.diameter if params.diameter is not None else (2.0 * params.radius if params.radius is not None else None)
+        )
+        bore_d = params.inner_diameter if params.inner_diameter is not None else (
+            params.bore_diameter if params.bore_diameter is not None else params.hole_diameter
+        )
+        if od is not None and od > 0 and bore_d is not None and bore_d >= od - 1e-6:
+            target_lbl = "circular plate diameter" if spec.model_type == "circular_plate" else "outer diameter"
+            hole_lbl = "Hole diameter" if params.hole_diameter is not None and spec.model_type == "circular_plate" else "Inner diameter"
+            conflicts.append(
+                f"{hole_lbl} ({bore_d:g} {spec.units}) must be smaller than the {target_lbl} ({od:g} {spec.units})."
+            )
+
+    if spec.model_type in {"rectangular_plate", "mounting_plate", "square_plate"}:
+        if params.hole_diameter is not None and params.hole_diameter > 0:
+            if params.width is not None and params.width > 0 and params.hole_diameter >= params.width - 1e-6:
+                conflicts.append(
+                    f"Hole diameter of {params.hole_diameter:g} {spec.units} exceeds or equals the plate width of {params.width:g} {spec.units}."
+                )
+            if params.length is not None and params.length > 0 and params.hole_diameter >= params.length - 1e-6:
+                conflicts.append(
+                    f"Hole diameter of {params.hole_diameter:g} {spec.units} exceeds or equals the plate length of {params.length:g} {spec.units}."
                 )
 
     if spec.model_type == "l_bracket":
@@ -287,6 +387,18 @@ def detect_missing_parameters(spec: DesignSpecification) -> list[str]:
     required = list(REQUIRED_PARAMETERS_BY_MODEL.get(spec.model_type, ()))
     params_dict = spec.parameters.model_dump()
 
+    if spec.model_type == "square_plate":
+        if params_dict.get("side") is None and params_dict.get("length") is None and params_dict.get("width") is None:
+            required = ["side" if f == "length" else f for f in required]
+
+    if spec.model_type == "circular_plate":
+        if params_dict.get("diameter") is not None or params_dict.get("radius") is not None:
+            required = [f for f in required if f != "diameter"]
+
+    if spec.model_type == "hollow_cylinder":
+        if params_dict.get("inner_diameter") is not None or params_dict.get("bore_diameter") is not None:
+            required = [f for f in required if f != "inner_diameter"]
+
     if spec.model_type == "box":
         if params_dict.get("height") is None and params_dict.get("thickness") is None:
             required.append("height")
@@ -308,15 +420,16 @@ def detect_missing_parameters(spec: DesignSpecification) -> list[str]:
     if spec.model_type == "mounting_plate":
         hole_count = params_dict.get("hole_count")
         hole_diameter = params_dict.get("hole_diameter")
+        is_center = str(params_dict.get("hole_position") or "").strip().lower() == "center"
         if (hole_count is not None and hole_count > 0) or hole_diameter is not None:
             if "hole_count" not in required:
                 required.append("hole_count")
             if "hole_diameter" not in required:
                 required.append("hole_diameter")
-            if params_dict.get("hole_positions") is None:
+            if params_dict.get("hole_positions") is None and not (hole_count == 1 and is_center):
                 if hole_count in (None, 4) and "edge_offset" not in required:
                     required.append("edge_offset")
-                elif hole_count is not None and hole_count != 4 and "hole_positions" not in required:
+                elif hole_count is not None and hole_count != 4 and not (hole_count == 1 and is_center) and "hole_positions" not in required:
                     required.append("hole_positions")
 
     return [field for field in required if params_dict.get(field) is None]
@@ -356,49 +469,80 @@ def apply_missing_dimension_checks(
     had_missing_entries = bool(spec.missing_parameters)
 
     if spec.model_type == "unsupported":
+        if spec.status == "needs_clarification" and spec.clarification_questions:
+            spec.error_title = spec.error_title or "Ambiguous Geometry"
+            return spec
         spec.status = "unsupported"
         return spec
 
-    inline_conflicts = _detect_inline_prompt_conflicts(source_prompt)
-    if inline_conflicts:
-        spec.status = "needs_clarification"
-        spec.clarification_questions = inline_conflicts
-        return spec
+    missing = sorted(set(detect_missing_parameters(spec)))
+    spec.missing_parameters = missing
 
+    inline_conflicts = _detect_inline_prompt_conflicts(source_prompt)
     conflicts = detect_semantic_conflicts(spec, source_prompt=source_prompt)
-    if conflicts:
+    invalid = detect_invalid_parameters(spec)
+
+    if conflicts or invalid:
         is_unsupported_feature = any(
             "not yet supported" in c.lower()
             or "hollow pipes" in c.lower()
             or "unsupported by current geometry" in c.lower()
             for c in conflicts
         )
-        spec.status = "unsupported" if is_unsupported_feature else "invalid"
-        spec.clarification_questions = conflicts
+        all_errors: list[str] = []
+        for field in missing:
+            label = f"{spec.model_type.replace('_', ' ').title()} {field.replace('_', ' ')} is missing."
+            if "plate" in spec.model_type and field == "thickness":
+                label = "Plate thickness is missing."
+            all_errors.append(label)
+        for field in invalid:
+            all_errors.append(f"Invalid value for '{field}': dimensions must be strictly positive.")
+        for msg in conflicts:
+            if msg not in all_errors:
+                all_errors.append(msg)
+        for msg in inline_conflicts:
+            if msg not in all_errors:
+                all_errors.append(msg)
+
+        spec.status = "unsupported" if (is_unsupported_feature and not invalid) else "invalid"
+        spec.error_title = "Unsupported Geometry" if spec.status == "unsupported" else "Incorrect Dimensions"
+        spec.validation_errors = all_errors
+        spec.clarification_questions = list(all_errors)
         return spec
 
-    invalid = detect_invalid_parameters(spec)
-    if invalid:
-        spec.status = "invalid"
-        spec.clarification_questions = [
-            f"Invalid value for '{field}': dimensions must be strictly positive."
-            for field in invalid
-        ]
+    if inline_conflicts:
+        spec.status = "needs_clarification"
+        spec.error_title = "Conflicting Input"
+        spec.validation_errors = list(inline_conflicts)
+        spec.clarification_questions = inline_conflicts
         return spec
 
-    missing = sorted(set(detect_missing_parameters(spec)))
-    spec.missing_parameters = missing
     if missing:
         spec.status = "needs_clarification"
+        spec.error_title = None
+        spec.validation_errors = []
         spec.clarification_questions = build_clarification_questions(missing, spec.units)
+        return spec
+
+    if spec.status == "invalid" and spec.validation_errors:
         return spec
 
     if spec.status == "needs_clarification":
         is_vague_prompt = bool(source_prompt and _VAGUE_COMPARATIVE_PATTERN.search(source_prompt))
-        if (had_missing_entries or not spec.clarification_questions or (source_prompt and not is_vague_prompt)):
+        has_conflict_question = any(_CONFLICT_ADVISORY_PATTERN.search(q) for q in spec.clarification_questions)
+        if (
+            had_missing_entries
+            or not spec.clarification_questions
+            or (source_prompt and not is_vague_prompt)
+            or (source_prompt is None and not has_conflict_question)
+        ):
             spec.status = "ready"
+            spec.error_title = None
+            spec.validation_errors = []
             spec.clarification_questions = []
     elif spec.status == "ready":
+        spec.error_title = None
+        spec.validation_errors = []
         spec.clarification_questions = []
 
     return spec
@@ -442,6 +586,9 @@ def _apply_patch_to_specification(
             params_dict["inner_diameter"] = params_dict[key]
         elif key == "inner_diameter":
             params_dict["bore_diameter"] = params_dict[key]
+        elif key == "side" and updated.model_type == "square_plate":
+            params_dict["length"] = params_dict[key]
+            params_dict["width"] = params_dict[key]
 
     # 2. Relative deltas (+ / - offset in patch.units)
     for raw_key, delta in patch.relative_deltas.items():
@@ -496,6 +643,20 @@ def _apply_patch_to_specification(
         params_dict["hole_positions"] = converted_holes
         params_dict["hole_count"] = len(converted_holes)
         params_dict["edge_offset"] = None
+    elif (
+        str(params_dict.get("hole_position") or "").strip().lower() == "center"
+        and updated.model_type in {"rectangular_plate", "mounting_plate", "square_plate"}
+        and isinstance(params_dict.get("length"), (int, float))
+        and isinstance(params_dict.get("width"), (int, float))
+        and float(params_dict["length"]) > 0
+        and float(params_dict["width"]) > 0
+    ):
+        params_dict["hole_positions"] = [
+            {
+                "x": round(float(params_dict["length"]) / 2.0, 6),
+                "y": round(float(params_dict["width"]) / 2.0, 6),
+            }
+        ]
 
     updated.parameters = DesignParameters.model_validate(params_dict)
     updated.units = "mm"
@@ -538,7 +699,7 @@ def _try_deterministic_parameter_updates(
 
     consumed_spans: list[tuple[int, int]] = []
 
-    # 2. Percentage deltas ("increase the width by 25%")
+    # 2. Percentage deltas ("increase the width by 25%") & explicit percent-of-current ("set thickness to 50%")
     for m in _PERCENT_DELTA_PATTERN.finditer(text):
         consumed_spans.append(m.span())
         field = _canonical_param_name(m.group("field"))
@@ -546,6 +707,14 @@ def _try_deterministic_parameter_updates(
         pct = float(m.group("val"))
         signed_pct = -pct if verb in {"decrease", "reduce", "shrink", "subtract"} else pct
         percentage_deltas[field] = signed_pct
+
+    for m in _ABSOLUTE_PERCENT_OF_PATTERN.finditer(text):
+        if any(not (m.end() <= s or m.start() >= e) for s, e in consumed_spans):
+            continue
+        consumed_spans.append(m.span())
+        field = _canonical_param_name(m.group("field"))
+        target_pct = float(m.group("val"))
+        percentage_deltas[field] = round(target_pct - 100.0, 6)
 
     # 3. Relative deltas ("increase the length by 20 mm") + compound follow-ons ("and length by 20 mm")
     for m in _RELATIVE_DELTA_PATTERN.finditer(text):
@@ -626,8 +795,47 @@ def _try_deterministic_parameter_updates(
         field = _canonical_param_name(m.group("field") or m.group("field2"))
         percentage_deltas[field] = -50.0
 
-    # 5c. Explicit indexed hole coordinate update ("move hole 1 to (20, 20)")
+    # 5c. Explicit indexed or coordinate-matched hole update ("move hole 1 to (20,20)" or "move the hole at (15,15) to (20,20)")
     hole_positions_patch: list[dict[str, float]] | None = None
+    for m in _HOLE_AT_COORD_EDIT_PATTERN.finditer(text):
+        existing_holes = spec.parameters.hole_positions
+        if not existing_holes:
+            return (
+                ModificationPatch(
+                    operation="clarify",
+                    reason="No explicit hole_positions coordinates exist to match.",
+                    clarification_questions=[
+                        "Current specification uses symmetric corner edge_offset rather than explicit hole_positions. Supply full explicit coordinates or hole index."
+                    ],
+                ),
+                warnings,
+            )
+        src_unit = m.group("sunit") or spec.units
+        dst_unit = m.group("tunit") or spec.units
+        sx_mm = _convert_scalar_to_mm(float(m.group("sx")), src_unit)
+        sy_mm = _convert_scalar_to_mm(float(m.group("sy")), src_unit)
+        tx_mm = _convert_scalar_to_mm(float(m.group("tx")), dst_unit)
+        ty_mm = _convert_scalar_to_mm(float(m.group("ty")), dst_unit)
+        matched_indices = [
+            i
+            for i, pt in enumerate(existing_holes)
+            if math.hypot(float(pt["x"]) - sx_mm, float(pt["y"]) - sy_mm) <= 0.1
+        ]
+        if len(matched_indices) != 1:
+            return (
+                ModificationPatch(
+                    operation="clarify",
+                    reason="Target hole coordinate did not match a unique existing hole.",
+                    clarification_questions=[
+                        f"Could not uniquely locate hole at ({sx_mm}, {sy_mm}) mm. Please specify one of the existing hole coordinates or its 1-based hole index."
+                    ],
+                ),
+                warnings,
+            )
+        if hole_positions_patch is None:
+            hole_positions_patch = [{"x": float(p["x"]), "y": float(p["y"])} for p in existing_holes]
+        hole_positions_patch[matched_indices[0]] = {"x": tx_mm, "y": ty_mm}
+
     for m in _HOLE_COORD_EDIT_PATTERN.finditer(text):
         existing_holes = spec.parameters.hole_positions
         idx = int(m.group("idx")) - 1
@@ -682,6 +890,29 @@ class ClarificationService:
         request_id = uuid.uuid4().hex[:10]
         started = time.perf_counter()
         base = previous_spec.model_copy(deep=True)
+        if _VAGUE_COMPARATIVE_PATTERN.search(user_answer) and not re.search(r"\d", user_answer):
+            ambiguous = base.model_copy(deep=True)
+            ambiguous.status = "needs_clarification"
+            ambiguous.clarification_questions = [
+                f"Clarification answer '{user_answer.strip()}' was ambiguous. "
+                + (
+                    " ".join(build_clarification_questions(base.missing_parameters, base.units))
+                    if base.missing_parameters
+                    else "Please state numeric dimensions clearly."
+                )
+            ]
+            return ambiguous, ["Clarification answer was vague; preserved existing parameters without guessing."]
+        explicit_switch = _detect_explicit_model_switch(user_answer)
+        if explicit_switch is not None and explicit_switch != base.model_type:
+            base = DesignSpecification(
+                schema_version=base.schema_version,
+                status="needs_clarification",
+                model_type=explicit_switch,  # type: ignore[arg-type]
+                units=base.units,
+                material=base.material,
+                parameters=DesignParameters(),
+                missing_parameters=list(REQUIRED_PARAMETERS_BY_MODEL.get(explicit_switch, ())),
+            )
         patch, warnings = _try_deterministic_parameter_updates(base, user_answer)
 
         if patch is not None:
@@ -690,7 +921,7 @@ class ClarificationService:
                 m for m in base.missing_parameters if m not in patch.changes
             ]
             checked = apply_missing_dimension_checks(
-                merged_spec, source_prompt=f"{original_prompt}\n{user_answer}"
+                merged_spec, source_prompt=user_answer
             )
             emit_ai_diagnostic_log(
                 AIInvocationTrace(
@@ -736,7 +967,11 @@ class ClarificationService:
             if v is not None:
                 merged_params[k] = v
         updated.parameters = DesignParameters.model_validate(merged_params)
-        if base.model_type != "unsupported":
+        # Preserve existing model_type unless user explicitly switched geometry type in their answer
+        explicit_switch = _detect_explicit_model_switch(user_answer)
+        if explicit_switch is not None and updated.model_type != explicit_switch:
+            updated.model_type = explicit_switch  # type: ignore[assignment]
+        elif base.model_type != "unsupported":
             updated.model_type = base.model_type
 
         updated.material = normalize_material(
@@ -857,6 +1092,13 @@ class ModificationService:
         # 3. Deterministic NLP patch parsing (relative %, relative mm, multi-field, postfix, material)
         det_patch, warnings = _try_deterministic_parameter_updates(base, text)
         if det_patch is not None:
+            if det_patch.operation == "clarify":
+                res = base.model_copy(deep=True)
+                res.status = "needs_clarification"
+                res.clarification_questions = det_patch.clarification_questions or [
+                    det_patch.reason or "Please specify which parameters should change and by how much."
+                ]
+                return res, warnings
             merged, patch_warnings = _apply_patch_to_specification(base, det_patch)
             checked = apply_missing_dimension_checks(merged, source_prompt=text)
             emit_ai_diagnostic_log(
@@ -976,6 +1218,7 @@ class ModificationService:
                     and not patch.changes
                     and not patch.relative_deltas
                     and not patch.percentage_deltas
+                    and patch.hole_positions is None
                     and not (patch.material and patch.material.strip())
                 ):
                     raise ValueError(

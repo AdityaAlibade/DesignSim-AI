@@ -35,7 +35,7 @@ public sealed class PluginCommands
                     Style = PaletteSetStyles.ShowAutoHideButton
                             | PaletteSetStyles.ShowCloseButton
                             | PaletteSetStyles.Snappable,
-                    MinimumSize = new Size(300, 450),
+                    MinimumSize = new Size(290, 440),
                     Size = new Size(380, 680),
                     DockEnabled = DockSides.Left | DockSides.Right
                 };

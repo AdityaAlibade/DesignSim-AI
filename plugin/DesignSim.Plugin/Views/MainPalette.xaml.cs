@@ -16,11 +16,24 @@ public partial class MainPalette : UserControl
     public MainPalette()
     {
         InitializeComponent();
-        var cadService = new CadIntegrationService(Dispatcher);
-        var docProvider = new AutoCadDocumentContextProvider();
-        ViewModel = new MainViewModel(new ApiClient(), cadService, docProvider);
+        ViewModel = CreateDefaultAutoCadViewModel(Dispatcher);
         DataContext = ViewModel;
         Loaded += MainPalette_Loaded;
+    }
+
+    public MainPalette(MainViewModel viewModel)
+    {
+        InitializeComponent();
+        ViewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
+        DataContext = ViewModel;
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static MainViewModel CreateDefaultAutoCadViewModel(System.Windows.Threading.Dispatcher dispatcher)
+    {
+        var cadService = new CadIntegrationService(dispatcher);
+        var docProvider = new AutoCadDocumentContextProvider();
+        return new MainViewModel(new ApiClient(), cadService, docProvider);
     }
 
     private async void MainPalette_Loaded(object sender, RoutedEventArgs e)
@@ -115,7 +128,39 @@ public partial class MainPalette : UserControl
 
     private void ResetDesignButton_Click(object sender, RoutedEventArgs e)
     {
+        bool hasActiveOrDraftState = ViewModel.HasPendingDraftEdits
+            || ViewModel.HasDesignParameters
+            || ViewModel.LastSuccessfulSpecification is not null;
+
+        if (hasActiveOrDraftState)
+        {
+            MessageBoxResult confirmation = MessageBox.Show(
+                "Reset the active sidebar design context?\n\nExisting AutoCAD drawing geometry will be preserved.",
+                "DesignSim AI — Confirm Reset",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question,
+                MessageBoxResult.No);
+
+            if (confirmation != MessageBoxResult.Yes)
+            {
+                return;
+            }
+        }
+
         ViewModel.ResetDesign();
+    }
+
+    private void CopyErrorDetailsButton_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Clipboard.SetText(ViewModel.CopyableErrorDetailsText);
+            StatusTextBlock.ToolTip = "Diagnostic details copied to clipboard.";
+        }
+        catch
+        {
+            // Ignore clipboard lock contention from external Windows clipboard viewers.
+        }
     }
 
     private void ExportSpecificationButton_Click(object sender, RoutedEventArgs e)
@@ -157,7 +202,7 @@ public partial class MainPalette : UserControl
         var dialog = new SaveFileDialog
         {
             Title = "Save Engineering Report",
-            Filter = "Report Files (*.json;*.md;*.txt)|*.json;*.md;*.txt|All Files (*.*)|*.*",
+            Filter = "JSON Report (*.json)|*.json|Text Report (*.txt)|*.txt|Markdown Report (*.md)|*.md|All Files (*.*)|*.*",
             FileName = defaultName
         };
 
@@ -165,6 +210,47 @@ public partial class MainPalette : UserControl
         {
             await ViewModel.ExportEngineeringReportAsync(dialog.FileName);
         }
+    }
+
+    private void ExportCadButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.LastSuccessfulSpecification is null)
+        {
+            return;
+        }
+
+        string defaultName = string.IsNullOrWhiteSpace(ViewModel.LastSuccessfulSpecification.ModelType)
+            ? "design_part.dwg"
+            : $"{ViewModel.LastSuccessfulSpecification.ModelType}_export.dwg";
+
+        var dialog = new SaveFileDialog
+        {
+            Title = "Export Selected Design CAD Geometry",
+            Filter = "AutoCAD Drawing (*.dwg)|*.dwg|Drawing Exchange Format (*.dxf)|*.dxf",
+            FileName = defaultName,
+            DefaultExt = ".dwg",
+            OverwritePrompt = true
+        };
+
+        if (dialog.ShowDialog() == true)
+        {
+            ViewModel.ExportCadGeometry(dialog.FileName, overwrite: true);
+        }
+    }
+
+    private async void RetrySyncButton_Click(object sender, RoutedEventArgs e)
+    {
+        await ViewModel.RetryBackendSyncAsync();
+    }
+
+    private async void RefreshHistoryButton_Click(object sender, RoutedEventArgs e)
+    {
+        await ViewModel.LoadBackendHistoryAsync();
+    }
+
+    private async void LoadHistoryDesignButton_Click(object sender, RoutedEventArgs e)
+    {
+        await ViewModel.LoadSelectedBackendDesignAsync();
     }
 
     private async void RetryHealthButton_Click(object sender, RoutedEventArgs e)

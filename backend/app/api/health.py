@@ -74,7 +74,7 @@ def health_check() -> HealthResponse:
     db_connected, db_status, db_version = check_database_health()
 
     return HealthResponse(
-        status="healthy",
+        status="healthy" if db_connected else "degraded",
         service=settings.app_name,
         version=settings.app_version,
         ai_provider=provider,

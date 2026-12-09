@@ -1,6 +1,8 @@
 """Generation, clarification, sketch interpretation, and modification endpoints."""
 
 import asyncio
+import hashlib
+import json
 import logging
 from pathlib import Path
 import threading
@@ -37,7 +39,35 @@ router = APIRouter(tags=["Generation"])
 
 _REVISION_LOCK = threading.Lock()
 _DESIGN_REVISIONS: dict[str, int] = {}
-_EPHEMERAL_IDEMPOTENCY: dict[str, tuple[dict, dict[str, str]]] = {}
+_EPHEMERAL_IDEMPOTENCY: dict[str, tuple[str | None, dict, dict[str, str]]] = {}
+
+
+def _compute_request_hash(payload: dict) -> str:
+    """Compute a deterministic SHA-256 fingerprint for idempotency conflict checks."""
+    return hashlib.sha256(
+        json.dumps(payload, sort_keys=True, default=str).encode("utf-8")
+    ).hexdigest()
+
+
+def _check_persisted_idempotency(
+    repo: DesignRepository,
+    design_id: str | None,
+    operation_id: str | None,
+    request_hash: str,
+) -> JSONResponse | None:
+    """Return cached 200 JSONResponse if idempotent, 409 JSONResponse on hash conflict, or None."""
+    if not design_id or not operation_id:
+        return None
+    try:
+        cached = repo.get_idempotent_operation(design_id, operation_id, request_hash=request_hash)
+        if cached is not None:
+            return JSONResponse(status_code=status.HTTP_200_OK, content=cached)
+    except RevisionConflictError as exc:
+        err = ErrorResponse(error_code="OPERATION_PAYLOAD_CONFLICT", message=str(exc), details=[])
+        return JSONResponse(status_code=status.HTTP_409_CONFLICT, content=err.model_dump())
+    except DatabaseError:
+        return None
+    return None
 
 
 def _try_get_persisted_design(repo: DesignRepository, design_id: str | None) -> dict | None:
@@ -166,13 +196,13 @@ async def generate_from_text(
     Interpret a natural-language CAD prompt via Member 3's TextInterpreter,
     apply deterministic validation, and return the shared DesignResponse contract.
     """
+    text_hash = _compute_request_hash({"prompt": request.prompt, "name": request.name})
     if request.design_id and request.operation_id:
-        try:
-            cached = repo.get_idempotent_operation(request.design_id, request.operation_id)
-            if cached is not None:
-                return JSONResponse(status_code=status.HTTP_200_OK, content=cached)
-        except DatabaseError:
-            pass
+        idempotent_resp = _check_persisted_idempotency(
+            repo, request.design_id, request.operation_id, text_hash
+        )
+        if idempotent_resp is not None:
+            return idempotent_resp
 
     try:
         if hasattr(interpreter, "ainterpret_text"):
@@ -219,6 +249,7 @@ async def generate_from_text(
                     operation_type="generate_text",
                     revision_id=saved["revision"]["revision_id"],
                     response_payload=final_resp.model_dump(),
+                    request_hash=text_hash,
                 )
             return JSONResponse(
                 status_code=status.HTTP_200_OK,
@@ -226,7 +257,8 @@ async def generate_from_text(
                 headers={
                     "X-Design-Id": saved["design"]["design_id"],
                     "X-Revision-Id": saved["revision"]["revision_id"],
-                    "X-Design-Revision": str(saved["revision"]["revision_number"]),
+                    "X-Design-Revision": str(saved["design"]["current_revision_number"]),
+                    "X-Candidate-Revision": str(saved["revision"]["revision_number"]),
                     "X-Revision-Status": saved["revision"]["revision_status"],
                 },
             )
@@ -257,12 +289,21 @@ async def clarify_specification(
     Merge user clarification answers into an incomplete DesignSpecification while preserving
     existing context and re-running deterministic engineering validation.
     """
+    clar_hash = _compute_request_hash(
+        {
+            "answers": request.answers,
+            "expected_revision": request.expected_revision,
+            "spec": request.specification.model_dump(mode="json"),
+        }
+    )
     persisted = _try_get_persisted_design(repo, request.design_id)
     if persisted is not None and request.design_id:
         if request.operation_id:
-            cached = repo.get_idempotent_operation(request.design_id, request.operation_id)
-            if cached is not None:
-                return JSONResponse(status_code=status.HTTP_200_OK, content=cached)
+            idempotent_resp = _check_persisted_idempotency(
+                repo, request.design_id, request.operation_id, clar_hash
+            )
+            if idempotent_resp is not None:
+                return idempotent_resp
         current_rev = int(persisted["design"]["current_revision_number"])
         if request.expected_revision is not None and request.expected_revision != current_rev:
             err = ErrorResponse(
@@ -354,6 +395,7 @@ async def clarify_specification(
                     operation_type="clarify",
                     revision_id=saved["revision"]["revision_id"],
                     response_payload=final_resp.model_dump(),
+                    request_hash=clar_hash,
                 )
             return JSONResponse(
                 status_code=status.HTTP_200_OK,
@@ -361,7 +403,8 @@ async def clarify_specification(
                 headers={
                     "X-Design-Id": request.design_id,
                     "X-Revision-Id": str(saved["revision"]["revision_id"]),
-                    "X-Design-Revision": str(saved["revision"]["revision_number"]),
+                    "X-Design-Revision": str(saved["design"]["current_revision_number"]),
+                    "X-Candidate-Revision": str(saved["revision"]["revision_number"]),
                     "X-Revision-Status": str(saved["revision"]["revision_status"]),
                 },
             )
@@ -369,11 +412,12 @@ async def clarify_specification(
             err = ErrorResponse(error_code="STALE_DESIGN_REVISION", message=str(exc), details=[])
             return JSONResponse(status_code=status.HTTP_409_CONFLICT, content=err.model_dump())
     elif request.design_id and final_resp.status != "invalid":
-        new_rev = _advance_revision(request.design_id, request.expected_revision)
+        with _REVISION_LOCK:
+            committed_rev = _DESIGN_REVISIONS.get(request.design_id, 0)
         return JSONResponse(
             status_code=status.HTTP_200_OK,
             content=final_resp.model_dump(),
-            headers={"X-Design-Id": request.design_id, "X-Design-Revision": str(new_rev)},
+            headers={"X-Design-Id": request.design_id, "X-Design-Revision": str(committed_rev)},
         )
     return final_resp
 
@@ -490,19 +534,35 @@ async def modify_specification(
     Apply explicit parameter edits to an existing DesignSpecification, preserve unchanged
     parameters, and validate deterministically before returning the updated design.
     """
+    mod_hash = _compute_request_hash(
+        {
+            "instruction": request.instruction,
+            "expected_revision": request.expected_revision,
+            "spec": request.specification.model_dump(mode="json"),
+        }
+    )
     if request.design_id and request.operation_id:
         op_key = f"{request.design_id}:{request.operation_id}"
         with _REVISION_LOCK:
             if op_key in _EPHEMERAL_IDEMPOTENCY:
-                cached_body, cached_hdrs = _EPHEMERAL_IDEMPOTENCY[op_key]
+                stored_hash, cached_body, cached_hdrs = _EPHEMERAL_IDEMPOTENCY[op_key]
+                if stored_hash and stored_hash != mod_hash:
+                    err = ErrorResponse(
+                        error_code="OPERATION_PAYLOAD_CONFLICT",
+                        message=f"Operation ID '{request.operation_id}' was already used on design '{request.design_id}' with a different payload.",
+                        details=[],
+                    )
+                    return JSONResponse(status_code=status.HTTP_409_CONFLICT, content=err.model_dump())
                 return JSONResponse(status_code=status.HTTP_200_OK, content=cached_body, headers=cached_hdrs)
 
     persisted = _try_get_persisted_design(repo, request.design_id)
     if persisted is not None:
         if request.operation_id:
-            cached = repo.get_idempotent_operation(request.design_id, request.operation_id)
-            if cached is not None:
-                return JSONResponse(status_code=status.HTTP_200_OK, content=cached)
+            idempotent_resp = _check_persisted_idempotency(
+                repo, request.design_id, request.operation_id, mod_hash
+            )
+            if idempotent_resp is not None:
+                return idempotent_resp
         current_rev = int(persisted["design"]["current_revision_number"])
         if request.expected_revision is not None and request.expected_revision != current_rev:
             err = ErrorResponse(
@@ -519,10 +579,21 @@ async def modify_specification(
         if conflict_resp is not None:
             return conflict_resp
 
+    authoritative_spec = request.specification
+    if (
+        persisted is not None
+        and persisted.get("current_revision") is not None
+        and persisted["design"].get("current_revision_id")
+        == persisted["current_revision"].get("revision_id")
+    ):
+        authoritative_spec = DesignSpecification.model_validate(
+            persisted["current_revision"]["specification"]
+        )
+
     try:
         updated_spec, _ = await asyncio.to_thread(
             service.apply_modification,
-            request.specification,
+            authoritative_spec,
             request.instruction,
         )
     except _PROVIDER_EXCEPTIONS as exc:
@@ -582,6 +653,7 @@ async def modify_specification(
                     operation_type="modify",
                     revision_id=saved["revision"]["revision_id"],
                     response_payload=final_resp.model_dump(),
+                    request_hash=mod_hash,
                 )
             return JSONResponse(
                 status_code=status.HTTP_200_OK,
@@ -589,7 +661,8 @@ async def modify_specification(
                 headers={
                     "X-Design-Id": request.design_id,
                     "X-Revision-Id": str(saved["revision"]["revision_id"]),
-                    "X-Design-Revision": str(saved["revision"]["revision_number"]),
+                    "X-Design-Revision": str(saved["design"]["current_revision_number"]),
+                    "X-Candidate-Revision": str(saved["revision"]["revision_number"]),
                     "X-Revision-Status": str(saved["revision"]["revision_status"]),
                 },
             )
@@ -601,7 +674,7 @@ async def modify_specification(
         hdrs = {"X-Design-Id": request.design_id, "X-Design-Revision": str(new_rev)}
         if request.operation_id:
             with _REVISION_LOCK:
-                _EPHEMERAL_IDEMPOTENCY[f"{request.design_id}:{request.operation_id}"] = (final_resp.model_dump(), hdrs)
+                _EPHEMERAL_IDEMPOTENCY[f"{request.design_id}:{request.operation_id}"] = (mod_hash, final_resp.model_dump(), hdrs)
         return JSONResponse(
             status_code=status.HTTP_200_OK,
             content=final_resp.model_dump(),

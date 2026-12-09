@@ -53,7 +53,7 @@ public static class HoleLayoutResolver
                 warnings.Add("Both explicit 'hole_positions' and 'edge_offset' were provided; used explicit 'hole_positions'.");
             }
 
-            if (parameters.HoleCount > 0 && parameters.HoleCount != parameters.ExplicitHoles.Count)
+            if (parameters.HoleCount != parameters.ExplicitHoles.Count)
             {
                 throw new ArgumentException(
                     $"HoleCount ({parameters.HoleCount}) does not match explicit hole position count ({parameters.ExplicitHoles.Count}).",
