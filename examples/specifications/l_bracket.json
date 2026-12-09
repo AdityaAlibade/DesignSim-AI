@@ -1,0 +1,15 @@
+{
+  "schema_version": "1.0",
+  "status": "ready",
+  "model_type": "l_bracket",
+  "units": "mm",
+  "parameters": {
+    "length": 80.0,
+    "width": 50.0,
+    "height": 60.0,
+    "thickness": 5.0
+  },
+  "material": "aluminium",
+  "missing_parameters": [],
+  "clarification_questions": []
+}

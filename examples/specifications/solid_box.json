@@ -1,0 +1,14 @@
+{
+  "schema_version": "1.0",
+  "status": "ready",
+  "model_type": "box",
+  "units": "mm",
+  "parameters": {
+    "length": 100.0,
+    "width": 60.0,
+    "height": 40.0
+  },
+  "material": "aluminium",
+  "missing_parameters": [],
+  "clarification_questions": []
+}

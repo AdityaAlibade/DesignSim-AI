@@ -39,7 +39,14 @@ __pycache__/
 htmlcov/
 *.egg-info/
 dist/
+delivery/
 build/
+
+# ================================
+# Local AI Context Docs & Generated Benchmark Logs (kept local, not pushed)
+# ================================
+docs/
+backend/tests/benchmarks/results/
 
 # Virtual environments
 venv/

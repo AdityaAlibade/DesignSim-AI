@@ -1,0 +1,13 @@
+{
+  "schema_version": "1.0",
+  "status": "ready",
+  "model_type": "cylinder",
+  "units": "mm",
+  "parameters": {
+    "radius": 20.0,
+    "height": 50.0
+  },
+  "material": "aluminium",
+  "missing_parameters": [],
+  "clarification_questions": []
+}

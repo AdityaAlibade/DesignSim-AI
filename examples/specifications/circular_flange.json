@@ -1,0 +1,17 @@
+{
+  "schema_version": "1.0",
+  "status": "ready",
+  "model_type": "circular_flange",
+  "units": "mm",
+  "parameters": {
+    "outer_diameter": 100.0,
+    "inner_diameter": 40.0,
+    "thickness": 10.0,
+    "bolt_hole_count": 4,
+    "bolt_hole_diameter": 8.0,
+    "bolt_circle_diameter": 75.0
+  },
+  "material": "aluminium",
+  "missing_parameters": [],
+  "clarification_questions": []
+}
