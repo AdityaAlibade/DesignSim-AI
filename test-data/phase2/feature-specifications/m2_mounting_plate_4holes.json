@@ -1,0 +1,39 @@
+{
+  "schema_version": "2.0",
+  "representation": "feature_graph",
+  "status": "ready",
+  "name": "M2 Mounting Plate with 4 Corner Holes",
+  "units": "mm",
+  "material": "aluminium",
+  "parameters": {
+    "length": 120.0,
+    "width": 80.0,
+    "thickness": 6.0,
+    "hole_diameter": 8.0,
+    "edge_offset": 12.0
+  },
+  "features": [
+    {
+      "id": "profile_001",
+      "type": "rectangle_profile",
+      "parameters": {"origin": [0.0, 0.0], "length": {"parameter_ref": "length"}, "width": {"parameter_ref": "width"}}
+    },
+    {
+      "id": "plate_001",
+      "type": "extrude",
+      "inputs": {"profile": "profile_001"},
+      "parameters": {"distance": {"parameter_ref": "thickness"}}
+    },
+    {
+      "id": "holes_001",
+      "type": "hole_pattern",
+      "inputs": {"body": "plate_001"},
+      "parameters": {
+        "layout": "four_corners",
+        "diameter": {"parameter_ref": "hole_diameter"},
+        "edge_offset": {"parameter_ref": "edge_offset"}
+      }
+    }
+  ],
+  "output_bodies": ["holes_001"]
+}

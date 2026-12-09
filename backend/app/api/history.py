@@ -7,7 +7,9 @@ from fastapi.responses import JSONResponse
 
 from app.db.database import DatabaseError
 from app.db.repository import DesignRepository, ResourceNotFoundError, RevisionConflictError
+from app.engineering.feature_validator import validate_feature_specification
 from app.engineering.validator import EngineeringValidationError, validate_design_specification
+from app.schemas.features import FeatureDesignSpecification
 from app.schemas.requests import (
     DesignMetadataUpdateRequest,
     HistoryCreateRequest,
@@ -78,14 +80,24 @@ def persist_design_history(
     Create or append a design record in SQLite after authoritative engineering validation.
     Only marks revision as committed when `cad_confirmed=True`.
     """
-    validation = validate_design_specification(request.specification)
-    if not validation.valid:
-        return _error_json(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "ENGINEERING_VALIDATION_FAILED",
-            "Cannot persist invalid geometry specification.",
-            validation.errors,
-        )
+    if isinstance(request.specification, FeatureDesignSpecification):
+        feat_val = validate_feature_specification(request.specification)
+        if not feat_val.valid:
+            return _error_json(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "ENGINEERING_VALIDATION_FAILED",
+                "Cannot persist invalid feature specification.",
+                feat_val.errors,
+            )
+    else:
+        validation = validate_design_specification(request.specification)
+        if not validation.valid:
+            return _error_json(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "ENGINEERING_VALIDATION_FAILED",
+                "Cannot persist invalid geometry specification.",
+                validation.errors,
+            )
 
     try:
         result = repo.create_or_append_design(

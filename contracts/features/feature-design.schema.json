@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://designsim.local/contracts/features/feature-design.schema.json",
+  "title": "DesignSim AI Feature-Based CAD Specification (v2.0)",
+  "description": "Shared Phase 2 versioned feature graph contract between Python Backend, AI Feature Planner, and C# Feature Execution Engine.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "representation",
+    "status",
+    "name",
+    "units",
+    "material",
+    "parameters",
+    "features",
+    "output_bodies",
+    "missing_parameters",
+    "clarification_questions"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "type": "string", "const": "2.0" },
+    "representation": { "type": "string", "const": "feature_graph" },
+    "status": {
+      "type": "string",
+      "enum": ["ready", "needs_clarification", "invalid", "unsupported", "error"]
+    },
+    "design_id": { "type": ["string", "null"] },
+    "name": { "type": "string", "minLength": 1 },
+    "units": { "type": "string", "enum": ["mm", "cm", "m", "in", "inch"] },
+    "material": { "type": "string", "minLength": 1 },
+    "coordinate_system": {
+      "type": "object",
+      "properties": {
+        "origin": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+        "x_axis": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+        "y_axis": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+        "z_axis": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 }
+      }
+    },
+    "parameters": {
+      "type": "object",
+      "additionalProperties": { "type": "number" }
+    },
+    "features": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "type", "parameters"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "name": { "type": ["string", "null"] },
+          "type": {
+            "type": "string",
+            "enum": [
+              "rectangle_profile", "circle_profile", "polygon_profile", "explicit_polygon_profile",
+              "rounded_rectangle_profile", "slot_profile",
+              "extrude", "revolve", "box_solid", "cylinder_solid", "cone_solid", "sphere_solid", "hollow_box",
+              "boolean_union", "boolean_subtract", "boolean_intersect",
+              "hole", "hole_pattern", "rectangular_cutout", "slot",
+              "linear_pattern", "rectangular_pattern", "circular_pattern",
+              "chamfer", "fillet"
+            ]
+          },
+          "inputs": { "type": "object" },
+          "parameters": { "type": "object" },
+          "depends_on": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "output_bodies": { "type": "array", "items": { "type": "string" } },
+    "missing_parameters": { "type": "array", "items": { "type": "string" } },
+    "validation_errors": { "type": "array", "items": { "type": "string" } },
+    "clarification_questions": { "type": "array", "items": { "type": "string" } },
+    "warnings": { "type": "array", "items": { "type": "string" } }
+  }
+}

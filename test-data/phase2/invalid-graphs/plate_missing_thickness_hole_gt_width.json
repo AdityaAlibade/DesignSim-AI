@@ -1,0 +1,33 @@
+{
+  "schema_version": "2.0",
+  "representation": "feature_graph",
+  "status": "ready",
+  "name": "Plate Missing Thickness & Invalid Hole Regression",
+  "units": "mm",
+  "material": "aluminium",
+  "parameters": {
+    "length": 100.0,
+    "width": 5.0,
+    "hole_diameter": 10.0
+  },
+  "features": [
+    {
+      "id": "prof",
+      "type": "rectangle_profile",
+      "parameters": {"origin": [0, 0], "length": 100.0, "width": 5.0}
+    },
+    {
+      "id": "ext",
+      "type": "extrude",
+      "inputs": {"profile": "prof"},
+      "parameters": {"distance": 0.0}
+    },
+    {
+      "id": "hole",
+      "type": "hole",
+      "inputs": {"body": "ext"},
+      "parameters": {"center": [50.0, 2.5, 0.0], "diameter": 10.0, "through_all": true}
+    }
+  ],
+  "output_bodies": ["hole"]
+}

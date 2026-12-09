@@ -1,0 +1,22 @@
+{
+  "schema_version": "2.0",
+  "representation": "feature_graph",
+  "status": "ready",
+  "name": "Washer Inner >= Outer Invalid Test",
+  "units": "mm",
+  "material": "steel",
+  "features": [
+    {
+      "id": "disc",
+      "type": "cylinder_solid",
+      "parameters": {"center": [0, 0, 0], "diameter": 10, "height": 2}
+    },
+    {
+      "id": "bore",
+      "type": "hole",
+      "inputs": {"body": "disc"},
+      "parameters": {"center": [0, 0, 0], "diameter": 12, "through_all": true}
+    }
+  ],
+  "output_bodies": ["bore"]
+}

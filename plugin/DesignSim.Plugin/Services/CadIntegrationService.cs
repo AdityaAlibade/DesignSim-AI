@@ -3,9 +3,11 @@ using Autodesk.AutoCAD.ApplicationServices;
 using Autodesk.AutoCAD.DatabaseServices;
 using System.Windows.Threading;
 using DesignSim.CadEngine;
+using DesignSim.CadEngine.Features;
 using DesignSim.CadEngine.Models;
 using DesignSim.CadEngine.Services;
 using DesignSim.CadEngine.Utilities;
+using DesignSim.Core.Features;
 using DesignSim.Core.Models;
 using AcApp = Autodesk.AutoCAD.ApplicationServices.Application;
 
@@ -51,6 +53,14 @@ public interface ICadIntegrationService
         string outputPath,
         bool overwrite = true) =>
         new(false, "Selected design export is only available inside AutoCAD.", outputPath, "SelectedDesignEntity");
+
+    FeatureExecutionResult ExecuteFeatureGraph(
+        FeatureDesignSpecification specification,
+        string? expectedDocumentKey,
+        string? previousEntityId,
+        int revision,
+        string? designId) =>
+        new() { Succeeded = false, Status = "error", Message = "Feature CAD execution is only available inside AutoCAD." };
 }
 
 public enum CadOperationKind
@@ -175,6 +185,80 @@ public sealed class CadIntegrationService : ICadIntegrationService
         }
 
         return ExecuteExportOperation(expectedDocumentKey, entityId, outputPath, overwrite);
+    }
+
+    public FeatureExecutionResult ExecuteFeatureGraph(
+        FeatureDesignSpecification specification,
+        string? expectedDocumentKey,
+        string? previousEntityId,
+        int revision,
+        string? designId)
+    {
+        if (_uiDispatcher is not null && !_uiDispatcher.CheckAccess())
+        {
+            return _uiDispatcher.Invoke(() =>
+                RunFeatureGraphOnUiThread(specification, expectedDocumentKey, previousEntityId, revision, designId));
+        }
+
+        return RunFeatureGraphOnUiThread(specification, expectedDocumentKey, previousEntityId, revision, designId);
+    }
+
+    private FeatureExecutionResult RunFeatureGraphOnUiThread(
+        FeatureDesignSpecification specification,
+        string? expectedDocumentKey,
+        string? previousEntityId,
+        int revision,
+        string? designId)
+    {
+        Document? doc;
+        try
+        {
+            doc = AcApp.DocumentManager.MdiActiveDocument;
+        }
+        catch
+        {
+            doc = null;
+        }
+
+        if (doc is null)
+        {
+            return new FeatureExecutionResult
+            {
+                Status = "error",
+                Succeeded = false,
+                ErrorCode = CadErrorCodes.NoActiveDocument,
+                Message = "No active AutoCAD drawing is open."
+            };
+        }
+
+        string activeDocKey = AutoCadDocumentContextProvider.ComputeDocumentKey(doc);
+        if (!string.IsNullOrWhiteSpace(expectedDocumentKey) &&
+            !string.Equals(activeDocKey, expectedDocumentKey, StringComparison.Ordinal))
+        {
+            return new FeatureExecutionResult
+            {
+                Status = "error",
+                Succeeded = false,
+                ErrorCode = CadErrorCodes.WrongDocument,
+                Message = "Active drawing changed during feature execution; aborted cleanly to protect other drawings."
+            };
+        }
+
+        ObjectId? resolvedPrevious = null;
+        if (!string.IsNullOrWhiteSpace(previousEntityId) &&
+            TryResolveLiveEntityId(doc, previousEntityId, out ObjectId liveId))
+        {
+            resolvedPrevious = liveId;
+        }
+
+        var engine = new FeatureExecutionEngine();
+        var opts = new CadGenerationOptions(
+            PreservePlacement: true,
+            PreserveVisualProperties: true,
+            AllowMissingEntityRecovery: true,
+            Revision: revision > 0 ? revision : 1,
+            DesignId: designId);
+        return engine.Execute(doc, specification, resolvedPrevious, opts);
     }
 
     private CadGenerationOutcome ExecuteSpecificationOperation(

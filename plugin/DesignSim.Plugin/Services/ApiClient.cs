@@ -4,6 +4,7 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using DesignSim.Core.Features;
 using DesignSim.Core.Models;
 
 namespace DesignSim.Plugin.Services;
@@ -83,6 +84,29 @@ public interface IApiClient : IDisposable
         Task.FromResult(new ApiResult<HistoryListResponse>(false, HttpStatusCode.NotImplemented, null, null, "Not implemented", IsNotImplemented: true));
     Task<ApiResult<DesignDetailResponse>> GetDesignAsync(string designId, CancellationToken cancellationToken = default) =>
         Task.FromResult(new ApiResult<DesignDetailResponse>(false, HttpStatusCode.NotImplemented, null, null, "Not implemented", IsNotImplemented: true));
+
+    Task<ApiResult<FeaturePlanResponseDto>> PlanFeaturesAsync(FeaturePlanRequestDto request, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new ApiResult<FeaturePlanResponseDto>(false, HttpStatusCode.NotImplemented, null, null, "Not implemented", IsNotImplemented: true));
+
+    Task<ApiResult<FeaturePlanResponseDto>> PlanFeaturesFromImageAsync(
+        string imagePath,
+        string? additionalPrompt = null,
+        string? designId = null,
+        string? operationId = null,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(new ApiResult<FeaturePlanResponseDto>(false, HttpStatusCode.NotImplemented, null, null, "Not implemented", IsNotImplemented: true));
+
+    Task<ApiResult<FeatureValidateResponseDto>> ValidateFeaturesAsync(FeatureDesignSpecification specification, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new ApiResult<FeatureValidateResponseDto>(false, HttpStatusCode.NotImplemented, null, null, "Not implemented", IsNotImplemented: true));
+
+    Task<ApiResult<FeaturePlanResponseDto>> ModifyFeaturesAsync(FeatureModifyRequestDto request, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new ApiResult<FeaturePlanResponseDto>(false, HttpStatusCode.NotImplemented, null, null, "Not implemented", IsNotImplemented: true));
+
+    Task<ApiResult<FeatureAnalyzeResponseDto>> AnalyzeFeaturesAsync(FeatureDesignSpecification specification, double? measuredVolumeMm3 = null, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new ApiResult<FeatureAnalyzeResponseDto>(false, HttpStatusCode.NotImplemented, null, null, "Not implemented", IsNotImplemented: true));
+
+    Task<ApiResult<PersistenceMutationResponse>> PersistFeatureHistoryAsync(FeatureHistoryCreateRequest request, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new ApiResult<PersistenceMutationResponse>(false, HttpStatusCode.NotImplemented, null, null, "Not implemented", IsNotImplemented: true));
 }
 
 /// <summary>
@@ -652,6 +676,112 @@ public sealed class ApiClient : IApiClient
 
         return new ApiResult<T>(false, null, default, null, "Request failed after retry exhaustion.");
     }
+
+    public Task<ApiResult<FeaturePlanResponseDto>> PlanFeaturesAsync(
+        FeaturePlanRequestDto request,
+        CancellationToken cancellationToken = default) =>
+        SendAsync<FeaturePlanResponseDto>(
+            () => new HttpRequestMessage(HttpMethod.Post, "features/plan")
+            {
+                Content = JsonContent.Create(request, options: JsonOptions)
+            },
+            cancellationToken,
+            cancellationToken);
+
+    public async Task<ApiResult<FeaturePlanResponseDto>> PlanFeaturesFromImageAsync(
+        string imagePath,
+        string? additionalPrompt = null,
+        string? designId = null,
+        string? operationId = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(imagePath) || !File.Exists(imagePath))
+        {
+            return new ApiResult<FeaturePlanResponseDto>(
+                IsSuccess: false,
+                StatusCode: null,
+                Data: null,
+                Error: null,
+                ErrorMessage: "Selected sketch file does not exist.");
+        }
+
+        byte[] bytes = await File.ReadAllBytesAsync(imagePath, cancellationToken);
+        string ext = Path.GetExtension(imagePath).ToLowerInvariant();
+        string mediaType = ext == ".png" ? "image/png" : "image/jpeg";
+
+        return await SendAsync<FeaturePlanResponseDto>(
+            () =>
+            {
+                var form = new MultipartFormDataContent();
+                var fileContent = new ByteArrayContent(bytes);
+                fileContent.Headers.ContentType = new MediaTypeHeaderValue(mediaType);
+                form.Add(fileContent, "file", Path.GetFileName(imagePath));
+                if (!string.IsNullOrWhiteSpace(additionalPrompt))
+                    form.Add(new StringContent(additionalPrompt.Trim()), "prompt");
+                if (!string.IsNullOrWhiteSpace(designId))
+                    form.Add(new StringContent(designId), "design_id");
+                if (!string.IsNullOrWhiteSpace(operationId))
+                    form.Add(new StringContent(operationId), "operation_id");
+                return new HttpRequestMessage(HttpMethod.Post, "features/plan-image") { Content = form };
+            },
+            cancellationToken,
+            cancellationToken);
+    }
+
+    public Task<ApiResult<FeatureValidateResponseDto>> ValidateFeaturesAsync(
+        FeatureDesignSpecification specification,
+        CancellationToken cancellationToken = default)
+    {
+        var payload = new FeatureValidateRequestDto { Specification = specification };
+        return SendAsync<FeatureValidateResponseDto>(
+            () => new HttpRequestMessage(HttpMethod.Post, "features/validate")
+            {
+                Content = JsonContent.Create(payload, options: JsonOptions)
+            },
+            cancellationToken,
+            cancellationToken);
+    }
+
+    public Task<ApiResult<FeaturePlanResponseDto>> ModifyFeaturesAsync(
+        FeatureModifyRequestDto request,
+        CancellationToken cancellationToken = default) =>
+        SendAsync<FeaturePlanResponseDto>(
+            () => new HttpRequestMessage(HttpMethod.Post, "features/modify")
+            {
+                Content = JsonContent.Create(request, options: JsonOptions)
+            },
+            cancellationToken,
+            cancellationToken);
+
+    public Task<ApiResult<FeatureAnalyzeResponseDto>> AnalyzeFeaturesAsync(
+        FeatureDesignSpecification specification,
+        double? measuredVolumeMm3 = null,
+        CancellationToken cancellationToken = default)
+    {
+        var payload = new FeatureAnalyzeRequestDto
+        {
+            Specification = specification,
+            MeasuredVolumeMm3 = measuredVolumeMm3
+        };
+        return SendAsync<FeatureAnalyzeResponseDto>(
+            () => new HttpRequestMessage(HttpMethod.Post, "features/analyze")
+            {
+                Content = JsonContent.Create(payload, options: JsonOptions)
+            },
+            cancellationToken,
+            cancellationToken);
+    }
+
+    public Task<ApiResult<PersistenceMutationResponse>> PersistFeatureHistoryAsync(
+        FeatureHistoryCreateRequest request,
+        CancellationToken cancellationToken = default) =>
+        SendAsync<PersistenceMutationResponse>(
+            () => new HttpRequestMessage(HttpMethod.Post, "history")
+            {
+                Content = JsonContent.Create(request, options: JsonOptions)
+            },
+            cancellationToken,
+            cancellationToken);
 
     private static T? TryDeserialize<T>(string json) where T : class
     {

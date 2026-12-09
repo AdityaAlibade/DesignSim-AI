@@ -727,6 +727,10 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
 
         _activeSession.InputSourceType = "text";
         _activeSession.OriginalPrompt = trimmedPrompt;
+        if (!string.Equals(SelectedGenerationMode, "legacy", StringComparison.OrdinalIgnoreCase))
+        {
+            return GenerateWithFeatureRoutingAsync(trimmedPrompt);
+        }
         return ExecutePromptGenerationAsync(trimmedPrompt);
     }
 
@@ -2403,6 +2407,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(LastSuccessfulSpecification));
         OnPropertyChanged(nameof(HasPendingDraftEdits));
         OnPropertyChanged(nameof(IsReviewPending));
+        OnPropertyChanged(nameof(HasFeatureGraph));
+        OnPropertyChanged(nameof(CanExecuteFeatureGraph));
+        OnPropertyChanged(nameof(CanApplyFeatureModification));
         OnPropertyChanged(nameof(ValidateActionButtonLabel));
         NotifyActionStatesChanged();
 
@@ -3143,6 +3150,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
             OnPropertyChanged(nameof(HasPendingBackendSync));
             OnPropertyChanged(nameof(CanRetryBackendSync));
 
+            SyncFeatureEditorFromSession(session);
             DesignSpecification? spec = session.ActiveSpecification ?? session.LastSuccessfulSpecification;
             if (spec is not null)
             {
@@ -3277,6 +3285,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(CanLoadSelectedBackendDesign));
         OnPropertyChanged(nameof(HasPendingDraftEdits));
         OnPropertyChanged(nameof(IsReviewPending));
+        OnPropertyChanged(nameof(HasFeatureGraph));
+        OnPropertyChanged(nameof(CanExecuteFeatureGraph));
+        OnPropertyChanged(nameof(CanApplyFeatureModification));
         OnPropertyChanged(nameof(ValidateActionButtonLabel));
         OnPropertyChanged(nameof(HasRevisionHistory));
         NotifyUiPresentationChanged();

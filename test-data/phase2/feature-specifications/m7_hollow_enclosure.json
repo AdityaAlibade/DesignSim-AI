@@ -1,0 +1,30 @@
+{
+  "schema_version": "2.0",
+  "representation": "feature_graph",
+  "status": "ready",
+  "name": "M7 Open-Top Hollow Enclosure",
+  "units": "mm",
+  "material": "abs_plastic",
+  "parameters": {
+    "length": 140.0,
+    "width": 100.0,
+    "height": 50.0,
+    "wall_thickness": 4.0
+  },
+  "features": [
+    {
+      "id": "enclosure_001",
+      "name": "Hollow Enclosure Shell",
+      "type": "hollow_box",
+      "parameters": {
+        "origin": [0.0, 0.0, 0.0],
+        "length": {"parameter_ref": "length"},
+        "width": {"parameter_ref": "width"},
+        "height": {"parameter_ref": "height"},
+        "wall_thickness": {"parameter_ref": "wall_thickness"},
+        "top_open": true
+      }
+    }
+  ],
+  "output_bodies": ["enclosure_001"]
+}

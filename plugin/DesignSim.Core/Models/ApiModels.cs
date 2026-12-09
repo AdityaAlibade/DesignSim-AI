@@ -1,4 +1,6 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
+using DesignSim.Core.Features;
 
 namespace DesignSim.Core.Models;
 
@@ -473,4 +475,223 @@ public sealed class ErrorResponse
 
     [JsonPropertyName("details")]
     public List<string> Details { get; set; } = new();
+}
+
+public sealed class FeaturePlanRequestDto
+{
+    [JsonPropertyName("prompt")]
+    public string Prompt { get; set; } = string.Empty;
+
+    [JsonPropertyName("mode")]
+    public string Mode { get; set; } = "auto";
+
+    [JsonPropertyName("design_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DesignId { get; set; }
+
+    [JsonPropertyName("name")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Name { get; set; }
+
+    [JsonPropertyName("operation_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OperationId { get; set; }
+
+    [JsonPropertyName("expected_revision")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ExpectedRevision { get; set; }
+}
+
+public sealed class FeaturePlanResponseDto
+{
+    [JsonPropertyName("representation")]
+    public string Representation { get; set; } = "feature_graph";
+
+    [JsonPropertyName("schema_version")]
+    public string SchemaVersion { get; set; } = "2.0";
+
+    [JsonPropertyName("status")]
+    public string Status { get; set; } = "ready";
+
+    [JsonPropertyName("design_id")]
+    public string? DesignId { get; set; }
+
+    [JsonPropertyName("revision")]
+    public int? Revision { get; set; }
+
+    [JsonPropertyName("revision_id")]
+    public string? RevisionId { get; set; }
+
+    [JsonPropertyName("cad_confirmed")]
+    public bool CadConfirmed { get; set; }
+
+    [JsonPropertyName("feature_specification")]
+    public FeatureDesignSpecification? FeatureSpecification { get; set; }
+
+    [JsonPropertyName("legacy_specification")]
+    public DesignSpecification? LegacySpecification { get; set; }
+
+    [JsonPropertyName("clarification_questions")]
+    public List<string> ClarificationQuestions { get; set; } = new();
+
+    [JsonPropertyName("warnings")]
+    public List<string> Warnings { get; set; } = new();
+
+    [JsonPropertyName("errors")]
+    public List<string> Errors { get; set; } = new();
+
+    [JsonPropertyName("execution_order")]
+    public List<string> ExecutionOrder { get; set; } = new();
+
+    [JsonPropertyName("plan_metadata")]
+    public Dictionary<string, JsonElement> PlanMetadata { get; set; } = new();
+}
+
+public sealed class FeatureValidateRequestDto
+{
+    [JsonPropertyName("specification")]
+    public FeatureDesignSpecification Specification { get; set; } = new();
+}
+
+public sealed class FeatureValidateResponseDto
+{
+    [JsonPropertyName("valid")]
+    public bool Valid { get; set; }
+
+    [JsonPropertyName("errors")]
+    public List<string> Errors { get; set; } = new();
+
+    [JsonPropertyName("warnings")]
+    public List<string> Warnings { get; set; } = new();
+
+    [JsonPropertyName("execution_order")]
+    public List<string> ExecutionOrder { get; set; } = new();
+
+    [JsonPropertyName("specification")]
+    public FeatureDesignSpecification? Specification { get; set; }
+}
+
+public sealed class FeatureModifyRequestDto
+{
+    [JsonPropertyName("specification")]
+    public FeatureDesignSpecification Specification { get; set; } = new();
+
+    [JsonPropertyName("instruction")]
+    public string Instruction { get; set; } = string.Empty;
+
+    [JsonPropertyName("design_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DesignId { get; set; }
+
+    [JsonPropertyName("expected_revision")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ExpectedRevision { get; set; }
+
+    [JsonPropertyName("operation_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OperationId { get; set; }
+}
+
+public sealed class FeatureAnalyzeRequestDto
+{
+    [JsonPropertyName("specification")]
+    public FeatureDesignSpecification Specification { get; set; } = new();
+
+    [JsonPropertyName("measured_volume_mm3")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? MeasuredVolumeMm3 { get; set; }
+}
+
+public sealed class FeatureAnalyzeResponseDto
+{
+    [JsonPropertyName("valid")]
+    public bool Valid { get; set; }
+
+    [JsonPropertyName("representation")]
+    public string Representation { get; set; } = "feature_graph";
+
+    [JsonPropertyName("units")]
+    public string Units { get; set; } = "mm";
+
+    [JsonPropertyName("material")]
+    public string Material { get; set; } = "unspecified";
+
+    [JsonPropertyName("material_density_kg_m3")]
+    public double? MaterialDensityKgM3 { get; set; }
+
+    [JsonPropertyName("net_volume_mm3")]
+    public double? NetVolumeMm3 { get; set; }
+
+    [JsonPropertyName("volume_source")]
+    public string VolumeSource { get; set; } = string.Empty;
+
+    [JsonPropertyName("volume_cm3")]
+    public double? VolumeCm3 { get; set; }
+
+    [JsonPropertyName("estimated_mass_grams")]
+    public double? EstimatedMassGrams { get; set; }
+
+    [JsonPropertyName("estimated_mass_kg")]
+    public double? EstimatedMassKg { get; set; }
+
+    [JsonPropertyName("feature_count")]
+    public int FeatureCount { get; set; }
+
+    [JsonPropertyName("output_bodies")]
+    public List<string> OutputBodies { get; set; } = new();
+
+    [JsonPropertyName("warnings")]
+    public List<string> Warnings { get; set; } = new();
+
+    [JsonPropertyName("assumptions")]
+    public List<string> Assumptions { get; set; } = new();
+}
+
+public sealed class FeatureHistoryCreateRequest
+{
+    [JsonPropertyName("specification")]
+    public FeatureDesignSpecification Specification { get; set; } = new();
+
+    [JsonPropertyName("original_prompt")]
+    public string OriginalPrompt { get; set; } = string.Empty;
+
+    [JsonPropertyName("source_type")]
+    public string SourceType { get; set; } = "feature_text";
+
+    [JsonPropertyName("design_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DesignId { get; set; }
+
+    [JsonPropertyName("name")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Name { get; set; }
+
+    [JsonPropertyName("modification_instruction")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ModificationInstruction { get; set; }
+
+    [JsonPropertyName("provider_name")]
+    public string ProviderName { get; set; } = "autocad_plugin";
+
+    [JsonPropertyName("model_name")]
+    public string ModelName { get; set; } = "feature_graph";
+
+    [JsonPropertyName("expected_revision")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ExpectedRevision { get; set; }
+
+    [JsonPropertyName("operation_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OperationId { get; set; }
+
+    [JsonPropertyName("cad_confirmed")]
+    public bool CadConfirmed { get; set; }
+
+    [JsonPropertyName("cad_entity_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CadEntityId { get; set; }
+
+    [JsonPropertyName("cad_document_key")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CadDocumentKey { get; set; }
 }

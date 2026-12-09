@@ -1,0 +1,17 @@
+{
+  "schema_version": "2.0",
+  "representation": "feature_graph",
+  "status": "ready",
+  "name": "Missing Dependency Reference Test",
+  "units": "mm",
+  "material": "aluminium",
+  "features": [
+    {
+      "id": "hole_001",
+      "type": "hole",
+      "inputs": {"body": "nonexistent_plate"},
+      "parameters": {"center": [25.0, 25.0, 0.0], "diameter": 10.0, "through_all": true}
+    }
+  ],
+  "output_bodies": ["hole_001"]
+}

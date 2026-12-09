@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Globalization;
 using System.Windows.Media;
+using DesignSim.Core.Features;
 using DesignSim.Core.Models;
 
 namespace DesignSim.Plugin.ViewModels;
@@ -429,6 +430,12 @@ public sealed class DesignSessionState
 
     public DesignSpecification? ActiveSpecification { get; set; }
     public DesignSpecification? LastSuccessfulSpecification { get; set; }
+    public string GenerationMode { get; set; } = "auto";
+    public FeatureDesignSpecification? ActiveFeatureSpecification { get; set; }
+    public FeatureDesignSpecification? LastCommittedFeatureSpecification { get; set; }
+    public FeatureExecutionResult? LastFeatureExecution { get; set; }
+    public FeatureAnalyzeResponseDto? LastFeatureAnalysis { get; set; }
+    public List<string> LastFeatureExecutionOrder { get; set; } = new();
     public AnalysisResponse? LastAnalysis { get; set; }
     public string AnalysisStatusText { get; set; } = "No analysis yet.";
     public string? LastAnalysisError { get; set; }
@@ -483,6 +490,11 @@ public sealed class DesignSessionState
 
         ActiveSpecification = null;
         LastSuccessfulSpecification = null;
+        ActiveFeatureSpecification = null;
+        LastCommittedFeatureSpecification = null;
+        LastFeatureExecution = null;
+        LastFeatureAnalysis = null;
+        LastFeatureExecutionOrder.Clear();
         LastAnalysis = null;
         AnalysisStatusText = "No analysis yet.";
         LastAnalysisError = null;

@@ -1,0 +1,37 @@
+{
+  "schema_version": "2.0",
+  "representation": "feature_graph",
+  "status": "ready",
+  "name": "M5 Flat Circular Washer",
+  "units": "mm",
+  "material": "steel",
+  "parameters": {
+    "outer_diameter": 24.0,
+    "inner_diameter": 12.0,
+    "thickness": 2.0
+  },
+  "features": [
+    {
+      "id": "outer_disc",
+      "name": "Outer Washer Disc",
+      "type": "cylinder_solid",
+      "parameters": {
+        "center": [0.0, 0.0, 0.0],
+        "diameter": {"parameter_ref": "outer_diameter"},
+        "height": {"parameter_ref": "thickness"}
+      }
+    },
+    {
+      "id": "washer_bore",
+      "name": "Washer Inner Bore",
+      "type": "hole",
+      "inputs": {"body": "outer_disc"},
+      "parameters": {
+        "center": [0.0, 0.0, 0.0],
+        "diameter": {"parameter_ref": "inner_diameter"},
+        "through_all": true
+      }
+    }
+  ],
+  "output_bodies": ["washer_bore"]
+}

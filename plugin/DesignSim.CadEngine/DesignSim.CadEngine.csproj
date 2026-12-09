@@ -22,6 +22,10 @@
       <HintPath>$(AutoCADPath)AcDbMgd.dll</HintPath>
       <Private>False</Private>
     </Reference>
+    <Reference Include="AcDbMgdBrep">
+      <HintPath>$(AutoCADPath)AcDbMgdBrep.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
     <Reference Include="AcMgd">
       <HintPath>$(AutoCADPath)AcMgd.dll</HintPath>
       <Private>False</Private>

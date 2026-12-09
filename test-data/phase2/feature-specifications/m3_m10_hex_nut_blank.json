@@ -1,0 +1,44 @@
+{
+  "schema_version": "2.0",
+  "representation": "feature_graph",
+  "status": "ready",
+  "name": "M3 Unthreaded M10 Hexagonal Nut Blank",
+  "units": "mm",
+  "material": "steel",
+  "parameters": {
+    "across_flats": 17.0,
+    "thickness": 8.0,
+    "hole_diameter": 10.0
+  },
+  "features": [
+    {
+      "id": "hex_profile",
+      "name": "Hexagonal Outer Profile",
+      "type": "polygon_profile",
+      "parameters": {
+        "center": [0.0, 0.0],
+        "sides": 6,
+        "across_flats": {"parameter_ref": "across_flats"}
+      }
+    },
+    {
+      "id": "hex_body",
+      "name": "Hex Prism Blank",
+      "type": "extrude",
+      "inputs": {"profile": "hex_profile"},
+      "parameters": {"distance": {"parameter_ref": "thickness"}}
+    },
+    {
+      "id": "center_bore",
+      "name": "Unthreaded Core Bore",
+      "type": "hole",
+      "inputs": {"body": "hex_body"},
+      "parameters": {
+        "center": [0.0, 0.0, 0.0],
+        "diameter": {"parameter_ref": "hole_diameter"},
+        "through_all": true
+      }
+    }
+  ],
+  "output_bodies": ["center_bore"]
+}

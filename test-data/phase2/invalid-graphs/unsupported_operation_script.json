@@ -1,0 +1,16 @@
+{
+  "schema_version": "2.0",
+  "representation": "feature_graph",
+  "status": "ready",
+  "name": "Unsupported Operation Test",
+  "units": "mm",
+  "material": "steel",
+  "features": [
+    {
+      "id": "bad_001",
+      "type": "custom_cs_script",
+      "parameters": {"code": "Solid3d.CreateBox(10,10,10);"}
+    }
+  ],
+  "output_bodies": ["bad_001"]
+}

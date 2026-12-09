@@ -13,9 +13,12 @@ from uuid import uuid4
 
 from app.db.database import DatabaseError, get_connection, initialize_database
 from app.engineering.calculations import analyze_design
+from app.engineering.feature_analysis import analyze_feature_design
+from app.engineering.feature_validator import validate_feature_specification
 from app.engineering.materials import lookup_material
 from app.engineering.validator import EngineeringValidationError, validate_design_specification
 from app.schemas.design import DesignSpecification
+from app.schemas.features import FeatureDesignSpecification
 from app.schemas.responses import AnalysisResponse
 
 logger = logging.getLogger("designsim.db.repository")
@@ -42,9 +45,45 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _try_compute_analysis(spec: DesignSpecification) -> dict[str, Any] | None:
+def _is_feature_spec_dict(raw: dict[str, Any]) -> bool:
+    return raw.get("schema_version") == "2.0" or raw.get("representation") == "feature_graph"
+
+
+def _parse_any_spec(raw: dict[str, Any]) -> DesignSpecification | FeatureDesignSpecification:
+    if _is_feature_spec_dict(raw):
+        return FeatureDesignSpecification.model_validate(raw)
+    return DesignSpecification.model_validate(raw)
+
+
+def _spec_model_label(spec: DesignSpecification | FeatureDesignSpecification) -> str:
+    if isinstance(spec, FeatureDesignSpecification):
+        return "feature_graph"
+    return spec.model_type
+
+
+def _try_compute_analysis(spec: DesignSpecification | FeatureDesignSpecification) -> dict[str, Any] | None:
     if spec.status != "ready":
         return None
+    if isinstance(spec, FeatureDesignSpecification):
+        out = analyze_feature_design(spec)
+        if not out.get("valid"):
+            return None
+        vol = out.get("volume_mm3")
+        return {
+            "valid": True,
+            "model_type": "feature_graph",
+            "representation": "feature_graph",
+            "units": "mm",
+            "net_volume_mm3": vol,
+            "volume_mm3": vol,
+            "volume_source": out.get("volume_source", "analytical_unavailable"),
+            "material": out.get("material", spec.material),
+            "material_density_kg_m3": out.get("density_kg_m3"),
+            "estimated_mass_grams": out.get("mass_g"),
+            "estimated_mass_kg": out.get("mass_kg"),
+            "warnings": out.get("warnings", []),
+            "assumptions": out.get("assumptions", []),
+        }
     try:
         return analyze_design(spec).model_dump()
     except EngineeringValidationError:
@@ -101,7 +140,7 @@ class DesignRepository:
     def create_or_append_design(
         self,
         *,
-        specification: DesignSpecification,
+        specification: DesignSpecification | FeatureDesignSpecification,
         original_prompt: str,
         source_type: str = "text",
         design_id: str | None = None,
@@ -168,7 +207,7 @@ class DesignRepository:
                         current_revision=0,
                         expected_revision=expected_base_revision,
                     )
-                display_name = (name or f"{specification.model_type.replace('_', ' ').title()} ({clean_id})").strip()
+                display_name = (name or (specification.name if isinstance(specification, FeatureDesignSpecification) else f"{specification.model_type.replace('_', ' ').title()} ({clean_id})")).strip()
                 rev_id = f"rev-{uuid4().hex[:12]}"
                 rev_number = 1
                 parent_rev_id = None
@@ -183,7 +222,7 @@ class DesignRepository:
                         clean_id,
                         display_name,
                         description,
-                        specification.model_type,
+                        _spec_model_label(specification),
                         source_type,
                         original_prompt,
                         rev_id if cad_confirmed else None,
@@ -217,7 +256,7 @@ class DesignRepository:
                             status = 'committed', updated_at = ?
                         WHERE id = ?;
                         """,
-                        (specification.model_type, rev_id, rev_number, now, clean_id),
+                        (_spec_model_label(specification), rev_id, rev_number, now, clean_id),
                     )
                 else:
                     conn.execute(
@@ -378,15 +417,38 @@ class DesignRepository:
 
             if succeeded:
                 spec_obj = json.loads(rev_row["specification_json"])
+                updated_analysis_json: str | None = rev_row["engineering_analysis_json"]
+                if _is_feature_spec_dict(spec_obj) and measured_volume_mm3 is not None and measured_volume_mm3 > 0:
+                    fspec = FeatureDesignSpecification.model_validate(spec_obj)
+                    native_ana = analyze_feature_design(fspec, measured_volume_mm3=measured_volume_mm3)
+                    if native_ana.get("valid"):
+                        updated_analysis_json = json.dumps(
+                            {
+                                "valid": True,
+                                "model_type": "feature_graph",
+                                "representation": "feature_graph",
+                                "units": "mm",
+                                "net_volume_mm3": native_ana["volume_mm3"],
+                                "volume_mm3": native_ana["volume_mm3"],
+                                "volume_source": "native_cad",
+                                "material": native_ana["material"],
+                                "material_density_kg_m3": native_ana["density_kg_m3"],
+                                "estimated_mass_grams": native_ana["mass_g"],
+                                "estimated_mass_kg": native_ana["mass_kg"],
+                                "warnings": native_ana.get("warnings", []),
+                                "assumptions": native_ana.get("assumptions", []),
+                            }
+                        )
                 conn.execute(
                     """
                     UPDATE design_revisions
                     SET revision_status = 'committed', cad_entity_id = ?, cad_document_key = ?,
                         measured_volume_mm3 = COALESCE(?, measured_volume_mm3),
+                        engineering_analysis_json = ?,
                         operation_id = COALESCE(?, operation_id), committed_at = ?, error_message = NULL
                     WHERE id = ?;
                     """,
-                    (cad_entity_id, cad_document_key, measured_volume_mm3, operation_id, now, revision_id),
+                    (cad_entity_id, cad_document_key, measured_volume_mm3, updated_analysis_json, operation_id, now, revision_id),
                 )
                 conn.execute(
                     """
@@ -450,15 +512,24 @@ class DesignRepository:
                     f"Revision '{target_revision_id}' does not belong to design '{design_id}'.",
                 )
 
-            historical_spec = DesignSpecification.model_validate(json.loads(target_rev["specification_json"]))
-            validation = validate_design_specification(historical_spec)
-            if not validation.valid:
-                raise EngineeringValidationError(validation.errors)
+            raw_hist = json.loads(target_rev["specification_json"])
+            if _is_feature_spec_dict(raw_hist):
+                f_hist = FeatureDesignSpecification.model_validate(raw_hist)
+                f_val = validate_feature_specification(f_hist)
+                if not f_val.valid or f_val.normalized_spec is None:
+                    raise EngineeringValidationError(f_val.errors)
+                restored_spec: DesignSpecification | FeatureDesignSpecification = f_val.normalized_spec
+            else:
+                historical_spec = DesignSpecification.model_validate(raw_hist)
+                validation = validate_design_specification(historical_spec)
+                if not validation.valid:
+                    raise EngineeringValidationError(validation.errors)
+                restored_spec = validation.specification
             target_num = int(target_rev["revision_number"])
 
         return self.create_or_append_design(
             design_id=design_id,
-            specification=validation.specification,
+            specification=restored_spec,
             original_prompt=design_row["original_prompt"],
             source_type="restoration",
             modification_instruction=f"Restore from Revision {target_num} ({target_revision_id})",
@@ -742,7 +813,7 @@ class DesignRepository:
                 revision_number = int(rev_row["revision_number"])
                 revision_status = rev_row["revision_status"]
                 input_source = rev_row["source_type"]
-                resolved_spec = DesignSpecification.model_validate(json.loads(rev_row["specification_json"]))
+                resolved_spec = _parse_any_spec(json.loads(rev_row["specification_json"]))
 
                 if include_history:
                     all_revs = conn.execute(
@@ -765,6 +836,71 @@ class DesignRepository:
                 if specification is None:
                     raise ValueError("Provide either 'design_id' or 'specification' to generate a report.")
                 resolved_spec = specification
+
+        if isinstance(resolved_spec, FeatureDesignSpecification):
+            f_val = validate_feature_specification(resolved_spec)
+            if not f_val.valid or f_val.normalized_spec is None:
+                raise EngineeringValidationError(f_val.errors)
+            f_ana = analyze_feature_design(f_val.normalized_spec)
+            mat_prop = lookup_material(f_ana["material"])
+            limitations = [
+                "Design passes deterministic Phase 2 feature dependency & geometry validation rules only.",
+                "No finite element analysis (FEA), structural stress, factor of safety, or thread certification is established.",
+            ]
+            f_vol = f_ana.get("volume_mm3")
+            f_mass_g = f_ana.get("mass_g")
+            report_payload: dict[str, Any] = {
+                "report_id": report_id,
+                "design_id": design_id,
+                "revision_id": revision_id,
+                "revision_number": revision_number,
+                "revision_status": revision_status,
+                "design_name": design_name,
+                "model_type": "feature_graph",
+                "representation": "feature_graph",
+                "input_source": input_source,
+                "original_prompt": original_prompt,
+                "units": "mm",
+                "parameters": dict(f_val.normalized_spec.parameters),
+                "feature_count": len(f_val.normalized_spec.features),
+                "material": f_ana["material"],
+                "nominal_density_kg_m3": mat_prop.density_kg_m3 if mat_prop is not None else None,
+                "area_mm2": None,
+                "gross_volume_mm3": f_vol,
+                "removed_volume_mm3": None,
+                "net_volume_mm3": f_vol,
+                "volume_source": f_ana.get("volume_source"),
+                "volume_cm3": round(f_vol / 1000.0, 6) if f_vol is not None else None,
+                "estimated_mass_grams": f_mass_g,
+                "estimated_mass_kg": f_ana.get("mass_kg"),
+                "validation_outcome": {"valid": True, "warnings": list(f_ana.get("warnings", []))},
+                "warnings": list(f_ana.get("warnings", [])),
+                "revision_history_summary": revision_summary_list,
+                "limitations": limitations,
+                "generated_at": now,
+                "format": report_format,
+            }
+            if report_format == "text":
+                vol_str = f"{f_vol:.4f} mm^3 ({f_ana.get('volume_source')})" if f_vol is not None else "Unavailable"
+                mass_str = f"{f_mass_g:.4f} g" if f_mass_g is not None else "Unavailable (density unknown)"
+                report_payload["report_text"] = "\n".join(
+                    [
+                        f"DESIGNSIM AI FEATURE ENGINEERING REPORT ({report_id})",
+                        f"Generated At: {now}",
+                        f"Design: {design_name} (ID={design_id or 'stateless'}, Rev={revision_number or 'N/A'})",
+                        f"Representation: feature_graph ({len(f_val.normalized_spec.features)} features) | Material: {f_ana['material']}",
+                        f"Net Volume: {vol_str}",
+                        f"Estimated Mass: {mass_str}",
+                        "Limitations: " + " ".join(limitations),
+                    ]
+                )
+            if design_id and revision_id:
+                with get_connection(self._db_path) as conn:
+                    conn.execute(
+                        "INSERT INTO engineering_reports (id, design_id, revision_id, format, report_json, created_at) VALUES (?, ?, ?, ?, ?, ?);",
+                        (report_id, design_id, revision_id, report_format, json.dumps(report_payload), now),
+                    )
+            return report_payload
 
         validation = validate_design_specification(resolved_spec)
         if not validation.valid:

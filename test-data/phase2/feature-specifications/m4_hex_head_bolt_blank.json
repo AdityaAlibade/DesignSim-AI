@@ -1,0 +1,50 @@
+{
+  "schema_version": "2.0",
+  "representation": "feature_graph",
+  "status": "ready",
+  "name": "M4 Unthreaded Hex-Head Bolt Blank",
+  "units": "mm",
+  "material": "steel",
+  "parameters": {
+    "across_flats": 17.0,
+    "head_height": 7.0,
+    "shaft_diameter": 10.0,
+    "shaft_length": 40.0
+  },
+  "features": [
+    {
+      "id": "head_profile",
+      "name": "Hex Head Profile",
+      "type": "polygon_profile",
+      "parameters": {
+        "center": [0.0, 0.0],
+        "sides": 6,
+        "across_flats": {"parameter_ref": "across_flats"}
+      }
+    },
+    {
+      "id": "head_solid",
+      "name": "Hex Head Extrusion",
+      "type": "extrude",
+      "inputs": {"profile": "head_profile"},
+      "parameters": {"distance": {"parameter_ref": "head_height"}}
+    },
+    {
+      "id": "shaft_solid",
+      "name": "Unthreaded Cylindrical Shaft",
+      "type": "cylinder_solid",
+      "parameters": {
+        "center": [0.0, 0.0, 7.0],
+        "diameter": {"parameter_ref": "shaft_diameter"},
+        "height": {"parameter_ref": "shaft_length"}
+      }
+    },
+    {
+      "id": "bolt_body",
+      "name": "United Bolt Blank",
+      "type": "boolean_union",
+      "inputs": {"target": "head_solid", "tools": ["shaft_solid"]}
+    }
+  ],
+  "output_bodies": ["bolt_body"]
+}

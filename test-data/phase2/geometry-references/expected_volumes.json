@@ -1,0 +1,37 @@
+{
+  "m1_plate_with_center_hole.json": {
+    "expected_net_volume_mm3": 24607.300918,
+    "expected_mass_grams": 66.439712,
+    "material": "aluminium"
+  },
+  "m2_mounting_plate_4holes.json": {
+    "expected_net_volume_mm3": 56393.628372,
+    "expected_mass_grams": 152.262797,
+    "material": "aluminium"
+  },
+  "m3_m10_hex_nut_blank.json": {
+    "expected_net_volume_mm3": 1373.932849,
+    "expected_mass_grams": 10.785373,
+    "material": "steel"
+  },
+  "m4_hex_head_bolt_blank.json": {
+    "expected_net_volume_mm3": 4893.562553,
+    "expected_mass_grams": 38.414466,
+    "material": "steel"
+  },
+  "m5_flat_washer.json": {
+    "expected_net_volume_mm3": 678.584013,
+    "expected_mass_grams": 5.326885,
+    "material": "steel"
+  },
+  "m6_electrical_control_panel.json": {
+    "expected_net_volume_mm3": 106272.318842,
+    "expected_mass_grams": 834.237703,
+    "material": "steel"
+  },
+  "m7_hollow_enclosure.json": {
+    "expected_net_volume_mm3": 141376.0,
+    "expected_mass_grams": 147.03104,
+    "material": "abs_plastic"
+  }
+}

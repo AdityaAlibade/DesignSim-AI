@@ -1,0 +1,30 @@
+{
+  "schema_version": "2.0",
+  "operations": [
+    { "type": "rectangle_profile", "category": "profile", "output": "profile", "required_params": ["length", "width"], "optional_params": ["origin", "plane"] },
+    { "type": "circle_profile", "category": "profile", "output": "profile", "required_params": ["radius|diameter"], "optional_params": ["center", "plane"] },
+    { "type": "polygon_profile", "category": "profile", "output": "profile", "required_params": ["side_count", "across_flats|circumradius"], "optional_params": ["center", "rotation", "plane"] },
+    { "type": "explicit_polygon_profile", "category": "profile", "output": "profile", "required_params": ["points"], "optional_params": ["plane"] },
+    { "type": "rounded_rectangle_profile", "category": "profile", "output": "profile", "required_params": ["length", "width", "corner_radius"], "optional_params": ["origin", "plane"] },
+    { "type": "slot_profile", "category": "profile", "output": "profile", "required_params": ["length", "width"], "optional_params": ["center", "slot_kind", "rotation", "plane"] },
+    { "type": "extrude", "category": "solid", "inputs": ["profile"], "output": "body", "required_params": ["distance"], "optional_params": ["direction"] },
+    { "type": "revolve", "category": "solid", "inputs": ["profile"], "output": "body", "required_params": ["axis_origin", "axis_direction", "angle"], "optional_params": [] },
+    { "type": "box_solid", "category": "primitive", "output": "body", "required_params": ["length", "width", "height"], "optional_params": ["origin"] },
+    { "type": "cylinder_solid", "category": "primitive", "output": "body", "required_params": ["radius|diameter", "height"], "optional_params": ["origin", "axis"] },
+    { "type": "cone_solid", "category": "primitive", "output": "body", "required_params": ["bottom_radius", "top_radius", "height"], "optional_params": ["origin"] },
+    { "type": "sphere_solid", "category": "primitive", "output": "body", "required_params": ["radius"], "optional_params": ["center"] },
+    { "type": "hollow_box", "category": "solid", "output": "body", "required_params": ["length", "width", "height", "wall_thickness"], "optional_params": ["origin", "open_top"] },
+    { "type": "boolean_union", "category": "boolean", "inputs": ["target", "tools"], "output": "body", "required_params": [] },
+    { "type": "boolean_subtract", "category": "boolean", "inputs": ["target", "cutters"], "output": "body", "required_params": [] },
+    { "type": "boolean_intersect", "category": "boolean", "inputs": ["target", "tools"], "output": "body", "required_params": [] },
+    { "type": "hole", "category": "feature", "inputs": ["body"], "output": "body", "required_params": ["center", "diameter"], "optional_params": ["through_all", "depth", "direction"] },
+    { "type": "hole_pattern", "category": "feature", "inputs": ["body"], "output": "body", "required_params": ["diameter", "layout"], "optional_params": ["edge_offset", "centers", "through_all", "depth"] },
+    { "type": "rectangular_cutout", "category": "feature", "inputs": ["body"], "output": "body", "required_params": ["origin", "width", "height"], "optional_params": ["through_all", "depth"] },
+    { "type": "slot", "category": "feature", "inputs": ["body"], "output": "body", "required_params": ["origin", "length", "width"], "optional_params": ["slot_kind", "through_all", "depth", "direction"] },
+    { "type": "linear_pattern", "category": "pattern", "inputs": ["body", "seed_feature"], "output": "body", "required_params": ["count", "spacing", "direction"] },
+    { "type": "rectangular_pattern", "category": "pattern", "inputs": ["body", "seed_feature"], "output": "body", "required_params": ["count_x", "count_y", "spacing_x", "spacing_y"], "optional_params": ["origin"] },
+    { "type": "circular_pattern", "category": "pattern", "inputs": ["body", "seed_feature"], "output": "body", "required_params": ["center", "radius", "instance_count"], "optional_params": ["axis", "start_angle", "angular_span"] },
+    { "type": "chamfer", "category": "edge", "inputs": ["body"], "output": "body", "required_params": ["distance", "edge_selector"] },
+    { "type": "fillet", "category": "edge", "inputs": ["body"], "output": "body", "required_params": ["radius", "edge_selector"] }
+  ]
+}

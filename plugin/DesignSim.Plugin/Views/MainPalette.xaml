@@ -203,6 +203,24 @@
                     </StackPanel>
                 </Expander.Header>
                 <StackPanel>
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="96" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0"
+                                   Text="CAD Engine:"
+                                   Style="{StaticResource FieldLabelStyle}"
+                                   VerticalAlignment="Center" />
+                        <ComboBox x:Name="GenerationModeComboBox"
+                                  Grid.Column="1"
+                                  Style="{StaticResource DsComboBoxStyle}"
+                                  ItemsSource="{Binding GenerationModeOptions}"
+                                  DisplayMemberPath="DisplayLabel"
+                                  SelectedValuePath="Key"
+                                  SelectedValue="{Binding SelectedGenerationMode, Mode=TwoWay}"
+                                  ToolTip="Auto Detect routes standard models to v1.0 and complex multi-step parts (hex nuts, bolts, washers, panels, enclosures) to the v2.0 Feature Graph Engine." />
+                    </Grid>
                     <TextBlock Text="Design Prompt"
                                FontSize="12"
                                FontWeight="SemiBold"
@@ -699,6 +717,128 @@
                                     Click="DiscardEditsButton_Click" />
                         </Grid>
                     </StackPanel>
+                </StackPanel>
+            </Expander>
+
+            <!-- ===============================================================
+                 5B. PARAMETRIC FEATURE TREE & EDITOR (Phase 2 Feature Graph)
+                 =============================================================== -->
+            <Expander Style="{StaticResource DsSectionExpanderStyle}"
+                      IsExpanded="{Binding IsFeatureGraphSectionExpanded, Mode=TwoWay}"
+                      Visibility="{Binding HasFeatureGraph, Converter={StaticResource BoolToVisibility}}">
+                <Expander.Header>
+                    <StackPanel Orientation="Horizontal">
+                        <Path Width="14" Height="14" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center"
+                              Stroke="{StaticResource DsSectionHeadingBrush}" StrokeThickness="1.7"
+                              Data="M 2 2 L 12 2 L 12 5 L 2 5 Z M 2 7 L 9 7 L 9 10 L 2 10 Z M 2 12 L 12 12" />
+                        <TextBlock Text="Parametric Feature Tree &amp; Editor" Style="{StaticResource SectionHeaderStyle}" />
+                    </StackPanel>
+                </Expander.Header>
+                <StackPanel>
+                    <TextBlock Text="{Binding FeatureEditor.ExecutionOrderSummary, StringFormat='Execution Order: {0}'}"
+                               Style="{StaticResource SupportingTextStyle}"
+                               TextWrapping="Wrap"
+                               Margin="0,0,0,4" />
+                    <TextBlock Text="{Binding FeatureEditor.OutputBodiesSummary, StringFormat='Output Bodies: {0}'}"
+                               Style="{StaticResource SupportingTextStyle}"
+                               Margin="0,0,0,8" />
+
+                    <TextBlock Text="Feature Sequence (Select node to inspect or edit parameters)"
+                               Style="{StaticResource FieldLabelStyle}"
+                               Margin="0,0,0,4" />
+                    <ListBox ItemsSource="{Binding FeatureEditor.FeatureNodes}"
+                             SelectedItem="{Binding FeatureEditor.SelectedFeature, Mode=TwoWay}"
+                             MaxHeight="155"
+                             Margin="0,0,0,8">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Border Style="{StaticResource RevisionItemCardStyle}">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding HeaderLabel}"
+                                                   FontSize="12"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{StaticResource DsSectionHeadingBrush}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding DependenciesSummary}"
+                                                   FontSize="11"
+                                                   Foreground="{StaticResource DsMutedTextBrush}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+
+                    <StackPanel Visibility="{Binding FeatureEditor.HasSelectedFeature, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Text="{Binding FeatureEditor.SelectedFeature.DisplayName, StringFormat='Selected Feature Parameters ({0})'}"
+                                   FontSize="12"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource DsPrimaryTextBrush}"
+                                   Margin="0,0,0,6" />
+                        <ItemsControl ItemsSource="{Binding FeatureEditor.SelectedFeature.Parameters}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="0,0,0,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="108" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="32" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0"
+                                                   Text="{Binding Name}"
+                                                   Style="{StaticResource FieldLabelStyle}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                        <TextBox Grid.Column="1"
+                                                 Style="{StaticResource ParamTextBoxStyle}"
+                                                 IsEnabled="{Binding IsEditable}"
+                                                 Text="{Binding ValueText, UpdateSourceTrigger=PropertyChanged}" />
+                                        <TextBlock Grid.Column="2"
+                                                   Text="{Binding UnitLabel}"
+                                                   Style="{StaticResource UnitLabelStyle}"
+                                                   Margin="8,0,0,0" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+
+                    <Grid Margin="0,6,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="8" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Button x:Name="ExecuteFeaturesButton"
+                                Grid.Column="0"
+                                Content="Validate &amp; Regenerate Feature CAD"
+                                Style="{StaticResource DsPrimaryButtonStyle}"
+                                ToolTip="Validate updated feature graph and execute native AutoCAD feature sequence atomically."
+                                IsEnabled="{Binding CanExecuteFeatureGraph}"
+                                Click="ExecuteFeaturesButton_Click" />
+                        <Button x:Name="DiscardFeatureEditsButton"
+                                Grid.Column="2"
+                                Content="Discard"
+                                Style="{StaticResource DsSecondaryButtonStyle}"
+                                Height="36"
+                                ToolTip="Discard unsaved feature parameter draft edits."
+                                IsEnabled="{Binding FeatureEditor.HasPendingEdits}"
+                                Click="DiscardFeatureEditsButton_Click" />
+                    </Grid>
+
+                    <Border Style="{StaticResource InfoBannerStyle}" Margin="0,4,0,0">
+                        <StackPanel>
+                            <TextBlock Text="{Binding FeatureEditor.NativeDiagnosticsSummary}"
+                                       FontSize="11.5"
+                                       Foreground="{StaticResource DsPrimaryTextBrush}"
+                                       TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding FeatureAnalysisSummary}"
+                                       FontSize="11"
+                                       Foreground="{StaticResource DsSecondaryTextBrush}"
+                                       TextWrapping="Wrap"
+                                       Margin="0,3,0,0"
+                                       Visibility="{Binding HasFeatureAnalysisSummary, Converter={StaticResource BoolToVisibility}}" />
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
             </Expander>
 

@@ -644,7 +644,7 @@ public sealed class CadGenerationService : ICadGenerationService
         }
     }
 
-    private static double GetSolidExtentZ(Solid3d solid)
+    internal static double GetSolidExtentZ(Solid3d solid)
     {
         try
         {
@@ -657,7 +657,7 @@ public sealed class CadGenerationService : ICadGenerationService
         }
     }
 
-    private static void ApplyExplicitPlacement(Solid3d solid, PlacementTransform placement)
+    internal static void ApplyExplicitPlacement(Solid3d solid, PlacementTransform placement)
     {
         if (Math.Abs(placement.RotationZDegrees) > GeometryLimits.ToleranceMm)
         {
@@ -676,7 +676,7 @@ public sealed class CadGenerationService : ICadGenerationService
         }
     }
 
-    private static void AttachMetadataXData(
+    internal static void AttachMetadataXData(
         Database db,
         Transaction tr,
         Entity entity,
@@ -778,7 +778,7 @@ public sealed class CadGenerationService : ICadGenerationService
         }
     }
 
-    private static bool TryReadMetadataXData(
+    internal static bool TryReadMetadataXData(
         Entity entity,
         out double recordedVolume,
         out Point3D canonicalCentroid,

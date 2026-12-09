@@ -4,6 +4,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.schemas.design import DesignSpecification
+from app.schemas.features import FeatureDesignSpecification
 
 
 class TextGenerationRequest(BaseModel):
@@ -90,7 +91,7 @@ class HistoryCreateRequest(BaseModel):
     description: str = Field(default="", max_length=1000)
     source_type: str = Field(default="text", max_length=64)
     original_prompt: str = Field(default="", max_length=4000)
-    specification: DesignSpecification
+    specification: DesignSpecification | FeatureDesignSpecification
     modification_instruction: str | None = Field(default=None, max_length=2000)
     provider_name: str = Field(default="unknown", max_length=64)
     model_name: str = Field(default="", max_length=128)
@@ -139,8 +140,66 @@ class ReportRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    specification: DesignSpecification | None = None
+    specification: DesignSpecification | FeatureDesignSpecification | None = None
     design_id: str | None = Field(default=None, max_length=128)
     revision_id: str | None = Field(default=None, max_length=128)
     format: Literal["json", "text"] = "json"
     include_history: bool = True
+
+
+class FeaturePlanRequest(BaseModel):
+    """Request payload for Phase 2 feature-based CAD planning (`POST /features/plan`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    prompt: str = Field(..., min_length=1, max_length=4000)
+    mode: Literal["legacy", "feature_graph", "auto"] = "auto"
+    design_id: str | None = Field(default=None, max_length=128)
+    name: str | None = Field(default=None, max_length=200)
+    operation_id: str | None = Field(default=None, max_length=128)
+    expected_revision: int | None = Field(default=None, ge=0)
+
+    @field_validator("prompt")
+    @classmethod
+    def _strip_prompt(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Prompt must not be empty or whitespace only.")
+        return cleaned
+
+
+class FeatureValidateRequest(BaseModel):
+    """Request payload for deterministic feature-graph validation (`POST /features/validate`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    specification: FeatureDesignSpecification
+
+
+class FeatureModifyRequest(BaseModel):
+    """Request payload for contextual feature-graph modification (`POST /features/modify`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    specification: FeatureDesignSpecification
+    instruction: str = Field(..., min_length=1, max_length=2000)
+    design_id: str | None = Field(default=None, max_length=128)
+    expected_revision: int | None = Field(default=None, ge=0)
+    operation_id: str | None = Field(default=None, max_length=128)
+
+    @field_validator("instruction")
+    @classmethod
+    def _strip_instruction(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Modification instruction must not be empty.")
+        return cleaned
+
+
+class FeatureAnalyzeRequest(BaseModel):
+    """Request payload for feature-graph engineering analysis (`POST /features/analyze`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    specification: FeatureDesignSpecification
+    measured_volume_mm3: float | None = Field(default=None, ge=0)

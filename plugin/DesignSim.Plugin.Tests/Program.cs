@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
+using DesignSim.Core.Features;
 using DesignSim.Core.Models;
 using DesignSim.Plugin.Services;
 using DesignSim.Plugin.ViewModels;
@@ -1863,6 +1864,145 @@ async Task<int> RunAsync()
             manifestExists && dllsPresent && noTestBins && noAutocadSdk && noDevPathsInConfig && hashesMatch);
     }
 
+    // -----------------------------------------------------------------------
+    // PHASE 2 FEATURE ENGINE & UI TESTS
+    // -----------------------------------------------------------------------
+    {
+        var featureCad = new FakeCadService();
+        var docCtx = new FakeDocumentContextProvider("doc-p2-A", "FeaturePartA.dwg");
+
+        string planHexJson = """
+        {
+          "representation": "feature_graph",
+          "schema_version": "2.0",
+          "status": "ready",
+          "design_id": "doc-p2-A-hex",
+          "revision": 0,
+          "revision_id": "rev-p2-1",
+          "execution_order": ["hex_profile", "hex_body", "center_bore"],
+          "feature_specification": {
+            "schema_version": "2.0",
+            "representation": "feature_graph",
+            "status": "ready",
+            "name": "M10 Hex Nut Blank",
+            "units": "mm",
+            "material": "steel",
+            "parameters": { "across_flats": 17.0, "thickness": 8.0, "hole_diameter": 10.0 },
+            "features": [
+              { "id": "hex_profile", "name": "Hex Profile", "type": "polygon_profile", "parameters": { "sides": 6, "across_flats": 17.0 } },
+              { "id": "hex_body", "name": "Hex Body", "type": "extrude", "inputs": { "profile": "hex_profile" }, "parameters": { "distance": 8.0 } },
+              { "id": "center_bore", "name": "Core Bore", "type": "hole", "inputs": { "body": "hex_body" }, "parameters": { "center": [0,0,0], "diameter": 10.0, "through_all": true } }
+            ],
+            "output_bodies": ["center_bore"]
+          },
+          "clarification_questions": [],
+          "warnings": [],
+          "errors": []
+        }
+        """;
+
+        string validateOkJson = """
+        {
+          "valid": true,
+          "errors": [],
+          "warnings": [],
+          "execution_order": ["hex_profile", "hex_body", "center_bore"],
+          "specification": {
+            "schema_version": "2.0",
+            "representation": "feature_graph",
+            "status": "ready",
+            "name": "M10 Hex Nut Blank",
+            "units": "mm",
+            "material": "steel",
+            "parameters": { "across_flats": 17.0, "thickness": 10.0, "hole_diameter": 10.0 },
+            "features": [
+              { "id": "hex_profile", "name": "Hex Profile", "type": "polygon_profile", "parameters": { "sides": 6, "across_flats": 17.0 } },
+              { "id": "hex_body", "name": "Hex Body", "type": "extrude", "inputs": { "profile": "hex_profile" }, "parameters": { "distance": 10.0 } },
+              { "id": "center_bore", "name": "Core Bore", "type": "hole", "inputs": { "body": "hex_body" }, "parameters": { "center": [0,0,0], "diameter": 10.0, "through_all": true } }
+            ],
+            "output_bodies": ["center_bore"]
+          }
+        }
+        """;
+
+        string analyzeOkJson = """
+        {
+          "valid": true,
+          "representation": "feature_graph",
+          "units": "mm",
+          "material": "steel",
+          "material_density_kg_m3": 7850.0,
+          "net_volume_mm3": 1373.9328,
+          "volume_source": "native_cad",
+          "volume_cm3": 1.3739,
+          "estimated_mass_grams": 10.7854,
+          "estimated_mass_kg": 0.01079,
+          "feature_count": 3,
+          "output_bodies": ["center_bore"],
+          "warnings": [],
+          "assumptions": []
+        }
+        """;
+
+        string confirmJson = """
+        {
+          "idempotent_replay": false,
+          "design": { "design_id": "doc-p2-A-hex", "current_revision_number": 1, "status": "cad_confirmed" },
+          "revision": { "revision_id": "rev-p2-1", "revision_number": 1, "revision_status": "cad_confirmed" }
+        }
+        """;
+
+        var handler = new StubHttpHandler(req =>
+        {
+            string path = req.RequestUri?.AbsolutePath ?? "";
+            if (path.EndsWith("/health")) return JsonResp(HttpStatusCode.OK, """{"status":"ok","service":"DesignSim AI","version":"2.0.0","ai_provider":"ollama","provider_available":true,"database_connected":true,"database_schema_version":2}""");
+            if (path.EndsWith("/features/plan")) return JsonResp(HttpStatusCode.OK, planHexJson);
+            if (path.EndsWith("/features/validate")) return JsonResp(HttpStatusCode.OK, validateOkJson);
+            if (path.EndsWith("/features/analyze")) return JsonResp(HttpStatusCode.OK, analyzeOkJson);
+            if (path.Contains("/confirm")) return JsonResp(HttpStatusCode.OK, confirmJson);
+            return JsonResp(HttpStatusCode.NotFound, """{"detail":"not found"}""");
+        });
+
+        using var api = new ApiClient("http://127.0.0.1:8000", handler);
+        using var vm = new MainViewModel(api, featureCad, docCtx);
+        vm.PromptText = "Create an unthreaded M10 hex nut blank across flats 17 mm, thickness 8 mm, bore 10 mm in steel.";
+        vm.SelectedGenerationMode = "auto";
+        await vm.GenerateCadAsync();
+
+        Assert("Phase 2 Auto-Route -> Feature Graph Tree + Native Execution + Provenance Summary",
+            vm.HasFeatureGraph &&
+            vm.FeatureEditor.FeatureNodes.Count == 3 &&
+            featureCad.FeatureCallCount == 1 &&
+            vm.DesignRevision == 1 &&
+            vm.CurrentState == SidebarState.CadGeneratedSuccessfully &&
+            vm.FeatureAnalysisSummary.Contains("1373.93 mm^3 (native_cad)") &&
+            vm.IsFeatureGraphSectionExpanded);
+
+        // Edit a feature parameter in FeatureEditor, then Discard preserves original value cleanly
+        var extrudeNode = vm.FeatureEditor.FeatureNodes[1];
+        extrudeNode.Parameters[0].ValueText = "10";
+        Assert("Phase 2 FeatureEditor tracks pending edits", vm.FeatureEditor.HasPendingEdits);
+        vm.DiscardFeatureEdits();
+        Assert("Phase 2 DiscardFeatureEdits restores committed parameter cleanly",
+            !vm.FeatureEditor.HasPendingEdits && vm.FeatureEditor.FeatureNodes[1].Parameters[0].ValueText == "8");
+
+        // Switch to Drawing B -> Drawing B starts isolated without A's feature tree; switch back to A -> restores A's feature tree
+        docCtx.SwitchTo("doc-p2-B", "FeaturePartB.dwg");
+        Assert("Phase 2 Document Switch B isolates empty FeatureEditor", !vm.HasFeatureGraph);
+        docCtx.SwitchTo("doc-p2-A", "FeaturePartA.dwg");
+        Assert("Phase 2 Document Switch A restores 3-node FeatureEditor",
+            vm.HasFeatureGraph && vm.FeatureEditor.FeatureNodes.Count == 3);
+
+        // Native CAD failure triggers rollback preservation & keeps ErrorOccurred cleanly
+        vm.FeatureEditor.FeatureNodes[1].Parameters[0].ValueText = "10";
+        featureCad.SimulateFeatureFailureNextCall = true;
+        await vm.ValidateAndExecuteFeaturesAsync();
+        Assert("Phase 2 Native Failure Rollback updates ErrorBanner without advancing Revision",
+            vm.CurrentState == SidebarState.ErrorOccurred &&
+            vm.DesignRevision == 1 &&
+            vm.ErrorBannerTitle.Contains("Rolled Back"));
+    }
+
     Console.WriteLine($"\nSummary: {passed} passed, {failed} failed.");
     return failed == 0 ? 0 : 1;
 }
@@ -1910,6 +2050,52 @@ sealed class FakeCadService : ICadIntegrationService
     public bool LastIsRestoration { get; private set; }
     public bool SimulatePreviousEntityDeletedNextCall { get; set; }
     public bool SimulateFailureNextCall { get; set; }
+    public bool SimulateFeatureFailureNextCall { get; set; }
+    public int FeatureCallCount { get; private set; }
+
+    public FeatureExecutionResult ExecuteFeatureGraph(
+        FeatureDesignSpecification specification,
+        string? expectedDocumentKey,
+        string? previousEntityId,
+        int revision,
+        string? designId)
+    {
+        FeatureCallCount++;
+        if (SimulateFeatureFailureNextCall)
+        {
+            SimulateFeatureFailureNextCall = false;
+            return new FeatureExecutionResult
+            {
+                Status = "error",
+                Succeeded = false,
+                FailedFeatureId = specification.Features.LastOrDefault()?.Id,
+                ErrorCode = "CAD_OPERATION_FAILED",
+                Message = "Simulated native feature failure; existing geometry preserved via rollback."
+            };
+        }
+
+        string entId = $"({++_nextId})";
+        var diags = specification.Features.Select(f => new FeatureStepDiagnostic
+        {
+            FeatureId = f.Id,
+            FeatureType = f.Type,
+            Status = "succeeded",
+            OutputKind = "solid",
+            DurationMs = 1.2
+        }).ToList();
+
+        return new FeatureExecutionResult
+        {
+            Status = "succeeded",
+            Succeeded = true,
+            PrimaryEntityId = entId,
+            OutputEntityIds = new List<string> { entId },
+            MeasuredVolumeMm3 = 1373.9328,
+            VolumeSource = "native_cad",
+            Message = $"Mock executed {diags.Count} feature(s).",
+            StepDiagnostics = diags
+        };
+    }
 
     public CadGenerationOutcome GenerateGeometry(DesignSpecification specification) =>
         ExecuteRevisionGeometry(specification, expectedDocumentKey: null, previousEntityId: null, revision: 1, designId: null, isRestoration: false);

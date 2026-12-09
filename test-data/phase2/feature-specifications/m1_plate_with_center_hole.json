@@ -1,0 +1,45 @@
+{
+  "schema_version": "2.0",
+  "representation": "feature_graph",
+  "status": "ready",
+  "name": "M1 Rectangular Plate with Center Hole",
+  "units": "mm",
+  "material": "aluminium",
+  "parameters": {
+    "length": 100.0,
+    "width": 50.0,
+    "thickness": 5.0,
+    "hole_diameter": 10.0
+  },
+  "features": [
+    {
+      "id": "profile_001",
+      "name": "Plate Boundary",
+      "type": "rectangle_profile",
+      "parameters": {
+        "origin": [0.0, 0.0],
+        "length": {"parameter_ref": "length"},
+        "width": {"parameter_ref": "width"}
+      }
+    },
+    {
+      "id": "extrude_001",
+      "name": "Plate Solid",
+      "type": "extrude",
+      "inputs": {"profile": "profile_001"},
+      "parameters": {"distance": {"parameter_ref": "thickness"}}
+    },
+    {
+      "id": "hole_001",
+      "name": "Center Through-Hole",
+      "type": "hole",
+      "inputs": {"body": "extrude_001"},
+      "parameters": {
+        "center": [50.0, 25.0, 0.0],
+        "diameter": {"parameter_ref": "hole_diameter"},
+        "through_all": true
+      }
+    }
+  ],
+  "output_bodies": ["hole_001"]
+}

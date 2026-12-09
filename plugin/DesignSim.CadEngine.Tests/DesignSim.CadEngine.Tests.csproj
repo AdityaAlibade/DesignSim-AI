@@ -30,5 +30,8 @@
     <Compile Include="..\DesignSim.CadEngine\Utilities\PlacementValidator.cs" Link="Engine\PlacementValidator.cs" />
     <Compile Include="..\DesignSim.CadEngine\Services\CadSpecificationMapper.cs" Link="Engine\CadSpecificationMapper.cs" />
     <Compile Include="..\DesignSim.CadEngine\Validation\GeometryValidationService.cs" Link="Engine\GeometryValidationService.cs" />
+    <Compile Include="..\DesignSim.CadEngine\Features\FeatureResourceLimits.cs" Link="Engine\FeatureResourceLimits.cs" />
+    <Compile Include="..\DesignSim.CadEngine\Features\FeatureParameterResolver.cs" Link="Engine\FeatureParameterResolver.cs" />
+    <Compile Include="..\DesignSim.CadEngine\Features\FeatureDependencyResolver.cs" Link="Engine\FeatureDependencyResolver.cs" />
   </ItemGroup>
 </Project>

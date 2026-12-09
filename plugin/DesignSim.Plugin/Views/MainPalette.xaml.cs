@@ -113,7 +113,14 @@ public partial class MainPalette : UserControl
 
     private async void ApplyModificationButton_Click(object sender, RoutedEventArgs e)
     {
-        await ViewModel.ApplyModificationAsync();
+        if (ViewModel.HasFeatureGraph && ViewModel.CurrentValidatedSpecification is null)
+        {
+            await ViewModel.ApplyFeatureModificationAsync();
+        }
+        else
+        {
+            await ViewModel.ApplyModificationAsync();
+        }
     }
 
     private async void UndoModificationButton_Click(object sender, RoutedEventArgs e)
@@ -251,6 +258,16 @@ public partial class MainPalette : UserControl
     private async void LoadHistoryDesignButton_Click(object sender, RoutedEventArgs e)
     {
         await ViewModel.LoadSelectedBackendDesignAsync();
+    }
+
+    private async void ExecuteFeaturesButton_Click(object sender, RoutedEventArgs e)
+    {
+        await ViewModel.ValidateAndExecuteFeaturesAsync();
+    }
+
+    private void DiscardFeatureEditsButton_Click(object sender, RoutedEventArgs e)
+    {
+        ViewModel.DiscardFeatureEdits();
     }
 
     private async void RetryHealthButton_Click(object sender, RoutedEventArgs e)

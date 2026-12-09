@@ -1,0 +1,32 @@
+{
+  "schema_version": "2.0",
+  "representation": "feature_graph",
+  "status": "ready",
+  "name": "Consumed Body Reuse Invalid Test",
+  "units": "mm",
+  "material": "steel",
+  "features": [
+    {
+      "id": "b1",
+      "type": "box_solid",
+      "parameters": {"length": 40, "width": 40, "height": 10}
+    },
+    {
+      "id": "b2",
+      "type": "cylinder_solid",
+      "parameters": {"center": [20, 20, 0], "diameter": 10, "height": 10}
+    },
+    {
+      "id": "cut1",
+      "type": "boolean_subtract",
+      "inputs": {"target": "b1", "tools": ["b2"]}
+    },
+    {
+      "id": "reused",
+      "type": "hole",
+      "inputs": {"body": "b1"},
+      "parameters": {"center": [10, 10, 0], "diameter": 5, "through_all": true}
+    }
+  ],
+  "output_bodies": ["cut1", "reused"]
+}

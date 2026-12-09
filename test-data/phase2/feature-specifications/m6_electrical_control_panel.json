@@ -1,0 +1,59 @@
+{
+  "schema_version": "2.0",
+  "representation": "feature_graph",
+  "status": "ready",
+  "name": "M6 Electrical Control Panel",
+  "units": "mm",
+  "material": "steel",
+  "parameters": {
+    "length": 200.0,
+    "width": 150.0,
+    "thickness": 4.0,
+    "hole_diameter": 6.0,
+    "edge_offset": 10.0
+  },
+  "features": [
+    {
+      "id": "panel_profile",
+      "type": "rectangle_profile",
+      "parameters": {"origin": [0.0, 0.0], "length": {"parameter_ref": "length"}, "width": {"parameter_ref": "width"}}
+    },
+    {
+      "id": "panel_base",
+      "type": "extrude",
+      "inputs": {"profile": "panel_profile"},
+      "parameters": {"distance": {"parameter_ref": "thickness"}}
+    },
+    {
+      "id": "corner_holes",
+      "type": "hole_pattern",
+      "inputs": {"body": "panel_base"},
+      "parameters": {"layout": "four_corners", "diameter": {"parameter_ref": "hole_diameter"}, "edge_offset": {"parameter_ref": "edge_offset"}}
+    },
+    {
+      "id": "display_cutout",
+      "type": "rectangular_cutout",
+      "inputs": {"body": "corner_holes"},
+      "parameters": {"origin": [30.0, 55.0], "width": 60.0, "height": 40.0, "through_all": true}
+    },
+    {
+      "id": "vent_slot_1",
+      "type": "slot",
+      "inputs": {"body": "display_cutout"},
+      "parameters": {"origin": [125.0, 40.0], "length": 40.0, "width": 8.0, "axis": "x", "through_all": true}
+    },
+    {
+      "id": "vent_slot_2",
+      "type": "slot",
+      "inputs": {"body": "vent_slot_1"},
+      "parameters": {"origin": [125.0, 66.0], "length": 40.0, "width": 8.0, "axis": "x", "through_all": true}
+    },
+    {
+      "id": "vent_slot_3",
+      "type": "slot",
+      "inputs": {"body": "vent_slot_2"},
+      "parameters": {"origin": [125.0, 92.0], "length": 40.0, "width": 8.0, "axis": "x", "through_all": true}
+    }
+  ],
+  "output_bodies": ["vent_slot_3"]
+}

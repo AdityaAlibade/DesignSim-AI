@@ -66,7 +66,7 @@ _UNSUPPORTED_FEATURE_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bcounters(?:unk|ink)\b", re.IGNORECASE), "Countersunk holes are not yet supported (only plain cylindrical through-holes)."),
     (re.compile(r"\bcounterbor(?:e|ed)\b", re.IGNORECASE), "Counterbored holes are not yet supported (only plain cylindrical through-holes)."),
     (re.compile(r"\bhollow\s+(?:pipe|tube)\b", re.IGNORECASE), "Hollow pipes/tubes cannot be mapped to a solid cylinder."),
-    (re.compile(r"\b(?:gear|gears|gear\s+mechanism|spur\s+gear|helical\s+gear|turbine|threaded|threads|screw\s+thread|knurl|chamfer|fillet)\b", re.IGNORECASE), "Complex mechanical features such as gears, threads, fillets, or chamfers are unsupported by current geometry builders."),
+    (re.compile(r"\b(?:gear|gears|gear\s+mechanism|spur\s+gear|helical\s+gear|turbine|ball\s+bearings?|bearings?|camshaft|automobile\s+engine|lofted|threaded|threads|screw\s+thread|knurl|chamfer|fillet)\b", re.IGNORECASE), "Complex mechanical features such as gears, bearings, engines, threads, fillets, or chamfers are unsupported by current geometry builders."),
 ]
 
 _VAGUE_COMPARATIVE_PATTERN = re.compile(
