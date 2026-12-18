@@ -20,26 +20,16 @@ internal sealed class BooleanFeatureOperation : IFeatureOperation
 
     public string Execute(FeatureDefinition feature, FeatureExecutionContext ctx)
     {
-        string? targetId = FeatureParameterResolver.GetInputId(feature, "target")
-            ?? FeatureParameterResolver.GetInputId(feature, "body")
-            ?? FeatureParameterResolver.GetInputIdList(feature, "bodies").FirstOrDefault()
-            ?? throw new InvalidOperationException($"Boolean feature '{feature.Id}' missing 'target' or 'bodies' input.");
-
-        List<string> tools = FeatureParameterResolver.GetInputIdList(feature, "tools");
-        string? singleTool = FeatureParameterResolver.GetInputId(feature, "tool");
-        if (!string.IsNullOrWhiteSpace(singleTool)) tools.Add(singleTool);
-        if (tools.Count == 0)
+        var (targetId, resolvedTools) = FeatureParameterResolver.ResolveBooleanInputs(feature);
+        if (string.IsNullOrWhiteSpace(targetId))
         {
-            List<string> bodyList = FeatureParameterResolver.GetInputIdList(feature, "bodies");
-            if (bodyList.Count > 1)
-            {
-                tools.AddRange(bodyList.Skip(1));
-            }
+            throw new InvalidOperationException($"Boolean feature '{feature.Id}' missing 'target' or 'bodies' input.");
         }
 
+        List<string> tools = resolvedTools.Distinct(StringComparer.Ordinal).ToList();
         if (tools.Count == 0)
         {
-            throw new InvalidOperationException($"Boolean feature '{feature.Id}' requires at least one tool body.");
+            throw new InvalidOperationException($"Boolean feature '{feature.Id}' requires at least one tool/cutter body.");
         }
 
         Solid3d target = ctx.GetRequiredBody(targetId, feature.Id);
@@ -220,7 +210,8 @@ internal sealed class HolePatternFeatureOperation : IFeatureOperation
         Extents3d bounds = body.GeometricExtents;
         var centers = new List<(double X, double Y)>();
 
-        string layout = (FeatureParameterResolver.GetOptionalString(feature, "layout", "explicit_centers") ?? "explicit_centers").ToLowerInvariant();
+        string layout = (FeatureParameterResolver.GetOptionalString(feature, "layout")
+            ?? (feature.Parameters.ContainsKey("centers") ? "explicit_centers" : "four_corners")).Trim().ToLowerInvariant();
         if (layout == "four_corners")
         {
             double edgeOffset = ProfileBuilder.RequirePositive(feature, "edge_offset", ctx);

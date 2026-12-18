@@ -262,48 +262,140 @@ def _parse_spur_gear(text: str, lower: str, mat: str) -> tuple[FeatureDesignSpec
 
 
 def _parse_bearing_housing(text: str, lower: str, mat: str) -> tuple[FeatureDesignSpecification, dict[str, Any]]:
+    # Flexible base dimensions extraction ("base plate of length...", "mounting base of length...", "base length L, width W and thickness T", or LxWxT)
     base_m = re.search(
-        rf"base\s*plate\s*(?:of\s*)?length\s*{_NUM_UNIT}\s*,\s*width\s*{_NUM_UNIT}\s*(?:,|and)\s*thickness\s*{_NUM_UNIT}",
+        rf"(?:(?:rectangular\s+)?(?:mounting\s+)?base(?:\s+plate)?\s*(?:of\s*|with\s*)?length\s*|base\s+length\s*)"
+        rf"{_NUM_UNIT}\s*,\s*width\s*{_NUM_UNIT}\s*(?:,|and)\s*thickness\s*{_NUM_UNIT}",
         lower,
     )
+    if not base_m:
+        base_m = re.search(
+            rf"(?:rectangular\s+)?(?:mounting\s+)?base(?:\s+plate)?\s*(?:of\s*)?{_NUM_UNIT}\s*(?:[x×]|\bby\b)\s*{_NUM_UNIT}\s*(?:[x×]|\bby\b)\s*{_NUM_UNIT}",
+            lower,
+        )
+
     up_m = re.search(
         rf"upright\s*housing\s*body\s*(?:of\s*)?width\s*{_NUM_UNIT}\s*,\s*depth\s*{_NUM_UNIT}\s*(?:,|and)\s*height\s*{_NUM_UNIT}",
         lower,
     )
-    bore_d_m = re.search(rf"through[- ]bore\s*(?:of\s*)?(?:diameter\s*)?{_NUM_UNIT}", lower)
-    bore_clause = lower[bore_d_m.start():] if bore_d_m else lower
-    bore_z_m = re.search(rf"(\d+(?:\.\d+)?)\s*(mm|cm|m|in)?\s*above\s*(?:the\s*)?(?:top\s+surface\s+of\s+(?:the\s+)?)?base", bore_clause)
 
-    if not (base_m and up_m and bore_d_m and bore_z_m):
+    cyl_od_m = re.search(rf"(?:cylindrical\s+housing|housing)\s*(?:with\s*)?outer\s*diameter\s*(?:of\s*)?{_NUM_UNIT}", lower)
+    ax_depth_m = re.search(rf"(?:axial\s+depth|housing\s+depth)\s*(?:of\s*)?{_NUM_UNIT}", lower)
+
+    bore_d_m = (
+        re.search(rf"through[- ]bore\s*(?:of\s*)?(?:diameter\s*)?{_NUM_UNIT}", lower)
+        or re.search(rf"(?:bearing\s+)?bore\s*diameter\s*(?:of\s*)?{_NUM_UNIT}", lower)
+    )
+    bore_clause = lower[bore_d_m.start():] if bore_d_m else lower
+    bore_z_m = re.search(
+        rf"(?:bearing\s+bore|bore|center(?:ed)?)\b[^.;\n]*?(\d+(?:\.\d+)?)\s*(mm|cm|m|in)?\s*above\s*(?:the\s*)?(?:(bottom|top(?:\s+surface)?)\s+of\s+(?:the\s+)?)?base",
+        bore_clause,
+    )
+    if not bore_z_m:
+        bore_z_m = re.search(
+            rf"(\d+(?:\.\d+)?)\s*(mm|cm|m|in)?\s*above\s*(?:the\s*)?(?:(bottom|top(?:\s+surface)?)\s+of\s+(?:the\s+)?)?base",
+            bore_clause,
+        )
+
+    # Early geometric conflict check: bore >= housing outer diameter (even if secondary center height wasn't provided)
+    if cyl_od_m and bore_d_m:
+        od_chk = _to_mm(cyl_od_m.group(1), cyl_od_m.group(2))
+        bd_chk = _to_mm(bore_d_m.group(1), bore_d_m.group(2))
+        if bd_chk >= od_chk:
+            return _invalid_early(
+                "Bearing Housing",
+                mat,
+                [f"Invalid bearing housing dimensions: bore diameter ({bd_chk:g} mm) cannot equal or exceed housing outer diameter ({od_chk:g} mm)."],
+                "bearing_housing",
+            )
+
+    has_cyl_body = bool(cyl_od_m and ax_depth_m)
+    has_rect_body = bool(up_m)
+    missing: list[str] = []
+    if not base_m:
+        missing.extend(["base_length", "base_width", "base_thickness"])
+    if not (has_cyl_body or has_rect_body):
+        if cyl_od_m and not ax_depth_m:
+            missing.append("housing_axial_depth")
+        elif ax_depth_m and not cyl_od_m:
+            missing.append("housing_outer_diameter")
+        else:
+            missing.append("housing_dimensions")
+    if not bore_d_m:
+        missing.append("bore_diameter")
+    if not bore_z_m:
+        missing.append("bore_center_height")
+
+    if missing:
         return _clarify_early(
             "Bearing Housing",
             mat,
-            ["base_dimensions", "housing_dimensions", "bore_diameter", "bore_center_height"],
-            ["Please specify base plate, upright body, bearing bore diameter/center height, and mounting hole specifications (mm)."],
+            missing,
+            [
+                f"Please specify the missing bearing housing parameter(s) (mm): {', '.join(missing)}.",
+            ],
             "bearing_housing",
         )
 
-    m_holes_d = re.search(rf"mounting\s+holes\s*(?:of\s*)?(?:diameter\s*)?{_NUM_UNIT}", lower)
+    m_holes_d = (
+        re.search(rf"mounting\s+(?:through[-\s]*)?holes?\s*(?:of\s*)?(?:diameter\s*)?{_NUM_UNIT}", lower)
+        or re.search(rf"diameter\s*{_NUM_UNIT}\s*(?:vertical\s+)?mounting\s+(?:through[-\s]*)?holes?", lower)
+    )
     m_hole_coords = re.findall(r"\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)", lower)
+
+    # Check if user explicitly requested mounting holes with count mismatch or missing diameter
+    word_map = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6}
+    m_hcnt = re.search(r"\b(\d+|one|two|three|four|five|six)\s+(?:vertical\s+)?mounting\s+(?:through[-\s]*)?holes?", lower)
+    if m_hcnt:
+        tok = m_hcnt.group(1).lower()
+        req_cnt = word_map[tok] if tok in word_map else int(tok)
+        if not m_holes_d or len(m_hole_coords) != req_cnt:
+            hole_missing: list[str] = []
+            if not m_holes_d:
+                hole_missing.append("mounting_hole_diameter")
+            if len(m_hole_coords) != req_cnt:
+                hole_missing.append("mounting_hole_centers")
+            return _clarify_early(
+                "Bearing Housing",
+                mat,
+                hole_missing,
+                [f"Expected mounting hole diameter and {req_cnt} (X, Y) coordinates on the base plate (found {len(m_hole_coords)})."],
+                "bearing_housing",
+            )
+
     fillet_m = re.search(rf"(-?\d+(?:\.\d+)?)\s*(mm|cm|m|in)?\s*fillet", lower)
+    axis_m = re.search(r"(?:bore|axis)[^.;\n]*?\balong\s+(?:the\s+)?([xyz])\b", lower)
+    bore_axis = axis_m.group(1).lower() if axis_m else "y"
+    height_ref_txt = (bore_z_m.group(3) or "").lower() if bore_z_m.lastindex and bore_z_m.lastindex >= 3 else ""
+    bore_height_ref = "base_bottom" if "bottom" in height_ref_txt else "base_top"
+
+    housing_kwargs: dict[str, Any] = {
+        "base_length": _to_mm(base_m.group(1), base_m.group(2)),
+        "base_width": _to_mm(base_m.group(3), base_m.group(4)),
+        "base_thickness": _to_mm(base_m.group(5), base_m.group(6)),
+        "bore_diameter": _to_mm(bore_d_m.group(1), bore_d_m.group(2)),
+        "bore_center_z_above_base": _to_mm(bore_z_m.group(1), bore_z_m.group(2)),
+        "bore_axis": bore_axis,
+        "bore_height_reference": bore_height_ref,
+        "mounting_hole_diameter": _to_mm(m_holes_d.group(1), m_holes_d.group(2)) if m_holes_d else None,
+        "mounting_hole_centers": [[float(x), float(y)] for x, y in m_hole_coords] if len(m_hole_coords) >= 1 else [],
+        "fillet_radius": _to_mm(fillet_m.group(1), fillet_m.group(2)) if fillet_m else None,
+    }
+    if has_cyl_body:
+        housing_kwargs["housing_shape"] = "cylindrical"
+        housing_kwargs["housing_outer_diameter"] = _to_mm(cyl_od_m.group(1), cyl_od_m.group(2))
+        housing_kwargs["housing_axial_depth"] = _to_mm(ax_depth_m.group(1), ax_depth_m.group(2))
+    else:
+        housing_kwargs["housing_shape"] = "rectangular"
+        housing_kwargs["housing_width"] = _to_mm(up_m.group(1), up_m.group(2))
+        housing_kwargs["housing_depth"] = _to_mm(up_m.group(3), up_m.group(4))
+        housing_kwargs["housing_height"] = _to_mm(up_m.group(5), up_m.group(6))
 
     compact = CompactMechanicalSpecification(
         component_type="bearing_housing",
         name="Bearing Housing",
         material=mat,
-        bearing_housing=MechanicalHousingSpec(
-            base_length=_to_mm(base_m.group(1), base_m.group(2)),
-            base_width=_to_mm(base_m.group(3), base_m.group(4)),
-            base_thickness=_to_mm(base_m.group(5), base_m.group(6)),
-            housing_width=_to_mm(up_m.group(1), up_m.group(2)),
-            housing_depth=_to_mm(up_m.group(3), up_m.group(4)),
-            housing_height=_to_mm(up_m.group(5), up_m.group(6)),
-            bore_diameter=_to_mm(bore_d_m.group(1), bore_d_m.group(2)),
-            bore_center_z_above_base=_to_mm(bore_z_m.group(1), bore_z_m.group(2)),
-            mounting_hole_diameter=_to_mm(m_holes_d.group(1), m_holes_d.group(2)) if m_holes_d else None,
-            mounting_hole_centers=[[float(x), float(y)] for x, y in m_hole_coords] if len(m_hole_coords) >= 2 else [],
-            fillet_radius=_to_mm(fillet_m.group(1), fillet_m.group(2)) if fillet_m else None,
-        ),
+        bearing_housing=MechanicalHousingSpec(**housing_kwargs),
     )
     return compile_mechanical_specification(compact)
 

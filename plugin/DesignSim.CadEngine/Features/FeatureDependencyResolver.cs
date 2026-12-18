@@ -312,8 +312,7 @@ public static class FeatureDependencyResolver
             }
             else if (ConsumingBooleanTypes.Contains(feat.Type))
             {
-                string? targetRef = TryGetSingleInputId(feat.Inputs, "target");
-                List<string> cutterRefs = GetInputIdList(feat.Inputs, "cutters", "tools");
+                var (targetRef, cutterRefs) = FeatureParameterResolver.ResolveBooleanInputs(feat);
                 if (string.IsNullOrWhiteSpace(targetRef) || !byId.ContainsKey(targetRef))
                 {
                     RecordError($"Feature '{fid}' ({feat.Type}) requires a valid 'target' solid reference.", feat);
@@ -374,6 +373,54 @@ public static class FeatureDependencyResolver
                 else
                 {
                     RegisterDestructiveConsumer(bodyRef, feat);
+                }
+
+                if (string.Equals(feat.Type, "hole_pattern", StringComparison.Ordinal))
+                {
+                    double unitScale = FeatureParameterResolver.TryGetUnitScaleToMm(spec.Units, out double sc, out _) ? sc : 1.0;
+                    IReadOnlyDictionary<string, double> named = FeatureParameterResolver.NormalizeNamedParameters(spec.Parameters, unitScale);
+                    if (!FeatureParameterResolver.TryGetDouble(feat, "diameter", named, unitScale, out double dia, out string? diaErr))
+                    {
+                        RecordError(diaErr!, feat);
+                    }
+                    else if (dia <= 0.0)
+                    {
+                        RecordError($"Feature '{fid}' hole_pattern diameter must be positive (got {dia:G}).", feat);
+                    }
+
+                    string layout = (FeatureParameterResolver.GetOptionalString(feat, "layout")
+                        ?? (feat.Parameters.ContainsKey("centers") ? "explicit_centers" : "four_corners")).Trim().ToLowerInvariant();
+                    if (layout == "four_corners")
+                    {
+                        if (!FeatureParameterResolver.TryGetDouble(feat, "edge_offset", named, unitScale, out double eo, out string? eoErr))
+                        {
+                            RecordError(eoErr!, feat);
+                        }
+                        else if (eo <= 0.0)
+                        {
+                            RecordError($"Feature '{fid}' hole_pattern edge_offset must be positive (got {eo:G}).", feat);
+                        }
+                    }
+                    else if (layout == "circular")
+                    {
+                        bool hasBcd = FeatureParameterResolver.TryGetDouble(feat, "bolt_circle_diameter", named, unitScale, out double bcd, out _);
+                        bool hasRad = FeatureParameterResolver.TryGetDouble(feat, "radius", named, unitScale, out double rad, out _);
+                        if ((!hasBcd || bcd <= 0.0) && (!hasRad || rad <= 0.0))
+                        {
+                            RecordError($"Feature '{fid}' circular hole_pattern requires positive 'bolt_circle_diameter' or 'radius'.", feat);
+                        }
+                    }
+                    else if (layout == "explicit_centers")
+                    {
+                        if (!FeatureParameterResolver.TryGetPointList2D(feat, "centers", named, unitScale, out var pts, out string? ptsErr) || pts.Count == 0)
+                        {
+                            RecordError(ptsErr ?? $"Feature '{fid}' explicit_centers hole_pattern requires non-empty 'centers'.", feat);
+                        }
+                    }
+                    else
+                    {
+                        RecordError($"Feature '{fid}' hole_pattern has unsupported layout '{layout}'.", feat);
+                    }
                 }
             }
             else if (PatternTypes.Contains(feat.Type))

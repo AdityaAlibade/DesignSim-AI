@@ -301,4 +301,38 @@ public static class FeatureParameterResolver
         }
         return ids;
     }
+
+    public static (string? TargetId, List<string> ToolIds) ResolveBooleanInputs(FeatureDefinition feature)
+    {
+        ArgumentNullException.ThrowIfNull(feature);
+        List<string> bodies = GetInputIdList(feature, "bodies");
+        string? target = GetInputId(feature, "target")?.Trim();
+        if (string.IsNullOrWhiteSpace(target))
+        {
+            target = GetInputId(feature, "body")?.Trim();
+        }
+        if (string.IsNullOrWhiteSpace(target) && bodies.Count > 0)
+        {
+            target = bodies[0].Trim();
+        }
+
+        var tools = new List<string>();
+        foreach (string key in new[] { "cutters", "cutter", "tools", "tool" })
+        {
+            foreach (string rawId in GetInputIdList(feature, key))
+            {
+                string trimmed = rawId.Trim();
+                if (!string.IsNullOrWhiteSpace(trimmed))
+                {
+                    tools.Add(trimmed);
+                }
+            }
+        }
+        if (tools.Count == 0 && bodies.Count > 1)
+        {
+            tools.AddRange(bodies.Skip(1).Select(b => b.Trim()).Where(b => !string.IsNullOrWhiteSpace(b)));
+        }
+
+        return (target, tools);
+    }
 }

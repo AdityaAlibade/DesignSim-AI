@@ -370,10 +370,16 @@ def _validate_operation_parameters(
         res["through_all"] = bool(p.get("through_all", True))
     elif ft == "hole_pattern":
         d = need_scalar("diameter")
-        layout = str(p.get("layout", "four_corners")).strip().lower()
+        default_layout = "explicit_centers" if "centers" in p else "four_corners"
+        layout = str(p.get("layout", default_layout)).strip().lower()
         res["layout"] = layout
         res["through_all"] = bool(p.get("through_all", True))
-        if layout == "four_corners":
+        if layout not in ("four_corners", "circular", "explicit_centers"):
+            errors.append(
+                f"Feature '{feat.id}' hole_pattern unsupported layout '{layout}'. "
+                "Supported layouts: four_corners, circular, explicit_centers."
+            )
+        elif layout == "four_corners":
             need_scalar("edge_offset")
         elif layout == "circular":
             cnt = opt_scalar("count", scale_linear=False, positive=False)
@@ -577,13 +583,24 @@ def _check_planar_panel_clearances(
 ) -> None:
     """Check deterministic 2D panel/cylinder/hexagon boundary & overlap rules."""
     rects = [f for f in spec.features if f.type == "rectangle_profile"]
+    boxes = [f for f in spec.features if f.type in ("box_solid", "hollow_box")]
     cyls = [f for f in spec.features if f.type == "cylinder_solid"]
     circs = [f for f in spec.features if f.type == "circle_profile"]
     polys = [f for f in spec.features if f.type == "polygon_profile"]
 
-    if len(rects) == 0 and (len(cyls) == 1 or len(circs) == 1 or len(polys) == 1):
+    subtracted_cutters = {
+        cid
+        for f in spec.features
+        if f.type == "boolean_subtract"
+        for cid in (f.inputs.get("cutters") or f.inputs.get("tools") or [])
+        if isinstance(cid, str)
+    }
+
+    if len(rects) == 0 and len(boxes) == 0 and (len(cyls) == 1 or len(circs) == 1 or len(polys) == 1):
         # Validate radial containment inside base cylinder/circle or polygon inradius
         base_f = cyls[0] if len(cyls) == 1 else (circs[0] if len(circs) == 1 else polys[0])
+        if base_f.id in subtracted_cutters:
+            return
         br = resolved.get(base_f.id, {})
         bc = br.get("center") or br.get("origin") or [0.0, 0.0]
         if base_f.type in ("cylinder_solid", "circle_profile"):
@@ -595,16 +612,40 @@ def _check_planar_panel_clearances(
             outer_r = (br["across_flats"] / 2.0) if "across_flats" in br else (cr * math.cos(math.pi / max(3, n_sides)))
             bound_label = f"polygon across-flats {2.0 * outer_r:g} mm"
         if outer_r > 0:
+            radial_cuts: list[tuple[str, float, float, float]] = []
             for f in spec.features:
-                if f.type == "hole":
-                    r = resolved.get(f.id, {})
-                    if "center" in r and "diameter" in r:
-                        hx, hy = r["center"][0], r["center"][1]
-                        hrad = r["diameter"] / 2.0
-                        if math.hypot(hx - bc[0], hy - bc[1]) + hrad > outer_r + 1e-6:
-                            errors.append(
-                                f"Feature '{f.id}' hole D={r['diameter']:g} mm exceeds or equals {bound_label} bounds."
-                            )
+                r = resolved.get(f.id, {})
+                if f.type == "hole" and "center" in r and "diameter" in r:
+                    radial_cuts.append((f.id, r["center"][0], r["center"][1], r["diameter"] / 2.0))
+                elif f.type == "hole_pattern" and "diameter" in r:
+                    hrad = r["diameter"] / 2.0
+                    layout = r.get("layout")
+                    if layout == "explicit_centers":
+                        for c in r.get("centers", []):
+                            radial_cuts.append((f.id, c[0], c[1], hrad))
+                    elif layout == "circular":
+                        cnt = int(r.get("count", 0))
+                        crad = (r["bolt_circle_diameter"] / 2.0) if "bolt_circle_diameter" in r else r.get("radius", 0.0)
+                        ctr = r.get("center") or [0.0, 0.0]
+                        start_deg = float(r.get("start_angle", 0.0))
+                        for idx in range(cnt):
+                            ang = math.radians(start_deg + (360.0 * idx / max(1, cnt)))
+                            radial_cuts.append((f.id, ctr[0] + crad * math.cos(ang), ctr[1] + crad * math.sin(ang), hrad))
+
+            for fid_lbl, hx, hy, hrad in radial_cuts:
+                if math.hypot(hx - bc[0], hy - bc[1]) + hrad > outer_r + 1e-6:
+                    errors.append(
+                        f"Feature '{fid_lbl}' hole D={2.0 * hrad:g} mm exceeds or equals {bound_label} bounds."
+                    )
+
+            for i in range(len(radial_cuts)):
+                id1, x1, y1, r1 = radial_cuts[i]
+                for j in range(i + 1, len(radial_cuts)):
+                    id2, x2, y2, r2 = radial_cuts[j]
+                    if id1 == id2 and math.hypot(x1 - x2, y1 - y2) < 1e-6:
+                        continue
+                    if math.hypot(x1 - x2, y1 - y2) < (r1 + r2) - 1e-6:
+                        errors.append(f"Features '{id1}' and '{id2}' circular holes overlap.")
         return
 
     # Check directional holes directly targeting a box_solid (e.g., enclosure door lock hole)

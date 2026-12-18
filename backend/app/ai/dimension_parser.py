@@ -58,6 +58,7 @@ _SINGLE_HOLE_DIA_PATTERNS = (
 
 # Explicit named scalar parameters: "length 100 mm", "width is 50 mm", "thickness = 5 mm", "diameter 100 mm", "radius 20 mm"
 _NAMED_FIELD_PATTERN = re.compile(
+    r"(?:(?:overall|uniform)[\s_]+)?"
     r"(?P<prefix>outer[\s_]+|inner[\s_]+(?:bore[\s_]+)?|bore[\s_]+|bolt[\s_]+hole[\s_]+|"
     r"bolt[\s_]+circle[\s_]+|hole[\s_]+|wall[\s_]+|base[\s_]+)?"
     r"(?P<field>length|width|thickness|height|radius|diameter|side|edge[\s_]+offset|pcd)\s*"
@@ -74,8 +75,9 @@ _NAMED_ADJ_PATTERN = re.compile(
 _SUPPORTED_SHAPE_NOUN_PATTERN = re.compile(
     r"\b(?:mounting[\s_-]+plate|rectangular[\s_-]+plate|square[\s_-]+plate|circular[\s_-]+plate|"
     r"round[\s_-]+plate|circular[\s_-]+flange|hollow[\s_-]+cylinder|hollow[\s_-]+tube|hollow[\s_-]+pipe|"
-    r"l[\s_-]*bracket|angle[\s_-]+bracket|plate|flange|cylinder|shaft|box|cube|disc|disk|sphere|pipe|tube|"
-    r"gear|turbine|assembly|manifold|impeller)\b",
+    r"hollow[\s_-]+(?:rectangular[\s_-]+)?box|l[\s_-]*(?:shaped[\s_-]+)?bracket|angle[\s_-]+bracket|"
+    r"plate|flange|cylinder|shaft|box|cube|disc|disk|sphere|pipe|tube|"
+    r"gear|turbine|assembly|manifold|impeller|washer|nut|bolt|screw|enclosure)\b",
     re.IGNORECASE,
 )
 
@@ -91,7 +93,7 @@ _EXPLICIT_MODEL_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bsquare[\s_-]+plate\b", re.IGNORECASE), "square_plate"),
     (re.compile(r"\bmounting[\s_-]+plate\b", re.IGNORECASE), "mounting_plate"),
     (re.compile(r"\brectangular[\s_-]+plate\b", re.IGNORECASE), "rectangular_plate"),
-    (re.compile(r"\b(?:l[\s_-]*bracket|angle[\s_-]+bracket)\b", re.IGNORECASE), "l_bracket"),
+    (re.compile(r"\b(?:l[\s_-]*(?:shaped[\s_-]+)?bracket|angle[\s_-]+bracket)\b", re.IGNORECASE), "l_bracket"),
     (re.compile(r"\b(?:rectangular[\s_-]+)?box\b", re.IGNORECASE), "box"),
     (re.compile(r"\b(?:solid[\s_-]+)?(?:cylinder|shaft)\b", re.IGNORECASE), "cylinder"),
 ]
@@ -202,7 +204,7 @@ def parse_prompt_dimensions(prompt: str, fallback_unit: str = "mm") -> ParsedDim
         prefix = re.sub(r"[\s_]+", "_", (m.group("prefix") or "").strip().lower()).rstrip("_")
         field_tok = re.sub(r"[\s_]+", "_", m.group("field").strip().lower())
         if prefix == "wall" and field_tok == "thickness":
-            canonical = "thickness"
+            canonical = "wall_thickness"
         elif prefix == "base" and field_tok in ("length", "width"):
             canonical = field_tok
         elif prefix == "bolt_circle" and field_tok == "diameter":
@@ -291,9 +293,14 @@ def reconcile_interpretation_with_prompt(
         return updated, ["Blocked ambiguous specification without explicit geometry type."]
 
     updated = spec.model_copy(deep=True)
-    if parsed.explicit_model_type in {"circular_plate", "square_plate", "hollow_cylinder"}:
+    if parsed.explicit_model_type in {"circular_plate", "square_plate", "hollow_cylinder", "l_bracket", "circular_flange"}:
         if updated.model_type != parsed.explicit_model_type:
+            was_unsupported = updated.model_type == "unsupported"
             updated.model_type = parsed.explicit_model_type  # type: ignore[assignment]
+            if was_unsupported:
+                updated.missing_parameters = []
+                updated.clarification_questions = []
+                updated.error_title = None
 
     params_dict = updated.parameters.model_dump()
     mtype = updated.model_type
@@ -388,12 +395,13 @@ def reconcile_interpretation_with_prompt(
 
     # 3. Ensure any explicitly named dimensions are NEVER dropped by the LLM
     for fn, nv in parsed.named_values_mm.items():
-        if fn in DesignParameters.model_fields:
+        mapped_fn = "thickness" if (fn == "wall_thickness" and updated.model_type in {"l_bracket", "hollow_cylinder"}) else fn
+        if mapped_fn in DesignParameters.model_fields:
             # Preserve explicit length + thickness even if LLM swapped thickness into width
-            if fn == "thickness" and "width" not in parsed.named_values_mm and not parsed.positional_tuple_mm:
+            if mapped_fn == "thickness" and "width" not in parsed.named_values_mm and not parsed.positional_tuple_mm:
                 if params_dict.get("width") is not None and abs(float(params_dict["width"]) - nv) < 1e-4 and params_dict.get("thickness") is None:
                     params_dict["width"] = None
-            params_dict[fn] = nv
+            params_dict[mapped_fn] = nv
 
     # 4. Enforce central hole metadata when explicitly requested
     if parsed.has_center_hole:

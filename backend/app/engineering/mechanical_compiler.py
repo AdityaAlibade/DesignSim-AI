@@ -728,82 +728,205 @@ def compile_mechanical_specification(
             bl = round(bh.base_length * scale, 6)
             bw = round(bh.base_width * scale, 6)
             bt = round(bh.base_thickness * scale, 6)
-            hw = round(bh.housing_width * scale, 6)
-            hd_y = round(bh.housing_depth * scale, 6)
-            hh = round(bh.housing_height * scale, 6)
             bd = round(bh.bore_diameter * scale, 6)
-            bzc = round(bh.bore_center_z_above_base * scale, 6)
-            hx = round((bl - hw) / 2.0, 6)
-            hy = round((bw - hd_y) / 2.0, 6)
+            bzc_raw = round(bh.bore_center_z_above_base * scale, 6)
+            bore_z_abs = round(bzc_raw if bh.bore_height_reference == "base_bottom" else (bt + bzc_raw), 6)
+            bzc_above_top = round(bore_z_abs - bt, 6)
             bore_r = bd / 2.0
-            if hw > bl or hd_y > bw:
-                errors.append("Housing body footprint exceeds base plate dimensions.")
-            if bzc - bore_r <= 2.0 or bzc + bore_r >= hh - 2.0 or (hw / 2.0) - bore_r <= 2.0:
-                errors.append(
-                    f"Horizontal bearing bore (D={bd} mm at Z_above_base={bzc} mm) leaves insufficient housing wall inside {hw}x{hh} mm upright block."
-                )
-            if errors:
-                return _invalid_spec(compact, errors, meta)
+            is_cyl = bh.housing_shape == "cylindrical" or (bh.housing_outer_diameter is not None and bh.housing_width is None)
 
-            warnings.append("Nominal bearing housing geometry; precision fit tolerances (e.g. H7) require explicit manufacturing drawing review.")
-            params.update(
-                {
-                    "base_length": bl,
-                    "base_width": bw,
-                    "base_thickness": bt,
-                    "housing_width": hw,
-                    "housing_depth": hd_y,
-                    "housing_height": hh,
-                    "bore_diameter": bd,
-                    "bore_center_z_above_base": bzc,
-                }
-            )
-            feats.extend(
-                [
+            if is_cyl:
+                if bh.housing_outer_diameter is None or (bh.housing_axial_depth is None and bh.housing_depth is None):
+                    return _incomplete_spec(compact, ["housing_outer_diameter", "housing_axial_depth"], meta)
+                od = round(bh.housing_outer_diameter * scale, 6)
+                ax_d = round((bh.housing_axial_depth if bh.housing_axial_depth is not None else bh.housing_depth) * scale, 6)
+                if bd >= od:
+                    errors.append(
+                        f"Invalid bearing housing: bore diameter ({bd:g} mm) cannot equal or exceed housing outer diameter ({od:g} mm)."
+                    )
+                elif (od - bd) / 2.0 < 2.0:
+                    errors.append(
+                        f"Insufficient housing wall thickness ({(od - bd) / 2.0:g} mm radial wall < 2 mm minimum)."
+                    )
+                if bh.bore_axis == "x":
+                    if ax_d > bl + 1e-6 or od > bw + 1e-6:
+                        errors.append("Cylindrical housing footprint exceeds base plate dimensions.")
+                else:
+                    if od > bl + 1e-6 or ax_d > bw + 1e-6:
+                        errors.append("Cylindrical housing footprint exceeds base plate dimensions.")
+                if bore_z_abs - bore_r < 2.0:
+                    errors.append(
+                        f"Horizontal bearing bore (D={bd:g} mm at Z={bore_z_abs:g} mm) breaks through the bottom base thickness ({bt:g} mm)."
+                    )
+                if bore_z_abs < bt - 1e-6:
+                    errors.append(
+                        f"Bearing bore center (Z={bore_z_abs:g} mm) lies below the top of the base plate ({bt:g} mm)."
+                    )
+                if errors:
+                    return _invalid_spec(compact, errors, meta)
+
+                warnings.append("Nominal bearing housing geometry; precision fit tolerances (e.g. H7) require explicit manufacturing drawing review.")
+                params.update(
+                    {
+                        "base_length": bl,
+                        "base_width": bw,
+                        "base_thickness": bt,
+                        "housing_outer_diameter": od,
+                        "housing_axial_depth": ax_d,
+                        "bore_diameter": bd,
+                        "bore_center_height": bore_z_abs,
+                    }
+                )
+
+                rot_axis = [0.0, 1.0, 0.0] if bh.bore_axis == "x" else [1.0, 0.0, 0.0]
+                rot_deg = -90.0 if bh.bore_axis == "x" else 90.0
+                if bh.bore_axis == "x":
+                    outer_trans = [bl / 2.0 + ax_d / 2.0, bw / 2.0, bore_z_abs]
+                    bore_trans = [bl / 2.0 + (ax_d + 4.0) / 2.0, bw / 2.0, bore_z_abs]
+                else:
+                    outer_trans = [bl / 2.0, bw / 2.0 + ax_d / 2.0, bore_z_abs]
+                    bore_trans = [bl / 2.0, bw / 2.0 + (ax_d + 4.0) / 2.0, bore_z_abs]
+
+                feats.append(
                     FeatureDefinition(
                         id="base_plate",
                         name="Bearing Housing Base Plate",
                         type="box_solid",
                         parameters={"origin": [0.0, 0.0, 0.0], "length": {"parameter_ref": "base_length"}, "width": {"parameter_ref": "base_width"}, "height": {"parameter_ref": "base_thickness"}},
-                    ),
-                    FeatureDefinition(
-                        id="upright_body",
-                        name="Upright Bearing Block",
-                        type="box_solid",
-                        parameters={"origin": [hx, hy, bt], "length": {"parameter_ref": "housing_width"}, "width": {"parameter_ref": "housing_depth"}, "height": {"parameter_ref": "housing_height"}},
-                    ),
-                    FeatureDefinition(
-                        id="housing_union",
-                        name="Base & Upright Union",
-                        type="boolean_union",
-                        inputs={"target": "base_plate", "tools": ["upright_body"]},
-                    ),
-                    # Build vertical cutter then rotate +90° around X axis to align horizontally along Y depth direction
-                    FeatureDefinition(
-                        id="bore_cyl_raw",
-                        name="Bearing Bore Cylinder (Raw)",
-                        type="cylinder_solid",
-                        parameters={"origin": [0.0, 0.0, 0.0], "diameter": {"parameter_ref": "bore_diameter"}, "height": hd_y + 4.0},
-                    ),
-                    FeatureDefinition(
-                        id="bore_cyl_y",
-                        name="Bearing Bore Alignment",
-                        type="transform",
-                        inputs={"body": "bore_cyl_raw"},
-                        parameters={
-                            "rotation_deg": 90.0,
-                            "rotation_axis": [1.0, 0.0, 0.0],
-                            "translation": [bl / 2.0, bw / 2.0 + (hd_y + 4.0) / 2.0, bt + bzc],
-                        },
-                    ),
-                    FeatureDefinition(
-                        id="housing_bored",
-                        name="Central Bearing Bore Subtraction",
-                        type="boolean_subtract",
-                        inputs={"target": "housing_union", "cutters": ["bore_cyl_y"]},
-                    ),
-                ]
-            )
+                    )
+                )
+                union_tools = ["housing_outer_aligned"]
+                if bore_z_abs - (od / 2.0) > bt - 0.5:
+                    ped_w = od if bh.bore_axis != "x" else ax_d
+                    ped_d = ax_d if bh.bore_axis != "x" else od
+                    feats.append(
+                        FeatureDefinition(
+                            id="housing_pedestal",
+                            name="Housing Pedestal Web",
+                            type="box_solid",
+                            parameters={"origin": [round((bl - ped_w) / 2.0, 6), round((bw - ped_d) / 2.0, 6), bt], "length": ped_w, "width": ped_d, "height": round(bore_z_abs - bt, 6)},
+                        )
+                    )
+                    union_tools.insert(0, "housing_pedestal")
+
+                feats.extend(
+                    [
+                        FeatureDefinition(
+                            id="housing_outer_raw",
+                            name="Cylindrical Housing Barrel (Raw)",
+                            type="cylinder_solid",
+                            parameters={"origin": [0.0, 0.0, 0.0], "diameter": {"parameter_ref": "housing_outer_diameter"}, "height": {"parameter_ref": "housing_axial_depth"}},
+                        ),
+                        FeatureDefinition(
+                            id="housing_outer_aligned",
+                            name="Cylindrical Housing Alignment",
+                            type="transform",
+                            inputs={"body": "housing_outer_raw"},
+                            parameters={"rotation_deg": rot_deg, "rotation_axis": rot_axis, "translation": outer_trans},
+                        ),
+                        FeatureDefinition(
+                            id="housing_union",
+                            name="Base & Cylindrical Housing Union",
+                            type="boolean_union",
+                            inputs={"target": "base_plate", "tools": union_tools},
+                        ),
+                        FeatureDefinition(
+                            id="bore_cyl_raw",
+                            name="Bearing Bore Cylinder (Raw)",
+                            type="cylinder_solid",
+                            parameters={"origin": [0.0, 0.0, 0.0], "diameter": {"parameter_ref": "bore_diameter"}, "height": ax_d + 4.0},
+                        ),
+                        FeatureDefinition(
+                            id="bore_cyl_y",
+                            name="Bearing Bore Alignment",
+                            type="transform",
+                            inputs={"body": "bore_cyl_raw"},
+                            parameters={"rotation_deg": rot_deg, "rotation_axis": rot_axis, "translation": bore_trans},
+                        ),
+                        FeatureDefinition(
+                            id="housing_bored",
+                            name="Central Bearing Bore Subtraction",
+                            type="boolean_subtract",
+                            inputs={"target": "housing_union", "cutters": ["bore_cyl_y"]},
+                        ),
+                    ]
+                )
+            else:
+                if bh.housing_width is None or bh.housing_depth is None or bh.housing_height is None:
+                    return _incomplete_spec(compact, ["housing_width", "housing_depth", "housing_height"], meta)
+                hw = round(bh.housing_width * scale, 6)
+                hd_y = round(bh.housing_depth * scale, 6)
+                hh = round(bh.housing_height * scale, 6)
+                hx = round((bl - hw) / 2.0, 6)
+                hy = round((bw - hd_y) / 2.0, 6)
+                if hw > bl or hd_y > bw:
+                    errors.append("Housing body footprint exceeds base plate dimensions.")
+                if bzc_above_top - bore_r <= 2.0 or bzc_above_top + bore_r >= hh - 2.0 or (hw / 2.0) - bore_r <= 2.0:
+                    errors.append(
+                        f"Horizontal bearing bore (D={bd} mm at Z_above_base={bzc_above_top} mm) leaves insufficient housing wall inside {hw}x{hh} mm upright block."
+                    )
+                if errors:
+                    return _invalid_spec(compact, errors, meta)
+
+                warnings.append("Nominal bearing housing geometry; precision fit tolerances (e.g. H7) require explicit manufacturing drawing review.")
+                params.update(
+                    {
+                        "base_length": bl,
+                        "base_width": bw,
+                        "base_thickness": bt,
+                        "housing_width": hw,
+                        "housing_depth": hd_y,
+                        "housing_height": hh,
+                        "bore_diameter": bd,
+                        "bore_center_z_above_base": bzc_above_top,
+                    }
+                )
+                feats.extend(
+                    [
+                        FeatureDefinition(
+                            id="base_plate",
+                            name="Bearing Housing Base Plate",
+                            type="box_solid",
+                            parameters={"origin": [0.0, 0.0, 0.0], "length": {"parameter_ref": "base_length"}, "width": {"parameter_ref": "base_width"}, "height": {"parameter_ref": "base_thickness"}},
+                        ),
+                        FeatureDefinition(
+                            id="upright_body",
+                            name="Upright Bearing Block",
+                            type="box_solid",
+                            parameters={"origin": [hx, hy, bt], "length": {"parameter_ref": "housing_width"}, "width": {"parameter_ref": "housing_depth"}, "height": {"parameter_ref": "housing_height"}},
+                        ),
+                        FeatureDefinition(
+                            id="housing_union",
+                            name="Base & Upright Union",
+                            type="boolean_union",
+                            inputs={"target": "base_plate", "tools": ["upright_body"]},
+                        ),
+                        # Build vertical cutter then rotate +90° around X axis to align horizontally along Y depth direction
+                        FeatureDefinition(
+                            id="bore_cyl_raw",
+                            name="Bearing Bore Cylinder (Raw)",
+                            type="cylinder_solid",
+                            parameters={"origin": [0.0, 0.0, 0.0], "diameter": {"parameter_ref": "bore_diameter"}, "height": hd_y + 4.0},
+                        ),
+                        FeatureDefinition(
+                            id="bore_cyl_y",
+                            name="Bearing Bore Alignment",
+                            type="transform",
+                            inputs={"body": "bore_cyl_raw"},
+                            parameters={
+                                "rotation_deg": 90.0,
+                                "rotation_axis": [1.0, 0.0, 0.0],
+                                "translation": [bl / 2.0, bw / 2.0 + (hd_y + 4.0) / 2.0, bore_z_abs],
+                            },
+                        ),
+                        FeatureDefinition(
+                            id="housing_bored",
+                            name="Central Bearing Bore Subtraction",
+                            type="boolean_subtract",
+                            inputs={"target": "housing_union", "cutters": ["bore_cyl_y"]},
+                        ),
+                    ]
+                )
             cur = "housing_bored"
             if bh.mounting_hole_diameter and bh.mounting_hole_centers:
                 mdia = round(float(bh.mounting_hole_diameter) * scale, 6)

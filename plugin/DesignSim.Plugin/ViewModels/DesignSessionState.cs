@@ -460,6 +460,15 @@ public sealed class DesignSessionState
     public string MissingParametersText { get; set; } = string.Empty;
     public string ClarificationQuestionsText { get; set; } = string.Empty;
     public string ClarificationAnswerText { get; set; } = string.Empty;
+    public string ErrorBannerTitle { get; set; } = string.Empty;
+    public string ValidationErrorsText { get; set; } = string.Empty;
+
+    public bool IsBusy { get; set; }
+    public string LoadingMessage { get; set; } = string.Empty;
+    public string ElapsedProcessingText { get; set; } = string.Empty;
+    public CancellationTokenSource? PendingRequestCts { get; set; }
+    public long RequestToken { get; set; }
+    public bool IsDisposed { get; set; }
 
     public string? SelectedSketchPath { get; set; }
     public string SelectedSketchFileName { get; set; } = "No sketch selected.";
@@ -468,6 +477,39 @@ public sealed class DesignSessionState
     public EditableParameterDraft Draft { get; } = new();
     public List<DesignRevisionEntry> RevisionHistory { get; } = new();
     public int? SelectedRevisionNumber { get; set; }
+
+    public void CancelAndDisposePendingRequest()
+    {
+        RequestToken++;
+        try
+        {
+            PendingRequestCts?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        try
+        {
+            PendingRequestCts?.Dispose();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        PendingRequestCts = null;
+        IsBusy = false;
+        LoadingMessage = string.Empty;
+        ElapsedProcessingText = string.Empty;
+    }
+
+    public void ClearClarificationAndErrorsOnly()
+    {
+        IsClarificationRequired = false;
+        MissingParametersText = string.Empty;
+        ClarificationQuestionsText = string.Empty;
+        ClarificationAnswerText = string.Empty;
+        ErrorBannerTitle = string.Empty;
+        ValidationErrorsText = string.Empty;
+    }
 
     public void ClearInputFieldsOnly()
     {
@@ -518,10 +560,7 @@ public sealed class DesignSessionState
         RevisionHistory.Clear();
         SelectedRevisionNumber = null;
 
-        IsClarificationRequired = false;
-        MissingParametersText = string.Empty;
-        ClarificationQuestionsText = string.Empty;
-        ClarificationAnswerText = string.Empty;
+        ClearClarificationAndErrorsOnly();
 
         SelectedSketchPath = null;
         SelectedSketchFileName = "No sketch selected.";

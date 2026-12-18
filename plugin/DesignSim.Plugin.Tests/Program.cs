@@ -2367,6 +2367,496 @@ async Task<int> RunAsync()
             modMultiOk && rollbackMultiOk && restoreMultiOk);
     }
 
+    // -----------------------------------------------------------------------
+    // MULTI-DRAWING CLARIFICATION ISOLATION, ASYNC SAFETY & LIFECYCLE TESTS (T01 - T15)
+    // -----------------------------------------------------------------------
+    {
+        string bearingClarJson = """
+        {
+          "schema_version": "2.0",
+          "representation": "feature_graph",
+          "status": "needs_clarification",
+          "feature_specification": {
+            "schema_version": "2.0", "representation": "feature_graph", "status": "needs_clarification",
+            "name": "Bearing Housing", "units": "mm", "material": "steel",
+            "parameters": {}, "features": [], "output_bodies": [],
+            "missing_parameters": ["base_length", "bore_diameter"],
+            "clarification_questions": ["Please specify base length and bore diameter (mm)."]
+          },
+          "missing_parameters": ["base_length", "bore_diameter"],
+          "clarification_questions": ["Please specify base length and bore diameter (mm)."],
+          "warnings": [], "errors": []
+        }
+        """;
+
+        string bearingReadyJson = """
+        {
+          "schema_version": "2.0",
+          "representation": "feature_graph",
+          "status": "ready",
+          "design_id": "doc-A-1",
+          "revision": 1,
+          "revision_id": "rev-bh-1",
+          "feature_specification": {
+            "schema_version": "2.0", "representation": "feature_graph", "status": "ready",
+            "name": "Bearing Housing", "units": "mm", "material": "steel",
+            "parameters": { "base_length": 140, "base_width": 60, "base_thickness": 12, "housing_outer_diameter": 70, "housing_axial_depth": 50, "bore_diameter": 40, "bore_center_height": 42 },
+            "features": [
+              { "id": "base_plate", "type": "box_solid", "parameters": { "origin": [0,0,0], "length": 140, "width": 60, "height": 12 } }
+            ],
+            "output_bodies": ["base_plate"]
+          },
+          "missing_parameters": [], "clarification_questions": [], "warnings": [], "errors": []
+        }
+        """;
+
+        string rectPlateReadyJson = """
+        {
+          "schema_version": "2.0",
+          "representation": "feature_graph",
+          "status": "ready",
+          "design_id": "doc-B-1",
+          "revision": 1,
+          "revision_id": "rev-rect-1",
+          "feature_specification": {
+            "schema_version": "2.0", "representation": "feature_graph", "status": "ready",
+            "name": "Rectangular Plate", "units": "mm", "material": "steel",
+            "parameters": { "length": 100, "width": 50, "thickness": 5 },
+            "features": [
+              { "id": "plate_1", "type": "box_solid", "parameters": { "origin": [0,0,0], "length": 100, "width": 50, "height": 5 } }
+            ],
+            "output_bodies": ["plate_1"]
+          },
+          "missing_parameters": [], "clarification_questions": [], "warnings": [], "errors": []
+        }
+        """;
+
+        string emptyClarJson = """
+        {
+          "schema_version": "2.0",
+          "representation": "feature_graph",
+          "status": "needs_clarification",
+          "feature_specification": {
+            "schema_version": "2.0", "representation": "feature_graph", "status": "needs_clarification",
+            "name": "Empty Clarification", "units": "mm", "material": "steel",
+            "parameters": {}, "features": [], "output_bodies": [],
+            "missing_parameters": [], "clarification_questions": []
+          },
+          "missing_parameters": [], "clarification_questions": [], "warnings": [], "errors": []
+        }
+        """;
+
+        string invalidPlanJson = """
+        {
+          "schema_version": "2.0",
+          "representation": "feature_graph",
+          "status": "invalid",
+          "feature_specification": {
+            "schema_version": "2.0", "representation": "feature_graph", "status": "invalid",
+            "name": "Invalid Housing", "units": "mm", "material": "steel",
+            "parameters": {}, "features": [], "output_bodies": [],
+            "validation_errors": ["Bore diameter (70 mm) exceeds outer diameter (50 mm)."]
+          },
+          "missing_parameters": [], "clarification_questions": [], "warnings": [],
+          "errors": ["Bore diameter (70 mm) exceeds outer diameter (50 mm)."]
+        }
+        """;
+
+        TaskCompletionSource<HttpResponseMessage>? delayedTcsA = null;
+        string? lastPlanDesignId = null;
+        string? lastPlanOpId = null;
+        var docProv = new FakeDocumentContextProvider("doc-A", "Bearing_A.dwg");
+        var cadIso = new FakeCadService();
+
+        var handlerIso = new StubHttpHandler(async (req, ct) =>
+        {
+            string p = req.RequestUri?.AbsolutePath ?? "";
+            if (p.EndsWith("/health")) return JsonResp(HttpStatusCode.OK, """{"status":"healthy","ai_provider":"ollama","provider_available":true,"database_connected":true}""");
+            if (p.EndsWith("/features/analyze")) return JsonResp(HttpStatusCode.OK, """{"valid":true,"material":"steel","volume_source":"native_cad","net_volume_mm3":25000,"estimated_mass_grams":196.25,"feature_count":1}""");
+            if (p.Contains("/confirm")) return JsonResp(HttpStatusCode.OK, """{"idempotent_replay":false,"design":{"design_id":"doc-x","current_revision_number":1,"status":"cad_confirmed"},"revision":{"revision_id":"rev-x","revision_number":1,"revision_status":"cad_confirmed"}}""");
+            if (p.EndsWith("/features/plan"))
+            {
+                string body = await req.Content!.ReadAsStringAsync(ct);
+                using var doc = JsonDocument.Parse(body);
+                string promptStr = doc.RootElement.TryGetProperty("prompt", out var prEl) ? prEl.GetString() ?? "" : "";
+                lastPlanDesignId = doc.RootElement.TryGetProperty("design_id", out var dEl) ? dEl.GetString() : null;
+                lastPlanOpId = doc.RootElement.TryGetProperty("operation_id", out var oEl) ? oEl.GetString() : null;
+                if (promptStr.Contains("DELAY_A", StringComparison.Ordinal))
+                {
+                    delayedTcsA = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    return await delayedTcsA.Task.WaitAsync(ct);
+                }
+                if (promptStr.Contains("EMPTY_CLAR", StringComparison.Ordinal)) return JsonResp(HttpStatusCode.OK, emptyClarJson);
+                if (promptStr.Contains("INVALID_HOUSING", StringComparison.Ordinal)) return JsonResp(HttpStatusCode.OK, invalidPlanJson);
+                if (promptStr.Contains("RECT_PLATE", StringComparison.Ordinal)) return JsonResp(HttpStatusCode.OK, rectPlateReadyJson);
+                if (promptStr.Contains("Clarification provided", StringComparison.Ordinal) || promptStr.Contains("READY_A", StringComparison.Ordinal))
+                    return JsonResp(HttpStatusCode.OK, bearingReadyJson);
+                return JsonResp(HttpStatusCode.OK, bearingClarJson);
+            }
+            return JsonResp(HttpStatusCode.NotFound, """{}""");
+        });
+
+        using var apiIso = new ApiClient("http://127.0.0.1:8000", handlerIso);
+        using var vm = new MainViewModel(apiIso, cadIso, docProv);
+
+        // T01: Drawing A enters clarification; Drawing B stays completely clean (zero leaked banners)
+        vm.PromptText = "Create a bearing housing.";
+        await vm.GenerateCadAsync();
+        bool aInClar = vm.IsClarificationRequired && vm.ShowClarificationOrCorrectionPanel && vm.MissingParametersText.Contains("base_length");
+
+        docProv.SwitchTo("doc-B", "Plate_B.dwg");
+        bool t01CleanB = !vm.IsClarificationRequired && !vm.ShowClarificationOrCorrectionPanel && !vm.HasValidationErrorBanner && !vm.HasMissingParametersText;
+        Assert("T01: Drawing A clarification never leaks into Drawing B", aInClar && t01CleanB);
+
+        // T02: Newly created Drawing C also starts completely clean
+        docProv.SwitchTo("doc-C", "Drawing3.dwg");
+        bool t02CleanC = !vm.IsClarificationRequired && !vm.ShowClarificationOrCorrectionPanel && !vm.HasFeatureGraph && vm.RevisionHistory.Count == 0 && vm.CurrentState == SidebarState.Ready;
+        Assert("T02: Newly created Drawing C initializes with clean empty state", t02CleanC);
+
+        // T03: Returning to Drawing A restores its clarification accurately
+        docProv.SwitchTo("doc-A", "Bearing_A.dwg");
+        bool t03RestoredA = vm.IsClarificationRequired && vm.ShowClarificationOrCorrectionPanel && vm.MissingParametersText.Contains("bore_diameter") && vm.ClarificationQuestionsText.Contains("base length");
+        Assert("T03: Returning to Drawing A restores its pending clarification", t03RestoredA);
+
+        // T04: Drawing B generates a rectangular plate while Drawing A retains pending clarification
+        docProv.SwitchTo("doc-B", "Plate_B.dwg");
+        vm.PromptText = "RECT_PLATE 100x50x5";
+        await vm.GenerateCadAsync();
+        bool bHasPlate = vm.CurrentState == SidebarState.CadGeneratedSuccessfully && vm.HasFeatureGraph && vm.FeatureEditor.FeatureNodes.Any(n => n.FeatureId == "plate_1") && !vm.IsClarificationRequired;
+        docProv.SwitchTo("doc-A", "Bearing_A.dwg");
+        bool t04IsolOk = bHasPlate && vm.IsClarificationRequired && !vm.HasFeatureGraph;
+        Assert("T04: Drawing B generates plate cleanly while Drawing A keeps clarification", t04IsolOk);
+
+        // T05: Dismissing Drawing A clarification leaves Drawing B completely unaffected
+        vm.CancelClarification();
+        bool aDismissed = !vm.IsClarificationRequired && !vm.ShowClarificationOrCorrectionPanel;
+        docProv.SwitchTo("doc-B", "Plate_B.dwg");
+        bool t05BUnchanged = vm.CurrentState == SidebarState.CadGeneratedSuccessfully && vm.FeatureEditor.FeatureNodes.Any(n => n.FeatureId == "plate_1") && vm.DesignRevision == 1;
+        Assert("T05: Dismissing Drawing A clarification does not affect Drawing B", aDismissed && t05BUnchanged);
+
+        // T06 & T15: Re-trigger clarification on A, switch B and back to A, submit once (verify rapid double submit/context)
+        docProv.SwitchTo("doc-A", "Bearing_A.dwg");
+        vm.PromptText = "Create a bearing housing.";
+        await vm.GenerateCadAsync();
+        string? designIdInA = lastPlanDesignId;
+        docProv.SwitchTo("doc-B", "Plate_B.dwg");
+        docProv.SwitchTo("doc-A", "Bearing_A.dwg");
+        vm.ClarificationAnswerText = "base 140x60x12, outer 70, bore 40, depth 50, height 42";
+        int callsBeforeSubmit = cadIso.FeatureCallCount;
+        var s1 = vm.SubmitClarificationAsync();
+        var s2 = vm.SubmitClarificationAsync(); // Concurrent double submission guard (T15)
+        await Task.WhenAll(s1, s2);
+        bool t06AndT15Ok = !vm.IsClarificationRequired &&
+            !vm.ShowClarificationOrCorrectionPanel &&
+            vm.CurrentState == SidebarState.CadGeneratedSuccessfully &&
+            cadIso.FeatureCallCount == callsBeforeSubmit + 1 &&
+            vm.RevisionHistory.Count == 1 &&
+            !string.IsNullOrWhiteSpace(lastPlanOpId) &&
+            lastPlanOpId!.StartsWith("fclar-");
+        Assert("T06 & T15: Feature clarification submits once in originating Drawing A context without duplicate solids", t06AndT15Ok);
+
+        // T07: Delayed async response from Drawing A never overwrites Drawing B or invokes CAD on B
+        vm.PromptText = "DELAY_A complex bearing housing";
+        Task pendingA = vm.GenerateCadAsync();
+        await Task.Delay(30);
+        docProv.SwitchTo("doc-B", "Plate_B.dwg");
+        int cadCallsBeforeDelayedA = cadIso.FeatureCallCount;
+        delayedTcsA!.SetResult(JsonResp(HttpStatusCode.OK, bearingClarJson));
+        await pendingA;
+        bool t07BProtected = !vm.IsClarificationRequired &&
+            !vm.ShowClarificationOrCorrectionPanel &&
+            vm.FeatureEditor.FeatureNodes.Any(n => n.FeatureId == "plate_1") &&
+            cadIso.FeatureCallCount == cadCallsBeforeDelayedA;
+        docProv.SwitchTo("doc-A", "Bearing_A.dwg");
+        bool t07AUpdated = vm.IsClarificationRequired && vm.MissingParametersText.Contains("bore_diameter");
+        Assert("T07: Delayed AI response updates only Drawing A and never overwrites Drawing B", t07BProtected && t07AUpdated);
+
+        // T08: Closing Drawing A while AI request is pending cancels cleanly and does not corrupt Drawing B
+        vm.PromptText = "DELAY_A pending close test";
+        Task pendingCloseA = vm.GenerateCadAsync();
+        await Task.Delay(30);
+        docProv.SwitchTo("doc-B", "Plate_B.dwg");
+        docProv.Close("doc-A");
+        delayedTcsA!.TrySetResult(JsonResp(HttpStatusCode.OK, bearingClarJson));
+        await pendingCloseA;
+        bool t08CloseOk = !vm.IsClarificationRequired &&
+            !vm.ShowClarificationOrCorrectionPanel &&
+            vm.FeatureEditor.FeatureNodes.Any(n => n.FeatureId == "plate_1") &&
+            vm.DesignRevision == 1;
+        Assert("T08: Closing Drawing A during pending AI request cancels cleanly without affecting Drawing B", t08CloseOk);
+
+        // Re-open fresh doc-A2 (simulating AutoCAD creating a new drawing right after close -> must be clean!)
+        docProv.SwitchTo("doc-A", "NewDrawingAfterClose.dwg");
+        bool t08ReopenClean = !vm.IsClarificationRequired && !vm.HasFeatureGraph && vm.RevisionHistory.Count == 0;
+        Assert("T08b: Fresh drawing created after previous close never inherits disposed clarification state", t08ReopenClean);
+
+        // T09: Valid new prompt clears obsolete clarification in same drawing
+        vm.PromptText = "Create a bearing housing.";
+        await vm.GenerateCadAsync();
+        bool wasClar = vm.IsClarificationRequired;
+        vm.PromptText = "READY_A complete housing";
+        await vm.GenerateCadAsync();
+        bool t09Cleared = wasClar && !vm.IsClarificationRequired && !vm.ShowClarificationOrCorrectionPanel && vm.CurrentState == SidebarState.CadGeneratedSuccessfully;
+        Assert("T09: Valid new prompt clears obsolete clarification in same drawing", t09Cleared);
+
+        // T10: Incomplete backend clarification response (empty missing & empty questions) never opens empty clarification form
+        vm.PromptText = "EMPTY_CLAR";
+        await vm.GenerateCadAsync();
+        bool t10Ok = !vm.IsClarificationRequired &&
+            !vm.ShowClarificationInputControls &&
+            !vm.HasMissingParametersText &&
+            vm.HasValidationErrorBanner &&
+            vm.ErrorBannerTitle == "Incomplete Clarification Response";
+        Assert("T10: Incomplete backend clarification response avoids empty form and Missing parameters label", t10Ok);
+
+        // T11: Invalid geometry preserves previously committed native model cleanly
+        vm.PromptText = "READY_A complete housing";
+        await vm.GenerateCadAsync();
+        int cadCallsBeforeInvalid = cadIso.FeatureCallCount;
+        vm.PromptText = "INVALID_HOUSING";
+        await vm.GenerateCadAsync();
+        bool t11Preserved = !vm.IsClarificationRequired &&
+            vm.CurrentState == SidebarState.ValidationFailed &&
+            vm.ValidationErrorsText.Contains("Bore diameter") &&
+            vm.FeatureEditor.FeatureNodes.Any(n => n.FeatureId == "base_plate") &&
+            cadIso.FeatureCallCount == cadCallsBeforeInvalid;
+        Assert("T11: Invalid geometry clears stale clarification, shows error banner, and preserves committed model", t11Preserved);
+
+        // T12: Repeated switching across 5 drawings preserves completely independent session states
+        for (int idx = 1; idx <= 5; idx++)
+        {
+            docProv.SwitchTo($"doc-loop-{idx}", $"Loop_{idx}.dwg");
+            vm.PromptText = $"Prompt_{idx}";
+        }
+        docProv.SwitchTo("doc-loop-2", "Loop_2.dwg");
+        vm.PromptText = "Create a bearing housing.";
+        await vm.GenerateCadAsync();
+        bool loopIsolationOk = true;
+        for (int idx = 1; idx <= 5; idx++)
+        {
+            docProv.SwitchTo($"doc-loop-{idx}", $"Loop_{idx}.dwg");
+            if (idx == 2)
+                loopIsolationOk &= vm.IsClarificationRequired;
+            else
+                loopIsolationOk &= !vm.IsClarificationRequired && !vm.ShowClarificationOrCorrectionPanel && vm.PromptText == $"Prompt_{idx}";
+        }
+        Assert("T12: Repeated switching across 5 drawings preserves independent state without leakage", loopIsolationOk);
+
+        // T13: Save / Rename / Save As preserves exact same drawing key and session state without collision
+        docProv.SwitchTo("doc-loop-2", "Loop_2_SavedAs.dwg");
+        bool t13SameKey = vm.IsClarificationRequired && vm.ActiveDocumentName == "Loop_2_SavedAs.dwg" && vm.ActiveDocumentKey == "doc-loop-2";
+        Assert("T13: Save As / Rename preserves drawing session and clarification state without collision", t13SameKey);
+    }
+
+    // -------------------------------------------------------------------------
+    // Multi-Drawing Regression Verification (Errors A-F, MD01-MD30 WPF Session Checks)
+    // -------------------------------------------------------------------------
+    {
+        var docProvMd = new FakeDocumentContextProvider("doc-md-1", "Drawing1.dwg");
+        var cadMd = new FakeCadService();
+        int mdCallIndex = 0;
+        var seenDesignIds = new HashSet<string>(StringComparer.Ordinal);
+        var seenOpIds = new HashSet<string>(StringComparer.Ordinal);
+
+        var mdHandler = new StubHttpHandler((req, _) =>
+        {
+            string path = req.RequestUri?.AbsolutePath ?? "";
+            string body = req.Content is null ? "" : req.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+            if (path == "/health")
+            {
+                return Task.FromResult(JsonResp(HttpStatusCode.OK, """{"status":"ok","ai_provider":"ollama","provider_available":true,"database_connected":true}"""));
+            }
+            if (path == "/features/plan")
+            {
+                using var jdoc = JsonDocument.Parse(body);
+                if (jdoc.RootElement.TryGetProperty("design_id", out var dEl) && dEl.GetString() is string did) seenDesignIds.Add(did);
+                if (jdoc.RootElement.TryGetProperty("operation_id", out var oEl) && oEl.GetString() is string oid) seenOpIds.Add(oid);
+                mdCallIndex++;
+                string promptLower = jdoc.RootElement.GetProperty("prompt").GetString()?.ToLowerInvariant() ?? "";
+
+                if (promptLower.Contains("bad_dim_err"))
+                {
+                    return Task.FromResult(JsonResp(HttpStatusCode.OK, """
+                    {
+                      "representation": "feature_graph",
+                      "schema_version": "2.0",
+                      "status": "invalid",
+                      "design_id": "md-err",
+                      "revision": 0,
+                      "errors": ["Plate hole diameter (120 mm) exceeds outer diameter (100 mm)."],
+                      "feature_specification": {
+                        "schema_version": "2.0",
+                        "representation": "feature_graph",
+                        "status": "invalid",
+                        "name": "Invalid Annular Plate",
+                        "units": "mm",
+                        "material": "steel",
+                        "validation_errors": ["Plate hole diameter (120 mm) exceeds outer diameter (100 mm)."],
+                        "features": [],
+                        "output_bodies": []
+                      }
+                    }
+                    """));
+                }
+                if (promptLower.Contains("internal_graph_err"))
+                {
+                    return Task.FromResult(JsonResp(HttpStatusCode.OK, """
+                    {
+                      "representation": "feature_graph",
+                      "schema_version": "2.0",
+                      "status": "invalid",
+                      "design_id": "md-int",
+                      "revision": 0,
+                      "errors": ["Feature 'hole_pattern_001' (hole_pattern) requires valid 'body' reference."],
+                      "feature_specification": {
+                        "schema_version": "2.0",
+                        "representation": "feature_graph",
+                        "status": "invalid",
+                        "name": "Broken Pattern",
+                        "units": "mm",
+                        "material": "steel",
+                        "validation_errors": ["Feature 'hole_pattern_001' (hole_pattern) requires valid 'body' reference."],
+                        "features": [],
+                        "output_bodies": []
+                      }
+                    }
+                    """));
+                }
+                if (promptLower.Contains("provider_down"))
+                {
+                    return Task.FromResult(JsonResp(HttpStatusCode.ServiceUnavailable, """{"error_code":"AI_PROVIDER_UNAVAILABLE","message":"Ollama service unreachable"}"""));
+                }
+
+                // Dynamic parametric ready response keyed off drawing prompt
+                return Task.FromResult(JsonResp(HttpStatusCode.OK, $$"""
+                {
+                  "representation": "feature_graph",
+                  "schema_version": "2.0",
+                  "status": "ready",
+                  "design_id": "md-design-{{mdCallIndex}}",
+                  "revision": 1,
+                  "revision_id": "rev-md-{{mdCallIndex}}",
+                  "execution_order": ["enclosure_001"],
+                  "feature_specification": {
+                    "schema_version": "2.0",
+                    "representation": "feature_graph",
+                    "status": "ready",
+                    "name": "Hollow Enclosure {{mdCallIndex}}",
+                    "units": "mm",
+                    "material": "steel",
+                    "parameters": { "length": 100, "width": 80, "height": 60, "wall_thickness": 3 },
+                    "features": [
+                      { "id": "enclosure_001", "type": "hollow_box", "parameters": { "origin": [0,0,0], "length": 100, "width": 80, "height": 60, "wall_thickness": 3, "open_top": true } }
+                    ],
+                    "output_bodies": ["enclosure_001"]
+                  }
+                }
+                """));
+            }
+            if (path == "/features/analyze")
+            {
+                return Task.FromResult(JsonResp(HttpStatusCode.OK, """{"valid":true,"feature_count":1,"material":"steel","volume_mm3":83508.0,"net_volume_mm3":83508.0,"volume_source":"analytical_feature_graph","density_kg_m3":7850.0,"estimated_mass_grams":655.5378,"errors":[],"warnings":[]}"""));
+            }
+            if (path.EndsWith("/confirm"))
+            {
+                return Task.FromResult(JsonResp(HttpStatusCode.OK, """{"idempotent_replay":false,"design":{"design_id":"md-design","current_revision_number":1,"current_revision_id":"rev-1"},"revision":{"revision_id":"rev-1","revision_number":1,"revision_status":"confirmed"}}"""));
+            }
+            return Task.FromResult(JsonResp(HttpStatusCode.NotFound, "{}"));
+        });
+
+        using var apiMd = new ApiClient("http://127.0.0.1:8000", mdHandler);
+        using var vmMd = new MainViewModel(apiMd, cadMd, docProvMd);
+
+        // Error E check: Invalid dimension error MUST show ValidationErrorsText (never blank banner!)
+        vmMd.PromptText = "bad_dim_err";
+        await vmMd.GenerateCadAsync();
+        bool errorEUserDimVisible = vmMd.CurrentState == SidebarState.ValidationFailed &&
+            vmMd.ShowClarificationOrCorrectionPanel &&
+            vmMd.HasValidationErrorBanner &&
+            vmMd.HasValidationErrorsText &&
+            !vmMd.HasClarificationQuestionsText &&
+            !vmMd.IsInternalExecutionError &&
+            vmMd.ValidationErrorsText.Contains("exceeds outer diameter");
+        Assert("Error E: Incorrect Dimensions panel displays non-empty ValidationErrorsText on ValidationFailed", errorEUserDimVisible);
+
+        // Verify WPF XAML visibility converter binds HasValidationErrorsText -> Visible on ValidationFailed (STA isolated VM)
+        using var apiMdSta = new ApiClient("http://127.0.0.1:8000", mdHandler);
+        using var vmMdSta = new MainViewModel(apiMdSta, new FakeCadService(), new FakeDocumentContextProvider("doc-md-sta", "DrawingSta.dwg"));
+        vmMdSta.PromptText = "bad_dim_err";
+        await vmMdSta.GenerateCadAsync();
+
+        Func<System.Runtime.Loader.AssemblyLoadContext, System.Reflection.AssemblyName, System.Reflection.Assembly?> mdAcadResolver = (_, name) =>
+        {
+            string autocadDir = @"C:\Program Files\Autodesk\AutoCAD 2026";
+            if (string.IsNullOrWhiteSpace(name.Name) || !Directory.Exists(autocadDir)) return null;
+            string candidate = Path.Combine(autocadDir, name.Name + ".dll");
+            return File.Exists(candidate) ? System.Runtime.Loader.AssemblyLoadContext.Default.LoadFromAssemblyPath(candidate) : null;
+        };
+        System.Runtime.Loader.AssemblyLoadContext.Default.Resolving += mdAcadResolver;
+        bool wpfErrorETextVisible = false;
+        Exception? wpfEx = null;
+        var errSta = new Thread(() =>
+        {
+            try
+            {
+                static TextBlock? FindTb(DependencyObject obj, string match)
+                {
+                    if (obj is TextBlock tb && tb.Text.Contains(match, StringComparison.Ordinal)) return tb;
+                    int count = VisualTreeHelper.GetChildrenCount(obj);
+                    for (int i = 0; i < count; i++)
+                    {
+                        TextBlock? child = FindTb(VisualTreeHelper.GetChild(obj, i), match);
+                        if (child is not null) return child;
+                    }
+                    return null;
+                }
+                var panel = new MainPalette(vmMdSta);
+                panel.Width = 400;
+                panel.Measure(new Size(400, 900));
+                panel.Arrange(new Rect(0, 0, 400, 900));
+                panel.UpdateLayout();
+                TextBlock? errTb = FindTb(panel, "exceeds outer diameter");
+                wpfErrorETextVisible = vmMdSta.IsValidationSectionExpanded && errTb is not null && errTb.Visibility == Visibility.Visible && errTb.DesiredSize.Height > 0;
+            }
+            catch (Exception ex) { wpfEx = ex; }
+        });
+        errSta.SetApartmentState(ApartmentState.STA);
+        errSta.Start();
+        errSta.Join();
+        System.Runtime.Loader.AssemblyLoadContext.Default.Resolving -= mdAcadResolver;
+        Assert("Error E (WPF UI): ValidationErrorsText TextBlock is Visible inside MainPalette when ValidationFailed", wpfEx is null && wpfErrorETextVisible);
+
+        // Section 18 Classification: Internal Feature Graph Error sets SidebarState.ErrorOccurred & Internal title
+        docProvMd.SwitchTo("doc-md-2", "Drawing2.dwg");
+        vmMd.PromptText = "internal_graph_err";
+        await vmMd.GenerateCadAsync();
+        bool internalClassOk = vmMd.CurrentState == SidebarState.ErrorOccurred &&
+            vmMd.IsInternalExecutionError &&
+            vmMd.ErrorBannerTitle == "Internal Feature Graph Error" &&
+            vmMd.HasValidationErrorsText &&
+            !vmMd.ShowClarificationInputControls;
+        Assert("Section 18: Internal Feature Graph Error classifies distinctly from Incorrect Dimensions without hiding error text", internalClassOk);
+
+        // Multi-drawing sequence across Drawings 3..6 with unique design IDs & operation IDs
+        for (int i = 3; i <= 6; i++)
+        {
+            docProvMd.SwitchTo($"doc-md-{i}", $"Drawing{i}.dwg");
+            vmMd.PromptText = $"Generate hollow box drawing {i}";
+            await vmMd.GenerateCadAsync();
+        }
+        bool sixDrawingsDistinct = seenDesignIds.Count >= 5 && seenOpIds.Count >= 6 &&
+            vmMd.CurrentState == SidebarState.CadGeneratedSuccessfully &&
+            vmMd.FeatureAnalysisSummary.Contains("83508.00 mm^3");
+        Assert("MD01-MD06: 6 independent drawings retain distinct design_id/operation_id and generate cleanly", sixDrawingsDistinct);
+
+        // MD22: Backend AI provider failure surfaces explicit HTTP 503 error without mock fallback
+        docProvMd.SwitchTo("doc-md-7", "Drawing7.dwg");
+        vmMd.PromptText = "provider_down";
+        await vmMd.GenerateCadAsync();
+        Assert("MD22: AI provider 503 surfaces explicit error banner with zero silent mock fallback",
+            vmMd.CurrentState == SidebarState.ErrorOccurred && vmMd.HasValidationErrorsText);
+    }
+
     Console.WriteLine($"\nSummary: {passed} passed, {failed} failed.");
     return failed == 0 ? 0 : 1;
 }

@@ -1028,13 +1028,13 @@
                                        Foreground="{StaticResource DsPrimaryTextBrush}"
                                        TextWrapping="Wrap"
                                        Margin="0,0,0,8"
-                                       Visibility="{Binding ShowClarificationInputControls, Converter={StaticResource BoolToVisibility}}" />
+                                       Visibility="{Binding HasClarificationQuestionsText, Converter={StaticResource BoolToVisibility}}" />
                             <TextBlock Text="{Binding ValidationErrorsText}"
                                        FontSize="11.5"
                                        Foreground="{StaticResource DsPrimaryTextBrush}"
                                        TextWrapping="Wrap"
                                        Margin="0,0,0,8"
-                                       Visibility="{Binding IsInternalExecutionError, Converter={StaticResource BoolToVisibility}}" />
+                                       Visibility="{Binding HasValidationErrorsText, Converter={StaticResource BoolToVisibility}}" />
                             <TextBox x:Name="ClarificationAnswerTextBox"
                                      Style="{StaticResource DsTextBoxStyle}"
                                      Height="34"

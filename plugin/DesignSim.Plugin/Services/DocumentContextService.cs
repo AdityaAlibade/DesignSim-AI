@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.IO;
+using System.Threading;
 using Autodesk.AutoCAD.ApplicationServices;
 using AcApp = Autodesk.AutoCAD.ApplicationServices.Application;
 
@@ -27,6 +29,8 @@ public interface IDocumentContextProvider : IDisposable
 /// </summary>
 public sealed class AutoCadDocumentContextProvider : IDocumentContextProvider
 {
+    private static long _documentInstanceCounter;
+    private static readonly ConcurrentDictionary<long, string> ActivePointerKeys = new();
     private bool _subscribed;
 
     public AutoCadDocumentContextProvider()
@@ -54,9 +58,26 @@ public sealed class AutoCadDocumentContextProvider : IDocumentContextProvider
     {
         ArgumentNullException.ThrowIfNull(doc);
         long ptr = doc.UnmanagedObject.ToInt64();
-        return ptr != 0
-            ? $"doc-{ptr:X}"
-            : $"doc-{doc.Name}";
+        if (ptr != 0)
+        {
+            return ActivePointerKeys.GetOrAdd(ptr, p =>
+            {
+                long seq = Interlocked.Increment(ref _documentInstanceCounter);
+                return $"doc-{p:X}-{seq}";
+            });
+        }
+        return $"doc-{doc.Name}";
+    }
+
+    private static string ReleaseDocumentKey(Document doc)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+        long ptr = doc.UnmanagedObject.ToInt64();
+        if (ptr != 0 && ActivePointerKeys.TryRemove(ptr, out string? existing))
+        {
+            return existing;
+        }
+        return ComputeDocumentKey(doc);
     }
 
     private static ActiveDrawingInfo ToInfo(Document? doc)
@@ -89,12 +110,21 @@ public sealed class AutoCadDocumentContextProvider : IDocumentContextProvider
             }
 
             manager.DocumentActivated += OnDocumentActivated;
+            manager.DocumentCreated += OnDocumentCreated;
             manager.DocumentToBeDestroyed += OnDocumentToBeDestroyed;
             _subscribed = true;
         }
         catch
         {
             // Host-independent test mode may not have AutoCAD DocumentManager initialized.
+        }
+    }
+
+    private void OnDocumentCreated(object sender, DocumentCollectionEventArgs e)
+    {
+        if (e.Document is not null)
+        {
+            ActiveDrawingChanged?.Invoke(this, ToInfo(e.Document));
         }
     }
 
@@ -107,7 +137,8 @@ public sealed class AutoCadDocumentContextProvider : IDocumentContextProvider
     {
         if (e.Document is not null)
         {
-            DrawingClosed?.Invoke(this, ComputeDocumentKey(e.Document));
+            string key = ReleaseDocumentKey(e.Document);
+            DrawingClosed?.Invoke(this, key);
         }
     }
 
@@ -124,6 +155,7 @@ public sealed class AutoCadDocumentContextProvider : IDocumentContextProvider
             if (manager is not null)
             {
                 manager.DocumentActivated -= OnDocumentActivated;
+                manager.DocumentCreated -= OnDocumentCreated;
                 manager.DocumentToBeDestroyed -= OnDocumentToBeDestroyed;
             }
         }

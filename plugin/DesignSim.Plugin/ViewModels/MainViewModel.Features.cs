@@ -46,6 +46,10 @@ public sealed partial class MainViewModel
 
     private void SyncFeatureEditorFromSession(DesignSessionState session)
     {
+        if (!ReferenceEquals(session, _activeSession))
+        {
+            return;
+        }
         FeatureEditor.LoadFeatureGraph(session.ActiveFeatureSpecification, session.LastFeatureExecutionOrder);
         if (session.LastFeatureExecution is not null)
         {
@@ -56,38 +60,37 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(CanExecuteFeatureGraph));
         OnPropertyChanged(nameof(CanApplyFeatureModification));
         OnPropertyChanged(nameof(ShowInternalRetryButton));
-        if (HasFeatureGraph)
-        {
-            IsFeatureGraphSectionExpanded = true;
-        }
+        IsFeatureGraphSectionExpanded = HasFeatureGraph;
     }
 
     public Task GenerateWithFeatureRoutingAsync(string prompt)
     {
         DesignSessionState targetSession = _activeSession;
 
-        return ExecuteWithBusyGuardAsync(async (token, requestGenId) =>
+        return ExecuteForSessionAsync(targetSession, async (token, requestGenId) =>
         {
-            CurrentState = SidebarState.ProcessingRequest;
-            ErrorBannerTitle = string.Empty;
-            ValidationErrorsText = string.Empty;
-            LoadingMessage = "Checking backend availability...";
-            StatusMessage = "Analyzing design requirements...";
+            ClearClarificationAndErrors(targetSession);
+            SetSessionStatus(targetSession, SidebarState.ProcessingRequest, null, "Analyzing design requirements...", "Checking backend availability...");
 
             var health = await _connectionService.RefreshAsync(token);
-            if (!IsCurrentRequest(requestGenId)) return;
+            if (!IsSessionRequestValid(targetSession, requestGenId)) return;
 
             IsBackendConnected = health.IsConnected;
             BackendStatusText = health.StatusText;
             if (!health.IsConnected)
             {
-                CurrentState = SidebarState.BackendDisconnected;
-                StatusMessage = health.ErrorMessage ?? $"Backend at {BackendBaseUrl} is unavailable.";
+                if (IsSessionActive(targetSession))
+                {
+                    HandleConnectionFailure(health.ErrorMessage ?? $"Backend at {BackendBaseUrl} is unavailable.");
+                }
+                else
+                {
+                    SetSessionStatus(targetSession, SidebarState.BackendDisconnected, null, health.ErrorMessage ?? $"Backend at {BackendBaseUrl} is unavailable.");
+                }
                 return;
             }
 
-            CurrentState = SidebarState.WaitingForAiResponse;
-            LoadingMessage = "Analyzing design requirements & preparing feature specification...";
+            SetSessionStatus(targetSession, SidebarState.WaitingForAiResponse, null, "Interpreting design prompt...", "Analyzing design requirements & preparing feature specification...");
             var planReq = new FeaturePlanRequestDto
             {
                 Prompt = prompt,
@@ -98,28 +101,29 @@ public sealed partial class MainViewModel
             };
 
             ApiResult<FeaturePlanResponseDto> planResult = await _apiClient.PlanFeaturesAsync(planReq, token);
-            if (!IsCurrentRequest(requestGenId)) return;
+            if (!IsSessionRequestValid(targetSession, requestGenId)) return;
             targetSession.LastCorrelationId = planResult.CorrelationId;
 
             if (planResult.IsCancelled)
             {
-                CurrentState = SidebarState.RequestCancelled;
-                WorkflowStage = targetSession.WorkflowStage;
-                StatusMessage = "Request cancelled by user.";
+                SetSessionStatus(targetSession, SidebarState.RequestCancelled, targetSession.WorkflowStage, "Request cancelled by user.");
                 return;
             }
 
             // Backward compatibility: if an older backend doesn't expose /features/plan yet, fall back to /generate/text
             if (planResult.IsNotImplemented || planResult.StatusCode == HttpStatusCode.NotFound)
             {
-                LoadingMessage = "Routing request to legacy generation endpoint...";
+                if (IsSessionActive(targetSession))
+                {
+                    LoadingMessage = "Routing request to legacy generation endpoint...";
+                }
                 var legacyFallback = await _apiClient.GenerateFromTextAsync(
                     prompt,
                     targetSession.DesignId,
                     targetSession.DocumentName,
                     $"gen-{Guid.NewGuid():N}",
                     token);
-                if (!IsCurrentRequest(requestGenId)) return;
+                if (!IsSessionRequestValid(targetSession, requestGenId)) return;
                 targetSession.LastCorrelationId = legacyFallback.CorrelationId;
                 if (!string.IsNullOrWhiteSpace(legacyFallback.DesignId))
                     targetSession.DesignId = legacyFallback.DesignId!;
@@ -140,10 +144,11 @@ public sealed partial class MainViewModel
 
             if (!planResult.IsSuccess || planResult.Data is null)
             {
-                CurrentState = SidebarState.ErrorOccurred;
-                WorkflowStage = DesignWorkflowStage.FailedOperation;
-                ErrorBannerTitle = planResult.IsTimeout ? "Generation Timed Out" : "Generation Request Failed";
-                StatusMessage = planResult.ErrorMessage ?? "Feature planning failed.";
+                string errBanner = planResult.IsTimeout ? "Generation Timed Out" : "Generation Request Failed";
+                string errMsg = planResult.ErrorMessage ?? "Feature planning failed.";
+                ClearClarificationAndErrors(targetSession);
+                SetSessionErrorBanner(targetSession, errBanner, errMsg);
+                SetSessionStatus(targetSession, SidebarState.ErrorOccurred, DesignWorkflowStage.FailedOperation, errMsg);
                 return;
             }
 
@@ -159,7 +164,10 @@ public sealed partial class MainViewModel
             if (string.Equals(planResult.Data.Representation, "legacy", StringComparison.OrdinalIgnoreCase) &&
                 planResult.Data.LegacySpecification is not null)
             {
-                LoadingMessage = "Validating engineering dimensions...";
+                if (IsSessionActive(targetSession))
+                {
+                    LoadingMessage = "Validating engineering dimensions...";
+                }
                 var legacyApiResult = new ApiResult<DesignSpecification>(
                     IsSuccess: true,
                     StatusCode: planResult.StatusCode,
@@ -182,54 +190,56 @@ public sealed partial class MainViewModel
                 return;
             }
 
-            LoadingMessage = "Validating engineering dimensions...";
+            if (IsSessionActive(targetSession))
+            {
+                LoadingMessage = "Validating engineering dimensions...";
+            }
             await HandleFeaturePlanResultAsync(targetSession, planResult.Data, token, requestGenId);
         });
     }
 
     public async Task ValidateAndExecuteFeaturesAsync()
     {
-        if (IsBusy || !FeatureEditor.HasFeatureGraph) return;
-
         DesignSessionState targetSession = _activeSession;
+        if (targetSession.IsBusy || !FeatureEditor.HasFeatureGraph) return;
+
         if (!FeatureEditor.TryBuildEditedSpecification(out FeatureDesignSpecification? candidate, out string buildErr) || candidate is null)
         {
-            CurrentState = SidebarState.ValidationFailed;
-            ErrorBannerTitle = "Invalid Feature Parameter";
-            ValidationErrorsText = buildErr;
-            StatusMessage = buildErr;
+            ClearClarificationAndErrors(targetSession);
+            SetSessionErrorBanner(targetSession, "Invalid Feature Parameter", buildErr);
+            SetSessionStatus(targetSession, SidebarState.ValidationFailed, null, buildErr);
             return;
         }
 
-        await ExecuteWithBusyGuardAsync(async (token, requestGenId) =>
+        await ExecuteForSessionAsync(targetSession, async (token, requestGenId) =>
         {
-            CurrentState = SidebarState.ProcessingRequest;
-            LoadingMessage = "Validating parametric feature graph...";
-            StatusMessage = "Running deterministic dependency & geometry validation on POST /features/validate...";
+            ClearClarificationAndErrors(targetSession);
+            SetSessionStatus(targetSession, SidebarState.ProcessingRequest, null,
+                "Running deterministic dependency & geometry validation on POST /features/validate...",
+                "Validating parametric feature graph...");
 
             ApiResult<FeatureValidateResponseDto> valRes = await _apiClient.ValidateFeaturesAsync(candidate, token);
-            if (!IsCurrentRequest(requestGenId)) return;
+            if (!IsSessionRequestValid(targetSession, requestGenId)) return;
 
             if (valRes.IsCancelled)
             {
-                CurrentState = SidebarState.RequestCancelled;
-                StatusMessage = "Feature validation cancelled by user.";
+                SetSessionStatus(targetSession, SidebarState.RequestCancelled, targetSession.WorkflowStage, "Feature validation cancelled by user.");
                 return;
             }
             if (!valRes.IsSuccess || valRes.Data is null)
             {
-                CurrentState = SidebarState.ErrorOccurred;
-                StatusMessage = valRes.ErrorMessage ?? "Feature validation request failed.";
+                string err = valRes.ErrorMessage ?? "Feature validation request failed.";
+                SetSessionErrorBanner(targetSession, "Validation Error", err);
+                SetSessionStatus(targetSession, SidebarState.ErrorOccurred, DesignWorkflowStage.FailedOperation, err);
                 return;
             }
 
             if (!valRes.Data.Valid)
             {
-                CurrentState = SidebarState.ValidationFailed;
-                WorkflowStage = DesignWorkflowStage.FailedOperation;
-                ErrorBannerTitle = "Feature Validation Failed";
-                ValidationErrorsText = string.Join("\n", valRes.Data.Errors);
-                StatusMessage = valRes.Data.Errors.FirstOrDefault() ?? "Feature graph validation failed.";
+                string errText = string.Join("\n", valRes.Data.Errors);
+                SetSessionErrorBanner(targetSession, "Feature Validation Failed", errText);
+                SetSessionStatus(targetSession, SidebarState.ValidationFailed, DesignWorkflowStage.FailedOperation,
+                    valRes.Data.Errors.FirstOrDefault() ?? "Feature graph validation failed.");
                 return;
             }
 
@@ -250,17 +260,17 @@ public sealed partial class MainViewModel
 
     public async Task ApplyFeatureModificationAsync()
     {
-        if (IsBusy || !FeatureEditor.HasFeatureGraph || string.IsNullOrWhiteSpace(ModificationInstructionText)) return;
-
         DesignSessionState targetSession = _activeSession;
+        if (targetSession.IsBusy || !FeatureEditor.HasFeatureGraph || string.IsNullOrWhiteSpace(ModificationInstructionText)) return;
+
         FeatureDesignSpecification? current = targetSession.ActiveFeatureSpecification ?? targetSession.LastCommittedFeatureSpecification;
         if (current is null) return;
 
         string instruction = ModificationInstructionText.Trim();
-        await ExecuteWithBusyGuardAsync(async (token, requestGenId) =>
+        await ExecuteForSessionAsync(targetSession, async (token, requestGenId) =>
         {
-            CurrentState = SidebarState.ProcessingRequest;
-            LoadingMessage = "Modifying feature graph...";
+            ClearClarificationAndErrors(targetSession);
+            SetSessionStatus(targetSession, SidebarState.ProcessingRequest, null, "Applying modification...", "Modifying feature graph...");
 
             var req = new FeatureModifyRequestDto
             {
@@ -272,18 +282,18 @@ public sealed partial class MainViewModel
             };
 
             ApiResult<FeaturePlanResponseDto> modRes = await _apiClient.ModifyFeaturesAsync(req, token);
-            if (!IsCurrentRequest(requestGenId)) return;
+            if (!IsSessionRequestValid(targetSession, requestGenId)) return;
 
             if (modRes.IsCancelled)
             {
-                CurrentState = SidebarState.RequestCancelled;
-                StatusMessage = "Feature modification cancelled by user.";
+                SetSessionStatus(targetSession, SidebarState.RequestCancelled, targetSession.WorkflowStage, "Feature modification cancelled by user.");
                 return;
             }
             if (!modRes.IsSuccess || modRes.Data is null)
             {
-                CurrentState = SidebarState.ErrorOccurred;
-                StatusMessage = modRes.ErrorMessage ?? "Feature modification failed.";
+                string err = modRes.ErrorMessage ?? "Feature modification failed.";
+                SetSessionErrorBanner(targetSession, "Modification Failed", err);
+                SetSessionStatus(targetSession, SidebarState.ErrorOccurred, DesignWorkflowStage.FailedOperation, err);
                 return;
             }
 
@@ -321,8 +331,9 @@ public sealed partial class MainViewModel
         FeatureDesignSpecification? featSpec = plan.FeatureSpecification;
         if (featSpec is null)
         {
-            CurrentState = SidebarState.ErrorOccurred;
-            StatusMessage = "Backend returned empty feature_specification.";
+            ClearClarificationAndErrors(targetSession);
+            SetSessionErrorBanner(targetSession, "Invalid Response", "Backend returned empty feature specification.");
+            SetSessionStatus(targetSession, SidebarState.ErrorOccurred, DesignWorkflowStage.FailedOperation, "Backend returned empty feature_specification.");
             return;
         }
 
@@ -331,41 +342,95 @@ public sealed partial class MainViewModel
 
         if (string.Equals(plan.Status, "needs_clarification", StringComparison.OrdinalIgnoreCase))
         {
-            targetSession.IsClarificationRequired = true;
-            IsClarificationRequired = true;
-            MissingParametersText = string.Join(", ", featSpec.MissingParameters);
-            ClarificationQuestionsText = string.Join("\n", plan.ClarificationQuestions);
-            CurrentState = SidebarState.ClarificationRequired;
-            WorkflowStage = DesignWorkflowStage.ClarificationRequired;
-            IsValidationSectionExpanded = true;
-            StatusMessage = plan.ClarificationQuestions.FirstOrDefault() ?? "Clarification required for feature specification.";
+            var mergedMissing = plan.MissingParameters
+                .Concat(featSpec.MissingParameters)
+                .Where(s => !string.IsNullOrWhiteSpace(s))
+                .Select(s => s.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            var mergedQuestions = plan.ClarificationQuestions
+                .Concat(featSpec.ClarificationQuestions)
+                .Where(s => !string.IsNullOrWhiteSpace(s))
+                .Select(s => s.Trim())
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+
+            if (mergedMissing.Count == 0 && mergedQuestions.Count == 0)
+            {
+                ClearClarificationAndErrors(targetSession);
+                const string incompleteMsg = "The backend indicated clarification is required but did not identify missing parameters or questions. Please provide full engineering dimensions and try again.";
+                SetSessionErrorBanner(targetSession, "Incomplete Clarification Response", incompleteMsg);
+                SetSessionStatus(targetSession, SidebarState.ErrorOccurred, DesignWorkflowStage.FailedOperation, incompleteMsg);
+                SyncFeatureEditorFromSession(targetSession);
+                return;
+            }
+
+            string missingText = mergedMissing.Count > 0 ? string.Join(", ", mergedMissing) : string.Empty;
+            string questionsText = mergedQuestions.Count > 0
+                ? string.Join("\n", mergedQuestions)
+                : $"Please provide the following missing parameter(s): {missingText}.";
+
+            SetSessionErrorBanner(targetSession, string.Empty, string.Empty);
+            SetSessionClarification(targetSession, required: true, missingText, questionsText, answer: string.Empty);
+            SetSessionStatus(
+                targetSession,
+                SidebarState.ClarificationRequired,
+                DesignWorkflowStage.ClarificationRequired,
+                mergedQuestions.FirstOrDefault() ?? "Clarification required for feature specification.");
             SyncFeatureEditorFromSession(targetSession);
             return;
         }
 
         if (string.Equals(plan.Status, "unsupported", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(plan.Status, "invalid", StringComparison.OrdinalIgnoreCase))
+            string.Equals(plan.Status, "invalid", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(plan.Status, "error", StringComparison.OrdinalIgnoreCase))
         {
-            ErrorBannerTitle = string.Equals(plan.Status, "unsupported", StringComparison.OrdinalIgnoreCase)
+            bool isUnsupported = string.Equals(plan.Status, "unsupported", StringComparison.OrdinalIgnoreCase);
+            ClearClarificationAndErrors(targetSession);
+            if (targetSession.LastCommittedFeatureSpecification is not null)
+            {
+                targetSession.ActiveFeatureSpecification = targetSession.LastCommittedFeatureSpecification.DeepClone();
+            }
+
+            var msgs = plan.Errors.Concat(featSpec.ValidationErrors)
+                .Where(s => !string.IsNullOrWhiteSpace(s))
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            if (msgs.Count == 0)
+            {
+                msgs = plan.ClarificationQuestions.Concat(featSpec.ClarificationQuestions)
+                    .Where(s => !string.IsNullOrWhiteSpace(s))
+                    .Distinct(StringComparer.Ordinal)
+                    .ToList();
+            }
+            if (msgs.Count == 0)
+            {
+                msgs.Add(isUnsupported
+                    ? "Requested geometry or modeling feature is outside current CAD engine capabilities."
+                    : "Requested dimensions or feature constraints are invalid.");
+            }
+
+            bool isInternalGraphErr = !isUnsupported &&
+                (string.Equals(plan.Status, "error", StringComparison.OrdinalIgnoreCase) || IsInternalFeatureGraphError(msgs));
+
+            string errTitle = isUnsupported
                 ? "Unsupported Geometry"
-                : "Incorrect Dimensions";
-            List<string> msgs = plan.Errors.Count > 0 ? plan.Errors : featSpec.ValidationErrors;
-            if (msgs.Count == 0) msgs = plan.ClarificationQuestions;
-            ValidationErrorsText = string.Join("\n", msgs);
-            CurrentState = string.Equals(plan.Status, "unsupported", StringComparison.OrdinalIgnoreCase)
+                : (isInternalGraphErr ? "Internal Feature Graph Error" : "Incorrect Dimensions");
+            SidebarState targetState = isUnsupported
                 ? SidebarState.UnsupportedGeometry
-                : SidebarState.ValidationFailed;
-            WorkflowStage = DesignWorkflowStage.FailedOperation;
-            IsValidationSectionExpanded = true;
-            StatusMessage = msgs.FirstOrDefault() ?? $"Feature plan status: {plan.Status}.";
+                : (isInternalGraphErr ? SidebarState.ErrorOccurred : SidebarState.ValidationFailed);
+            string joinedMsgs = string.Join("\n", msgs);
+            SetSessionErrorBanner(targetSession, errTitle, joinedMsgs);
+            SetSessionStatus(
+                targetSession,
+                targetState,
+                DesignWorkflowStage.FailedOperation,
+                msgs[0]);
             SyncFeatureEditorFromSession(targetSession);
             return;
         }
 
-        ErrorBannerTitle = string.Empty;
-        ValidationErrorsText = string.Empty;
-        targetSession.IsClarificationRequired = false;
-        IsClarificationRequired = false;
+        ClearClarificationAndErrors(targetSession);
         SyncFeatureEditorFromSession(targetSession);
 
         await ExecuteNativeFeatureAndAnalyzeAsync(
@@ -385,9 +450,27 @@ public sealed partial class MainViewModel
         string operationType = "Feature Generation",
         string? instruction = null)
     {
-        CurrentState = SidebarState.GeneratingCad;
-        LoadingMessage = $"Constructing native CAD geometry ({spec.Features.Count} operations)...";
-        StatusMessage = $"Running FeatureExecutionEngine ({spec.Features.Count} operations)...";
+        ActiveDrawingInfo currentDoc = _documentContextProvider.GetActiveDrawing();
+        bool safeToExecuteInTargetDoc = IsSessionActive(targetSession) &&
+            (!currentDoc.HasActiveDocument || string.Equals(currentDoc.DocumentKey, targetSession.DocumentKey, StringComparison.Ordinal));
+        if (!safeToExecuteInTargetDoc)
+        {
+            targetSession.ActiveFeatureSpecification = spec.DeepClone();
+            targetSession.IsReviewPending = true;
+            SetSessionStatus(
+                targetSession,
+                SidebarState.ParametersExtracted,
+                DesignWorkflowStage.ParametersExtractedReview,
+                $"Feature specification ready for '{targetSession.DocumentName}'. Return to that drawing and click 'Execute Features' to generate native geometry safely.");
+            return;
+        }
+
+        SetSessionStatus(
+            targetSession,
+            SidebarState.GeneratingCad,
+            null,
+            $"Running FeatureExecutionEngine ({spec.Features.Count} operations)...",
+            $"Constructing native CAD geometry ({spec.Features.Count} operations)...");
 
         int nextRev = targetSession.Revision + 1;
         IReadOnlyList<string>? previousIds = targetSession.TrackedEntityIds.Count > 0
@@ -401,10 +484,13 @@ public sealed partial class MainViewModel
             nextRev,
             targetSession.DesignId);
 
-        if (!IsCurrentRequest(requestGenId)) return;
+        if (!IsSessionRequestValid(targetSession, requestGenId)) return;
 
         targetSession.LastFeatureExecution = execResult;
-        FeatureEditor.ApplyStepDiagnostics(execResult);
+        if (IsSessionActive(targetSession))
+        {
+            FeatureEditor.ApplyStepDiagnostics(execResult);
+        }
 
         if (!execResult.Succeeded)
         {
@@ -413,17 +499,12 @@ public sealed partial class MainViewModel
                 targetSession.ActiveFeatureSpecification = targetSession.LastCommittedFeatureSpecification.DeepClone();
                 SyncFeatureEditorFromSession(targetSession);
             }
-            CurrentState = SidebarState.ErrorOccurred;
-            WorkflowStage = DesignWorkflowStage.FailedOperation;
-            IsClarificationRequired = false;
-            MissingParametersText = string.Empty;
-            ClarificationQuestionsText = string.Empty;
-            ErrorBannerTitle = "Native Feature CAD Failure (Rolled Back)";
-            ValidationErrorsText = execResult.Message;
-            IsValidationSectionExpanded = true;
-            StatusMessage = !string.IsNullOrWhiteSpace(execResult.FailedFeatureId)
+            ClearClarificationAndErrors(targetSession);
+            SetSessionErrorBanner(targetSession, "Native Feature CAD Failure (Rolled Back)", execResult.Message);
+            string failStatus = !string.IsNullOrWhiteSpace(execResult.FailedFeatureId)
                 ? $"Feature execution rolled back at '{execResult.FailedFeatureId}' ({execResult.FailedFeatureType ?? "unknown"}). Existing geometry preserved."
                 : "Native feature CAD execution rolled back. Existing geometry preserved.";
+            SetSessionStatus(targetSession, SidebarState.ErrorOccurred, DesignWorkflowStage.FailedOperation, failStatus);
 
             if (!string.IsNullOrWhiteSpace(targetSession.PendingBackendRevisionId))
             {
@@ -444,6 +525,7 @@ public sealed partial class MainViewModel
         }
 
         targetSession.LastCommittedFeatureSpecification = spec.DeepClone();
+        targetSession.IsReviewPending = false;
         targetSession.TrackedEntityIds.Clear();
         if (execResult.OutputEntityIds.Count > 0)
         {
@@ -456,13 +538,19 @@ public sealed partial class MainViewModel
         targetSession.TrackedEntityId = execResult.PrimaryEntityId ?? targetSession.TrackedEntityIds.FirstOrDefault();
         targetSession.TrackedDocumentKey = targetSession.DocumentKey;
         targetSession.Revision = nextRev;
-        OnPropertyChanged(nameof(DesignRevision));
-        OnPropertyChanged(nameof(TrackedEntityIdDisplay));
+        if (IsSessionActive(targetSession))
+        {
+            OnPropertyChanged(nameof(DesignRevision));
+            OnPropertyChanged(nameof(TrackedEntityIdDisplay));
+        }
 
         string? confirmedRevId = targetSession.PendingBackendRevisionId;
         if (!string.IsNullOrWhiteSpace(targetSession.PendingBackendRevisionId))
         {
-            LoadingMessage = "Saving design revision...";
+            if (IsSessionActive(targetSession))
+            {
+                LoadingMessage = "Saving design revision...";
+            }
             ApiResult<PersistenceMutationResponse> conf = await _apiClient.ConfirmRevisionAsync(
                 targetSession.DesignId,
                 targetSession.PendingBackendRevisionId,
@@ -512,28 +600,58 @@ public sealed partial class MainViewModel
             SyncRevisionCollectionFromSession(targetSession);
         }
 
-        LoadingMessage = "Verifying generated solid and computing engineering properties...";
+        if (IsSessionActive(targetSession))
+        {
+            LoadingMessage = "Verifying generated solid and computing engineering properties...";
+        }
         ApiResult<FeatureAnalyzeResponseDto> ana = await _apiClient.AnalyzeFeaturesAsync(
             spec, execResult.MeasuredVolumeMm3, token);
-        if (IsCurrentRequest(requestGenId) && ana.IsSuccess && ana.Data is not null)
+        if (!IsSessionRequestValid(targetSession, requestGenId)) return;
+
+        if (ana.IsSuccess && ana.Data is not null)
         {
             targetSession.LastFeatureAnalysis = ana.Data;
-            FeatureAnalysisSummary = FormatFeatureAnalysisSummary(ana.Data);
-            DisplayModelType = spec.OutputBodies.Count > 1
-                ? $"{spec.Name} ({spec.OutputBodies.Count} bodies)"
-                : $"Feature Graph ({ana.Data.FeatureCount} ops)";
-            DisplayMaterial = ana.Data.Material;
-            DisplayValidationStatus = "Valid (Feature CAD Confirmed)";
+            targetSession.ValidationStatusText = "Valid (Feature CAD Confirmed)";
+            if (IsSessionActive(targetSession))
+            {
+                FeatureAnalysisSummary = FormatFeatureAnalysisSummary(ana.Data);
+                DisplayModelType = spec.OutputBodies.Count > 1
+                    ? $"{spec.Name} ({spec.OutputBodies.Count} bodies)"
+                    : $"Feature Graph ({ana.Data.FeatureCount} ops)";
+                DisplayMaterial = ana.Data.Material;
+                DisplayValidationStatus = targetSession.ValidationStatusText;
+            }
         }
 
-        CurrentState = SidebarState.CadGeneratedSuccessfully;
-        WorkflowStage = DesignWorkflowStage.Generated;
-        StatusMessage = execResult.Message;
-        OnPropertyChanged(nameof(HasFeatureGraph));
-        OnPropertyChanged(nameof(CanExecuteFeatureGraph));
-        OnPropertyChanged(nameof(CanApplyFeatureModification));
-        OnPropertyChanged(nameof(ShowInternalRetryButton));
-        NotifyActionStatesChanged();
+        SetSessionStatus(targetSession, SidebarState.CadGeneratedSuccessfully, DesignWorkflowStage.Generated, execResult.Message);
+        if (IsSessionActive(targetSession))
+        {
+            OnPropertyChanged(nameof(HasFeatureGraph));
+            OnPropertyChanged(nameof(CanExecuteFeatureGraph));
+            OnPropertyChanged(nameof(CanApplyFeatureModification));
+            OnPropertyChanged(nameof(ShowInternalRetryButton));
+            NotifyActionStatesChanged();
+        }
+    }
+
+    private static bool IsInternalFeatureGraphError(IEnumerable<string> msgs)
+    {
+        foreach (string msg in msgs)
+        {
+            if (string.IsNullOrWhiteSpace(msg)) continue;
+            if (msg.Contains("requires valid 'body'", StringComparison.OrdinalIgnoreCase) ||
+                msg.Contains("requires a valid 'target'", StringComparison.OrdinalIgnoreCase) ||
+                msg.Contains("requires at least one tool", StringComparison.OrdinalIgnoreCase) ||
+                msg.Contains("consumed/modified by multiple features", StringComparison.OrdinalIgnoreCase) ||
+                msg.Contains("dependency cycle", StringComparison.OrdinalIgnoreCase) ||
+                msg.Contains("not registered in the allowlisted executor", StringComparison.OrdinalIgnoreCase) ||
+                (msg.Contains("is missing required parameter", StringComparison.OrdinalIgnoreCase) &&
+                 msg.Contains("Feature '", StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static string FormatFeatureAnalysisSummary(FeatureAnalyzeResponseDto? ana)

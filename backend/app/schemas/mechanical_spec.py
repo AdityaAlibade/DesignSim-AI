@@ -77,11 +77,16 @@ class MechanicalHousingSpec(BaseModel):
     base_length: float
     base_width: float
     base_thickness: float
-    housing_width: float
-    housing_depth: float
-    housing_height: float
+    housing_shape: Literal["rectangular", "cylindrical"] = "rectangular"
+    housing_width: float | None = None
+    housing_depth: float | None = None
+    housing_height: float | None = None
+    housing_outer_diameter: float | None = None
+    housing_axial_depth: float | None = None
     bore_diameter: float
     bore_center_z_above_base: float
+    bore_axis: Literal["x", "y", "z"] = "y"
+    bore_height_reference: Literal["base_top", "base_bottom"] = "base_top"
     mounting_hole_diameter: float | None = None
     mounting_hole_centers: list[list[float]] = Field(default_factory=list)
     fillet_radius: float | None = None
@@ -90,15 +95,29 @@ class MechanicalHousingSpec(BaseModel):
         "base_length",
         "base_width",
         "base_thickness",
-        "housing_width",
-        "housing_depth",
-        "housing_height",
         "bore_diameter",
         "bore_center_z_above_base",
         mode="before",
     )
     @classmethod
     def _check_req_pos(cls, v: object, info) -> float:
+        val = _finite_real(v, info.field_name)
+        if val <= 0:
+            raise ValueError(f"Bearing housing '{info.field_name}' must be > 0.")
+        return val
+
+    @field_validator(
+        "housing_width",
+        "housing_depth",
+        "housing_height",
+        "housing_outer_diameter",
+        "housing_axial_depth",
+        mode="before",
+    )
+    @classmethod
+    def _check_opt_housing_pos(cls, v: object, info) -> float | None:
+        if v is None:
+            return None
         val = _finite_real(v, info.field_name)
         if val <= 0:
             raise ValueError(f"Bearing housing '{info.field_name}' must be > 0.")

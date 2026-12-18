@@ -423,4 +423,200 @@ public sealed class Phase2FeatureTests
             Assert.IsTrue(FeatureTypeRegistry.IsAllowlisted(f.Type), $"Missing operation '{f.Type}'.");
         }
     }
+
+    [TestMethod]
+    public void BearingHousing_Cylindrical_YAxis_ValidatesTopologically()
+    {
+        const string housingJson = """
+        {
+          "schema_version": "2.0",
+          "representation": "feature_graph",
+          "status": "ready",
+          "name": "Bearing Housing",
+          "units": "mm",
+          "material": "steel",
+          "parameters": {
+            "base_length": 140,
+            "base_width": 60,
+            "base_thickness": 12,
+            "housing_outer_diameter": 70,
+            "housing_axial_depth": 50,
+            "bore_diameter": 40,
+            "bore_center_height": 42,
+            "mounting_hole_diameter": 12
+          },
+          "features": [
+            { "id": "base_plate", "type": "box_solid", "parameters": { "origin": [0, 0, 0], "length": { "parameter_ref": "base_length" }, "width": { "parameter_ref": "base_width" }, "height": { "parameter_ref": "base_thickness" } } },
+            { "id": "housing_outer_raw", "type": "cylinder_solid", "parameters": { "origin": [0, 0, 0], "diameter": { "parameter_ref": "housing_outer_diameter" }, "height": { "parameter_ref": "housing_axial_depth" } } },
+            { "id": "housing_outer_aligned", "type": "transform", "inputs": { "body": "housing_outer_raw" }, "parameters": { "rotation_deg": 90.0, "rotation_axis": [1, 0, 0], "translation": [70, 55, 42] } },
+            { "id": "housing_union", "type": "boolean_union", "inputs": { "target": "base_plate", "tools": ["housing_outer_aligned"] } },
+            { "id": "bore_cyl_raw", "type": "cylinder_solid", "parameters": { "origin": [0, 0, 0], "diameter": { "parameter_ref": "bore_diameter" }, "height": 54 } },
+            { "id": "bore_cyl_y", "type": "transform", "inputs": { "body": "bore_cyl_raw" }, "parameters": { "rotation_deg": 90.0, "rotation_axis": [1, 0, 0], "translation": [70, 57, 42] } },
+            { "id": "housing_bored", "type": "boolean_subtract", "inputs": { "target": "housing_union", "cutters": ["bore_cyl_y"] } },
+            { "id": "mounting_holes", "type": "hole_pattern", "inputs": { "body": "housing_bored" }, "parameters": { "layout": "explicit_centers", "diameter": { "parameter_ref": "mounting_hole_diameter" }, "centers": [[20, 30, 0], [120, 30, 0]], "through_all": true } }
+          ],
+          "output_bodies": ["mounting_holes"]
+        }
+        """;
+        var spec = JsonSerializer.Deserialize<FeatureDesignSpecification>(housingJson)!;
+        FeatureGraphPlan plan = FeatureDependencyResolver.Resolve(spec);
+        Assert.IsTrue(plan.IsValid, string.Join("; ", plan.Errors));
+        Assert.AreEqual(8, plan.ExecutionOrder.Count);
+        Assert.AreEqual("mounting_holes", plan.ExecutionOrder.Last());
+    }
+
+    [TestMethod]
+    public void BooleanSubtract_CuttersAndCutterInputAliases_ValidatePlanSuccessfully()
+    {
+        const string cuttersJson = """
+        {
+          "schema_version": "2.0",
+          "representation": "feature_graph",
+          "status": "ready",
+          "name": "Annular Circular Plate",
+          "units": "mm",
+          "material": "steel",
+          "features": [
+            { "id": "body_001", "type": "cylinder_solid", "parameters": { "radius": 80, "height": 12 } },
+            { "id": "hole_001", "type": "cylinder_solid", "parameters": { "radius": 20, "height": 14 } },
+            { "id": "plate_001", "type": "boolean_subtract", "inputs": { "target": "body_001", "cutters": ["hole_001"] } }
+          ],
+          "output_bodies": ["plate_001"]
+        }
+        """;
+        const string singleCutterJson = """
+        {
+          "schema_version": "2.0",
+          "representation": "feature_graph",
+          "status": "ready",
+          "name": "Single Cutter Circular Plate",
+          "units": "mm",
+          "material": "steel",
+          "features": [
+            { "id": "body_001", "type": "cylinder_solid", "parameters": { "radius": 80, "height": 12 } },
+            { "id": "hole_001", "type": "cylinder_solid", "parameters": { "radius": 20, "height": 14 } },
+            { "id": "plate_001", "type": "boolean_subtract", "inputs": { "target": "body_001", "cutter": "hole_001" } }
+          ],
+          "output_bodies": ["plate_001"]
+        }
+        """;
+
+        foreach (string json in new[] { cuttersJson, singleCutterJson })
+        {
+            var spec = JsonSerializer.Deserialize<FeatureDesignSpecification>(json)!;
+            FeatureGraphPlan plan = FeatureDependencyResolver.Resolve(spec);
+            Assert.IsTrue(plan.IsValid, string.Join("; ", plan.Errors));
+            CollectionAssert.AreEqual(new[] { "body_001", "hole_001", "plate_001" }, plan.ExecutionOrder.ToArray());
+
+            FeatureDefinition boolFeat = spec.Features.Single(f => f.Id == "plate_001");
+            var (targetId, toolIds) = FeatureParameterResolver.ResolveBooleanInputs(boolFeat);
+            Assert.AreEqual("body_001", targetId);
+            CollectionAssert.AreEqual(new[] { "hole_001" }, toolIds);
+        }
+    }
+
+    [TestMethod]
+    public void MD23_BooleanSubtractMissingToolOrCutter_RejectedByValidatePlan()
+    {
+        var spec = JsonSerializer.Deserialize<FeatureDesignSpecification>("""
+        {
+          "schema_version": "2.0",
+          "representation": "feature_graph",
+          "status": "ready",
+          "units": "mm",
+          "features": [
+            { "id": "body_001", "type": "cylinder_solid", "parameters": { "radius": 80, "height": 12 } },
+            { "id": "plate_001", "type": "boolean_subtract", "inputs": { "target": "body_001" } }
+          ],
+          "output_bodies": ["plate_001"]
+        }
+        """)!;
+
+        FeatureGraphPlan plan = FeatureDependencyResolver.Resolve(spec);
+        Assert.IsFalse(plan.IsValid);
+        Assert.AreEqual("plate_001", plan.FailedFeatureId);
+        Assert.IsTrue(plan.Errors.Any(e => e.Contains("tool/cutter", StringComparison.OrdinalIgnoreCase)));
+    }
+
+    [TestMethod]
+    public void MD24_HolePatternMissingBodyDiameterOrEdgeOffset_RejectedByValidatePlan()
+    {
+        var spec = JsonSerializer.Deserialize<FeatureDesignSpecification>("""
+        {
+          "schema_version": "2.0",
+          "representation": "feature_graph",
+          "status": "ready",
+          "units": "mm",
+          "features": [
+            { "id": "base_001", "type": "box_solid", "parameters": { "length": 100, "width": 80, "height": 10 } },
+            { "id": "hole_pattern_001", "type": "hole_pattern", "inputs": {}, "parameters": {} }
+          ],
+          "output_bodies": ["hole_pattern_001"]
+        }
+        """)!;
+
+        FeatureGraphPlan plan = FeatureDependencyResolver.Resolve(spec);
+        Assert.IsFalse(plan.IsValid);
+        string joined = string.Join(" | ", plan.Errors);
+        Assert.IsTrue(joined.Contains("valid 'body'", StringComparison.OrdinalIgnoreCase));
+        Assert.IsTrue(joined.Contains("'diameter'", StringComparison.OrdinalIgnoreCase));
+        Assert.IsTrue(joined.Contains("'edge_offset'", StringComparison.OrdinalIgnoreCase));
+
+        // With valid body but missing diameter & edge_offset -> rejected before CAD
+        var missingParamsSpec = JsonSerializer.Deserialize<FeatureDesignSpecification>("""
+        {
+          "schema_version": "2.0",
+          "representation": "feature_graph",
+          "status": "ready",
+          "units": "mm",
+          "features": [
+            { "id": "base_001", "type": "box_solid", "parameters": { "length": 100, "width": 80, "height": 10 } },
+            { "id": "hole_pattern_001", "type": "hole_pattern", "inputs": { "body": "base_001" }, "parameters": {} }
+          ],
+          "output_bodies": ["hole_pattern_001"]
+        }
+        """)!;
+        FeatureGraphPlan paramPlan = FeatureDependencyResolver.Resolve(missingParamsSpec);
+        Assert.IsFalse(paramPlan.IsValid);
+        string pJoined = string.Join(" | ", paramPlan.Errors);
+        Assert.IsTrue(pJoined.Contains("'diameter'", StringComparison.OrdinalIgnoreCase));
+        Assert.IsTrue(pJoined.Contains("'edge_offset'", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [TestMethod]
+    public void CircularFlangeAndHollowBox_FeatureGraphs_ValidateCleanly()
+    {
+        var flange = JsonSerializer.Deserialize<FeatureDesignSpecification>("""
+        {
+          "schema_version": "2.0",
+          "representation": "feature_graph",
+          "status": "ready",
+          "units": "mm",
+          "material": "steel",
+          "features": [
+            { "id": "flange_profile", "type": "circle_profile", "parameters": { "center": [0, 0, 0], "radius": 50 } },
+            { "id": "flange_base", "type": "extrude", "inputs": { "profile": "flange_profile" }, "parameters": { "distance": 10, "direction": [0, 0, 1] } },
+            { "id": "flange_bore", "type": "hole", "inputs": { "body": "flange_base" }, "parameters": { "center": [0, 0, 0], "diameter": 40, "through_all": true } },
+            { "id": "flange_bolt_holes", "type": "hole_pattern", "inputs": { "body": "flange_bore" }, "parameters": { "layout": "explicit_centers", "diameter": 8, "centers": [[37.5, 0], [0, 37.5], [-37.5, 0], [0, -37.5]], "through_all": true } }
+          ],
+          "output_bodies": ["flange_bolt_holes"]
+        }
+        """)!;
+        var box = JsonSerializer.Deserialize<FeatureDesignSpecification>("""
+        {
+          "schema_version": "2.0",
+          "representation": "feature_graph",
+          "status": "ready",
+          "units": "mm",
+          "material": "steel",
+          "features": [
+            { "id": "enclosure_001", "type": "hollow_box", "parameters": { "origin": [0, 0, 0], "length": 100, "width": 80, "height": 60, "wall_thickness": 3, "open_top": true } }
+          ],
+          "output_bodies": ["enclosure_001"]
+        }
+        """)!;
+
+        Assert.IsTrue(FeatureDependencyResolver.Resolve(flange).IsValid);
+        Assert.IsTrue(FeatureDependencyResolver.Resolve(box).IsValid);
+    }
 }

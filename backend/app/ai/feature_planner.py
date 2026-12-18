@@ -50,6 +50,11 @@ def detect_unsupported_features(prompt: str) -> list[str]:
     reasons: list[str] = []
     if re.search(r"\b(?:knurl(?:ing)?|manifold|impeller|turbine(?:\s+blade)?|jet\s+engine|complete\s+engine|automobile\s+engine|camshaft|crankshaft)\b", lower):
         reasons.append("Unsupported complex surface/rotating assembly feature (knurl, manifold, impeller, turbine, camshaft, or engine assembly).")
+    if re.search(r"\byin[-\s]*yang\b|\b(?:engraved|carved|embossed|relief)\s+(?:symbol|logo|motif|artwork|emblem|pattern)\b|\bengrav(?:e|ed|ing)\b", lower):
+        reasons.append(
+            "Unsupported freeform curved or partial-depth surface engraving (such as Yin-Yang artwork): "
+            "the current 31-operation CAD engine supports through/blind planar primitives, fillets, chamfers, threads, gears, panels, and enclosures rather than arbitrary curved spline/relief engraving."
+        )
     return reasons
 
 logger = logging.getLogger("designsim.ai.feature_planner")
@@ -68,6 +73,18 @@ _FEATURE_ROUTING_KEYWORDS = (
     "enclosure",
     "hollow enclosure",
     "hollow box",
+    "hollow rectangular box",
+    "open top",
+    "top face open",
+    "open along",
+    "wall thickness",
+    "circular flange",
+    "pitch circle",
+    "bolt circle",
+    "pcd",
+    "annular plate",
+    "central hole",
+    "central bore",
     "panel box",
     "cabinet",
     "front door",
@@ -113,6 +130,10 @@ _FEATURE_ROUTING_KEYWORDS = (
     "bearing housing",
     "fastener assembly",
     "assembly",
+    "yin-yang",
+    "yin yang",
+    "engraved",
+    "engraving",
     "left-hand",
     "right-hand",
     "linear pattern",
@@ -524,6 +545,8 @@ def route_representation(prompt: str, mode: str = "auto") -> str:
     lower = (prompt or "").lower()
     if any(kw in lower for kw in _FEATURE_ROUTING_KEYWORDS):
         return "feature_graph"
+    if re.search(r"\b(?:circular|round|annular)\b.*\b(?:plate|disc|disk)\b", lower) and re.search(r"\b(?:hole|bore)\b", lower):
+        return "feature_graph"
     if re.search(r"\bm\d+(?:\.\d+)?(?:\s*[x×\*]\s*\d+(?:\.\d+)?)?\b", lower):
         return "feature_graph"
     return "legacy"
@@ -769,6 +792,232 @@ def _try_deterministic_feature_plan(prompt: str) -> FeatureDesignSpecification |
                 spec.clarification_questions = val.errors
                 return spec
             return val.normalized_spec or spec
+
+    # 6b. Circular Flange (central bore + optional equally spaced bolt holes on pitch circle diameter)
+    if "flange" in lower and ("circular" in lower or "bore" in lower or "pcd" in lower or "pitch circle" in lower or "bolt circle" in lower):
+        od_m = re.search(rf"(?:outer\s*diameter|\bod\b)\s*(?:is|of|=|:|to)?\s*{_NUM_UNIT_PAIR}", lower) or re.search(
+            rf"(-?\d+(?:\.\d+)?)\s*(mm|cm|m|inches|inch|in)?\s*(?:outer\s*diameter|\bod\b)", lower
+        )
+        bore_m = re.search(
+            rf"(?:central\s+)?(?:through[-\s]*)?(?:inner\s*diameter|bore\s*diameter|bore(?:\s+of\s+diameter)?|\bid\b)\s*(?:is|of|=|:|to)?\s*{_NUM_UNIT_PAIR}",
+            lower,
+        ) or re.search(
+            rf"(-?\d+(?:\.\d+)?)\s*(mm|cm|m|inches|inch|in)?\s*(?:central\s+)?(?:through[-\s]*)?(?:bore|inner\s+diameter)",
+            lower,
+        )
+        th_m = re.search(rf"(?:thickness|thick)\s*(?:is|of|=|:|to)?\s*{_NUM_UNIT_PAIR}", lower) or re.search(
+            rf"(-?\d+(?:\.\d+)?)\s*(mm|cm|m|inches|inch|in)?\s*thick\b", lower
+        )
+        bh_re = re.compile(
+            rf"(?P<cnt>{_COUNT_TOKEN_PATTERN})\s*(?:equally[-\s]+spaced\s+|evenly[-\s]+spaced\s+)?"
+            r"(?:"
+            rf"(?:diameter\s+|ø\s*|dia\.?\s*)?(?P<dia>-?\d+(?:\.\d+)?)\s*(?P<du>mm|cm|m|in)?\s*(?:diameter\s+)?(?:bolt[\s-]*)?(?:through[\s-]*)?holes?"
+            r"|"
+            rf"(?:bolt[\s-]*)?(?:through[\s-]*)?holes?\s*(?:of\s+)?(?:diameter\s*(?:of\s*)?|ø\s*|dia\.?\s*)?(?P<dia_s>-?\d+(?:\.\d+)?)\s*(?P<du_s>mm|cm|m|in)?"
+            r")",
+            re.IGNORECASE,
+        )
+        bh_m = bh_re.search(lower)
+        pcd_m = re.search(
+            rf"(?:pitch\s*circle\s*diameter|bolt\s*circle\s*diameter|pitch\s*circle|bolt\s*circle|\bpcd\b|\bbcd\b)\s*(?:is|of|=|:|to)?\s*{_NUM_UNIT_PAIR}",
+            lower,
+        ) or re.search(
+            rf"(-?\d+(?:\.\d+)?)\s*(mm|cm|m|inches|inch|in)?\s*(?:pitch\s*circle|bolt\s*circle)(?:\s*diameter)?",
+            lower,
+        )
+        missing_flange: list[str] = []
+        if not od_m:
+            missing_flange.append("outer_diameter")
+        if not th_m:
+            missing_flange.append("thickness")
+        wants_bolts = bool(bh_m or pcd_m or "bolt hole" in lower or "through-hole" in lower or "through hole" in lower)
+        if wants_bolts and not bh_m:
+            missing_flange.extend(["bolt_hole_count", "bolt_hole_diameter"])
+        if wants_bolts and not pcd_m:
+            missing_flange.append("bolt_circle_diameter")
+        if missing_flange:
+            return FeatureDesignSpecification(
+                status="needs_clarification",
+                name="Circular Flange",
+                units="mm",
+                material=mat,
+                missing_parameters=missing_flange,
+                clarification_questions=[f"Please specify {', '.join(missing_flange)} (mm) for the circular flange."],
+            )
+        if od_m and th_m:
+            od = _to_mm(od_m.group(1), od_m.group(2))
+            th = _to_mm(th_m.group(1), th_m.group(2))
+            bore = _to_mm(bore_m.group(1), bore_m.group(2)) if bore_m else None
+            params: dict[str, float] = {"outer_diameter": od, "outer_radius": round(od / 2.0, 6), "thickness": th}
+            feats: list[FeatureDefinition] = [
+                FeatureDefinition(
+                    id="flange_profile",
+                    name="Outer Flange Circle",
+                    type="circle_profile",
+                    parameters={"center": [0, 0, 0], "radius": {"parameter_ref": "outer_radius"}},
+                ),
+                FeatureDefinition(
+                    id="flange_base",
+                    name="Flange Extrusion",
+                    type="extrude",
+                    inputs={"profile": "flange_profile"},
+                    parameters={"distance": {"parameter_ref": "thickness"}, "direction": [0, 0, 1]},
+                ),
+            ]
+            cur_body = "flange_base"
+            if bore is not None:
+                params["bore_diameter"] = bore
+                feats.append(
+                    FeatureDefinition(
+                        id="flange_bore",
+                        name="Central Bore Hole",
+                        type="hole",
+                        inputs={"body": cur_body},
+                        parameters={"center": [0, 0, 0], "diameter": {"parameter_ref": "bore_diameter"}, "through_all": True},
+                    )
+                )
+                cur_body = "flange_bore"
+            if bh_m and pcd_m:
+                n_bh = _parse_count_token(bh_m.group("cnt")) or 0
+                bh_dia = _to_mm(bh_m.group("dia") or bh_m.group("dia_s"), bh_m.group("du") or bh_m.group("du_s"))
+                pcd = _to_mm(pcd_m.group(1), pcd_m.group(2))
+                sa_m = re.search(r"start(?:ing)?\s+angle[^0-9-]*(-?\d+(?:\.\d+)?)", lower)
+                start_deg = float(sa_m.group(1)) if sa_m else 0.0
+                if n_bh <= 0:
+                    return FeatureDesignSpecification(
+                        status="invalid",
+                        name="Circular Flange",
+                        material=mat,
+                        validation_errors=[f"Circular flange bolt_hole_count must be positive (got {n_bh})."],
+                    )
+                params["bolt_hole_diameter"] = bh_dia
+                params["bolt_circle_diameter"] = pcd
+                centers = [
+                    [
+                        round((pcd / 2.0) * math.cos(math.radians(start_deg + (360.0 * i / n_bh))), 6),
+                        round((pcd / 2.0) * math.sin(math.radians(start_deg + (360.0 * i / n_bh))), 6),
+                    ]
+                    for i in range(n_bh)
+                ]
+                feats.append(
+                    FeatureDefinition(
+                        id="flange_bolt_holes",
+                        name=f"Bolt Circle Pattern ({n_bh}x)",
+                        type="hole_pattern",
+                        inputs={"body": cur_body},
+                        parameters={
+                            "layout": "explicit_centers",
+                            "diameter": {"parameter_ref": "bolt_hole_diameter"},
+                            "centers": centers,
+                            "through_all": True,
+                        },
+                    )
+                )
+                cur_body = "flange_bolt_holes"
+            spec = FeatureDesignSpecification(
+                name="Circular Flange",
+                material=mat,
+                parameters=params,
+                features=feats,
+                output_bodies=[cur_body],
+            )
+            val = validate_feature_specification(spec)
+            if not val.valid or val.normalized_spec is None:
+                spec.status = "invalid"
+                spec.validation_errors = val.errors
+                spec.clarification_questions = val.errors
+                return spec
+            return val.normalized_spec
+
+    # 6c. Circular / Annular Plate with optional central through-hole
+    is_circular_plate = bool(
+        re.search(r"\b(?:circular|round|annular)\b(?:\s+\w+){0,2}\s+\b(?:plate|disc|disk)\b", lower)
+    )
+    if (
+        is_circular_plate
+        and "flange" not in lower
+        and "circular pattern" not in lower
+    ):
+        od_m = re.search(rf"(?:outer\s*)?diameter\s*(?:is|of|=|:|to)?\s*{_NUM_UNIT_PAIR}", lower) or re.search(
+            rf"(-?\d+(?:\.\d+)?)\s*(mm|cm|m|inches|inch|in)?\s*(?:outer\s*)?diameter", lower
+        )
+        rad_m = re.search(rf"\bradius\s*(?:is|of|=|:|to)?\s*{_NUM_UNIT_PAIR}", lower)
+        th_m = re.search(rf"(?:thickness|thick)\s*(?:is|of|=|:|to)?\s*{_NUM_UNIT_PAIR}", lower) or re.search(
+            rf"(-?\d+(?:\.\d+)?)\s*(mm|cm|m|inches|inch|in)?\s*thick\b", lower
+        )
+        hole_m = (
+            re.search(
+                rf"(?:central\s+|center\s+)?(?:through[-\s]*)?(?:hole|bore)\s*(?:of\s+)?(?:diameter\s*(?:of\s*)?|ø\s*|dia\.?\s*)?{_NUM_UNIT_PAIR}",
+                lower,
+            )
+            or re.search(
+                rf"(-?\d+(?:\.\d+)?)\s*(mm|cm|m|inches|inch|in)?\s*(?:diameter\s+)?(?:central\s+)?(?:through[-\s]*)?(?:hole|bore)\b",
+                lower,
+            )
+        )
+        wants_hole = bool(re.search(r"\b(?:hole|bore|through[-\s]*hole)\b", lower))
+        missing_cplate: list[str] = []
+        if not od_m and not rad_m:
+            missing_cplate.append("outer_diameter")
+        if not th_m:
+            missing_cplate.append("thickness")
+        if wants_hole and not hole_m:
+            missing_cplate.append("hole_diameter")
+        if missing_cplate:
+            return FeatureDesignSpecification(
+                status="needs_clarification",
+                name="Circular Plate",
+                units="mm",
+                material=mat,
+                missing_parameters=missing_cplate,
+                clarification_questions=[f"Please specify {', '.join(missing_cplate)} (mm) for the circular plate."],
+            )
+        od = _to_mm(od_m.group(1), od_m.group(2)) if od_m else (2.0 * _to_mm(rad_m.group(1), rad_m.group(2)))  # type: ignore[union-attr]
+        th = _to_mm(th_m.group(1), th_m.group(2))  # type: ignore[union-attr]
+        c_params: dict[str, float] = {"outer_diameter": od, "outer_radius": round(od / 2.0, 6), "thickness": th}
+        c_feats: list[FeatureDefinition] = [
+            FeatureDefinition(
+                id="plate_profile",
+                name="Outer Circular Profile",
+                type="circle_profile",
+                parameters={"center": [0, 0, 0], "radius": {"parameter_ref": "outer_radius"}},
+            ),
+            FeatureDefinition(
+                id="plate_base",
+                name="Circular Plate Extrusion",
+                type="extrude",
+                inputs={"profile": "plate_profile"},
+                parameters={"distance": {"parameter_ref": "thickness"}, "direction": [0, 0, 1]},
+            ),
+        ]
+        out_id = "plate_base"
+        if hole_m:
+            hd = _to_mm(hole_m.group(1), hole_m.group(2))
+            c_params["hole_diameter"] = hd
+            c_feats.append(
+                FeatureDefinition(
+                    id="plate_center_hole",
+                    name="Central Through-Hole",
+                    type="hole",
+                    inputs={"body": "plate_base"},
+                    parameters={"center": [0, 0, 0], "diameter": {"parameter_ref": "hole_diameter"}, "through_all": True},
+                )
+            )
+            out_id = "plate_center_hole"
+        c_spec = FeatureDesignSpecification(
+            name="Circular Plate",
+            material=mat,
+            parameters=c_params,
+            features=c_feats,
+            output_bodies=[out_id],
+        )
+        val = validate_feature_specification(c_spec)
+        if not val.valid or val.normalized_spec is None:
+            c_spec.status = "invalid"
+            c_spec.validation_errors = val.errors
+            c_spec.clarification_questions = val.errors
+            return c_spec
+        return val.normalized_spec
 
     # 7. Open-top hollow enclosure (simple box without door/hinge/lock assembly)
     if (
