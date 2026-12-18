@@ -55,10 +55,12 @@ internal sealed class RevolveFeatureOperation : IFeatureOperation
             ?? throw new InvalidOperationException($"Revolve feature '{feature.Id}' must reference a profile input.");
 
         Curve profile = ctx.GetRequiredProfile(profileId, feature.Id);
-        double angleDeg = FeatureParameterResolver.GetOptionalDouble(feature, "angle_deg", 360.0, ctx.NamedParameters, 1.0);
+        double angleDeg = feature.Parameters.ContainsKey("angle")
+            ? FeatureParameterResolver.GetOptionalDouble(feature, "angle", 360.0, ctx.NamedParameters, 1.0)
+            : FeatureParameterResolver.GetOptionalDouble(feature, "angle_deg", 360.0, ctx.NamedParameters, 1.0);
         if (angleDeg <= 0.0 || angleDeg > 360.0)
         {
-            throw new ArgumentOutOfRangeException(nameof(angleDeg), $"Revolve angle_deg must be in (0, 360], got {angleDeg}.");
+            throw new ArgumentOutOfRangeException(nameof(angleDeg), $"Revolve angle must be in (0, 360], got {angleDeg}.");
         }
 
         FeatureParameterResolver.GetOptionalVector(
@@ -128,8 +130,9 @@ internal sealed class CylinderSolidFeatureOperation : IFeatureOperation
             : ProfileBuilder.RequirePositive(feature, "diameter", ctx) / 2.0;
         double height = ProfileBuilder.RequirePositive(feature, "height", ctx);
 
+        string cylPosKey = feature.Parameters.ContainsKey("center") ? "center" : "origin";
         FeatureParameterResolver.GetOptionalVector(
-            feature, "center", 0.0, 0.0, 0.0, ctx.NamedParameters, ctx.UnitScaleToMm,
+            feature, cylPosKey, 0.0, 0.0, 0.0, ctx.NamedParameters, ctx.UnitScaleToMm,
             out double cx, out double cy, out double cz);
 
         var solid = new Solid3d();
@@ -157,8 +160,9 @@ internal sealed class ConeSolidFeatureOperation : IFeatureOperation
         }
         double height = ProfileBuilder.RequirePositive(feature, "height", ctx);
 
+        string conePosKey = feature.Parameters.ContainsKey("center") ? "center" : "origin";
         FeatureParameterResolver.GetOptionalVector(
-            feature, "center", 0.0, 0.0, 0.0, ctx.NamedParameters, ctx.UnitScaleToMm,
+            feature, conePosKey, 0.0, 0.0, 0.0, ctx.NamedParameters, ctx.UnitScaleToMm,
             out double cx, out double cy, out double cz);
 
         var solid = new Solid3d();
@@ -209,15 +213,46 @@ internal sealed class HollowBoxFeatureOperation : IFeatureOperation
         double width = ProfileBuilder.RequirePositive(feature, "width", ctx);
         double height = ProfileBuilder.RequirePositive(feature, "height", ctx);
         double wall = ProfileBuilder.RequirePositive(feature, "wall_thickness", ctx);
-        bool topOpen = FeatureParameterResolver.GetOptionalBool(feature, "top_open", true);
+        string? explicitFace = FeatureParameterResolver.GetOptionalString(feature, "open_face", null)?.Trim().ToLowerInvariant();
+        bool topOpen = feature.Parameters.ContainsKey("open_top")
+            ? FeatureParameterResolver.GetOptionalBool(feature, "open_top", true)
+            : FeatureParameterResolver.GetOptionalBool(feature, "top_open", true);
+        string openFace = !string.IsNullOrWhiteSpace(explicitFace)
+            ? explicitFace!
+            : (topOpen ? "top" : "none");
 
+        double overshoot = BooleanOperationService.ThroughHoleOvershootMm;
         double innerL = length - 2.0 * wall;
-        double innerW = width - 2.0 * wall;
-        double innerH = topOpen ? (height - wall + BooleanOperationService.ThroughHoleOvershootMm) : (height - 2.0 * wall);
+        double innerW;
+        double innerH;
+        double offX = wall;
+        double offY;
+        double offZ = wall;
 
-        if (innerL <= 0.0 || innerW <= 0.0 || innerH <= 0.0)
+        if (openFace == "front_y")
         {
-            throw new InvalidOperationException($"hollow_box '{feature.Id}' wall_thickness ({wall} mm) leaves non-positive interior cavity.");
+            innerW = width - wall + overshoot;
+            innerH = height - 2.0 * wall;
+            offY = -overshoot;
+            if (innerL <= 0.0 || (width - wall) <= 0.0 || innerH <= 0.0)
+            {
+                throw new InvalidOperationException($"hollow_box '{feature.Id}' (open_face='front_y') wall_thickness ({wall} mm) leaves non-positive interior cavity.");
+            }
+        }
+        else if (openFace is "top" or "none")
+        {
+            bool isTop = openFace == "top";
+            innerW = width - 2.0 * wall;
+            innerH = isTop ? (height - wall + overshoot) : (height - 2.0 * wall);
+            offY = wall;
+            if (innerL <= 0.0 || innerW <= 0.0 || (isTop ? (height - wall) : innerH) <= 0.0)
+            {
+                throw new InvalidOperationException($"hollow_box '{feature.Id}' wall_thickness ({wall} mm) leaves non-positive interior cavity.");
+            }
+        }
+        else
+        {
+            throw new ArgumentException($"hollow_box '{feature.Id}' unsupported open_face '{openFace}'. Allowed: 'top', 'front_y', 'none'.");
         }
 
         FeatureParameterResolver.GetOptionalVector(
@@ -233,12 +268,12 @@ internal sealed class HollowBoxFeatureOperation : IFeatureOperation
         inner.SetDatabaseDefaults(ctx.Database);
         inner.CreateBox(innerL, innerW, innerH);
         inner.TransformBy(Matrix3d.Displacement(new Vector3d(
-            ox + wall + innerL / 2.0,
-            oy + wall + innerW / 2.0,
-            oz + wall + innerH / 2.0)));
+            ox + offX + innerL / 2.0,
+            oy + offY + innerW / 2.0,
+            oz + offZ + innerH / 2.0)));
 
         BooleanOperationService.Subtract(outer, inner);
         ctx.RegisterBody(feature.Id, outer);
-        return $"Created hollow_box {length:F2}x{width:F2}x{height:F2} mm (wall={wall:F2}, top_open={topOpen}) -> '{feature.Id}'.";
+        return $"Created hollow_box {length:F2}x{width:F2}x{height:F2} mm (wall={wall:F2}, open_face={openFace}) -> '{feature.Id}'.";
     }
 }

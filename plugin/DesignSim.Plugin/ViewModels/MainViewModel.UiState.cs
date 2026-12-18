@@ -159,6 +159,10 @@ public sealed partial class MainViewModel
             sb.AppendLine($"Drawing: {ActiveDocumentName} ({ActiveDocumentKey})");
             sb.AppendLine($"Backend: {BackendBaseUrl} | {BackendStatusText}");
             sb.AppendLine($"Design ID: {_activeSession.DesignId} | Revision: {DesignRevision} | Sync: {BackendSyncStatusText}");
+            if (!string.IsNullOrWhiteSpace(_activeSession.LastCorrelationId))
+            {
+                sb.AppendLine($"Request ID: {_activeSession.LastCorrelationId}");
+            }
             sb.AppendLine($"Plugin Log: {PluginLogger.CurrentLogFilePath}");
             if (!string.IsNullOrWhiteSpace(ErrorBannerTitle))
             {

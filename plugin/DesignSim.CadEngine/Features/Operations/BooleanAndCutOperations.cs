@@ -79,14 +79,68 @@ internal sealed class HoleFeatureOperation : IFeatureOperation
         double diameter = ProfileBuilder.RequirePositive(feature, "diameter", ctx);
         double radius = diameter / 2.0;
 
+        bool has3D = feature.Parameters.TryGetValue("center", out var ctrEl) &&
+                     ctrEl.ValueKind == System.Text.Json.JsonValueKind.Array &&
+                     ctrEl.GetArrayLength() >= 3;
         FeatureParameterResolver.GetOptionalVector(
             feature, "center", 0.0, 0.0, 0.0, ctx.NamedParameters, ctx.UnitScaleToMm,
             out double cx, out double cy, out double cz);
 
+        string axis = ResolvePrincipalAxis(feature, ctx);
         bool throughAll = FeatureParameterResolver.GetOptionalBool(feature, "through_all", true);
         double overshoot = BooleanOperationService.ThroughHoleOvershootMm;
 
         Extents3d bounds = body.GeometricExtents;
+        using var cutter = new Solid3d();
+        cutter.SetDatabaseDefaults(ctx.Database);
+
+        if (axis == "y")
+        {
+            double minY = bounds.MinPoint.Y;
+            double maxY = bounds.MaxPoint.Y;
+            double bodyDepth = Math.Max(maxY - minY, 1.0);
+            double cutYMin = minY - overshoot;
+            double cutLength = throughAll || !feature.Parameters.ContainsKey("depth")
+                ? bodyDepth + 2.0 * overshoot
+                : ProfileBuilder.RequirePositive(feature, "depth", ctx) + overshoot;
+            double hy = cutYMin + cutLength / 2.0;
+            double hz = has3D ? cz : cy;
+
+            cutter.CreateFrustum(cutLength, radius, radius, radius);
+            cutter.TransformBy(Matrix3d.Rotation(Math.PI / 2.0, Vector3d.XAxis, Point3d.Origin));
+            cutter.TransformBy(Matrix3d.Displacement(new Vector3d(cx, hy, hz)));
+
+            BooleanOperationService.Subtract(body, cutter);
+            ctx.Bodies.Remove(bodyId);
+            ctx.ConsumedBodies.Add(bodyId);
+            ctx.RegisterBody(feature.Id, body);
+            return $"Subtracted Y-axis hole D={diameter:F2} mm at XZ=({cx:F2}, {hz:F2}) -> '{feature.Id}'.";
+        }
+
+        if (axis == "x")
+        {
+            double minX = bounds.MinPoint.X;
+            double maxX = bounds.MaxPoint.X;
+            double bodySpanX = Math.Max(maxX - minX, 1.0);
+            double cutXMin = minX - overshoot;
+            double cutLength = throughAll || !feature.Parameters.ContainsKey("depth")
+                ? bodySpanX + 2.0 * overshoot
+                : ProfileBuilder.RequirePositive(feature, "depth", ctx) + overshoot;
+            double hx = cutXMin + cutLength / 2.0;
+            double hy = has3D ? cy : cx;
+            double hz = has3D ? cz : cy;
+
+            cutter.CreateFrustum(cutLength, radius, radius, radius);
+            cutter.TransformBy(Matrix3d.Rotation(Math.PI / 2.0, Vector3d.YAxis, Point3d.Origin));
+            cutter.TransformBy(Matrix3d.Displacement(new Vector3d(hx, hy, hz)));
+
+            BooleanOperationService.Subtract(body, cutter);
+            ctx.Bodies.Remove(bodyId);
+            ctx.ConsumedBodies.Add(bodyId);
+            ctx.RegisterBody(feature.Id, body);
+            return $"Subtracted X-axis hole D={diameter:F2} mm at YZ=({hy:F2}, {hz:F2}) -> '{feature.Id}'.";
+        }
+
         double minZ = bounds.MinPoint.Z;
         double maxZ = bounds.MaxPoint.Z;
         double bodyHeight = Math.Max(maxZ - minZ, 1.0);
@@ -105,8 +159,6 @@ internal sealed class HoleFeatureOperation : IFeatureOperation
             cutHeight = depth + overshoot;
         }
 
-        using var cutter = new Solid3d();
-        cutter.SetDatabaseDefaults(ctx.Database);
         cutter.CreateFrustum(cutHeight, radius, radius, radius);
         cutter.TransformBy(Matrix3d.Displacement(new Vector3d(cx, cy, cutZMin + cutHeight / 2.0)));
 
@@ -116,6 +168,36 @@ internal sealed class HoleFeatureOperation : IFeatureOperation
         ctx.ConsumedBodies.Add(bodyId);
         ctx.RegisterBody(feature.Id, body);
         return $"Subtracted hole D={diameter:F2} mm at ({cx:F2}, {cy:F2}) -> '{feature.Id}'.";
+    }
+
+    private static string ResolvePrincipalAxis(FeatureDefinition feature, FeatureExecutionContext ctx)
+    {
+        string key = feature.Parameters.ContainsKey("direction") ? "direction" : (feature.Parameters.ContainsKey("axis") ? "axis" : string.Empty);
+        if (string.IsNullOrEmpty(key)) return "z";
+
+        var el = feature.Parameters[key];
+        if (el.ValueKind == System.Text.Json.JsonValueKind.String)
+        {
+            string tok = (el.GetString() ?? "z").Trim().ToLowerInvariant().TrimStart('+', '-');
+            if (tok is "x" or "y" or "z") return tok;
+            throw new ArgumentException($"Hole '{feature.Id}' unsupported direction '{el.GetString()}'. Only X, Y, Z axes are supported.");
+        }
+
+        if (el.ValueKind == System.Text.Json.JsonValueKind.Array)
+        {
+            if (FeatureParameterResolver.TryGetVector2Or3(feature, key, ctx.NamedParameters, 1.0, out double vx, out double vy, out double vz, out string? err))
+            {
+                bool nx = Math.Abs(vx) > 1e-6;
+                bool ny = Math.Abs(vy) > 1e-6;
+                bool nz = Math.Abs(vz) > 1e-6;
+                if (nx && !ny && !nz) return "x";
+                if (!nx && ny && !nz) return "y";
+                if (!nx && !ny && nz) return "z";
+            }
+            throw new ArgumentException($"Hole '{feature.Id}' vector direction must be aligned with a single principal axis (X, Y, or Z). {err}");
+        }
+
+        throw new ArgumentException($"Hole '{feature.Id}' unsupported direction parameter format.");
     }
 }
 
@@ -157,10 +239,14 @@ internal sealed class HolePatternFeatureOperation : IFeatureOperation
             double bcd = FeatureParameterResolver.GetOptionalDouble(feature, "bolt_circle_diameter", 0.0, ctx.NamedParameters, ctx.UnitScaleToMm);
             double circleR = bcd > 0.0 ? bcd / 2.0 : ProfileBuilder.RequirePositive(feature, "radius", ctx);
             FeatureParameterResolver.GetOptionalVector(feature, "center", 0.0, 0.0, 0.0, ctx.NamedParameters, ctx.UnitScaleToMm, out double pcx, out double pcy, out _);
-            double startDeg = FeatureParameterResolver.GetOptionalDouble(feature, "start_angle_deg", 0.0, ctx.NamedParameters, 1.0);
+            double startDeg = feature.Parameters.ContainsKey("start_angle")
+                ? FeatureParameterResolver.GetOptionalDouble(feature, "start_angle", 0.0, ctx.NamedParameters, 1.0)
+                : FeatureParameterResolver.GetOptionalDouble(feature, "start_angle_deg", 0.0, ctx.NamedParameters, 1.0);
+            double spanDeg = FeatureParameterResolver.GetOptionalDouble(feature, "angular_span", 360.0, ctx.NamedParameters, 1.0);
+            double stepDeg = Math.Abs(spanDeg - 360.0) < 1e-6 ? (360.0 / count) : (spanDeg / Math.Max(1, count - 1));
             for (int i = 0; i < count; i++)
             {
-                double a = (startDeg * Math.PI / 180.0) + (2.0 * Math.PI * i / count);
+                double a = (startDeg + stepDeg * i) * Math.PI / 180.0;
                 centers.Add((pcx + circleR * Math.Cos(a), pcy + circleR * Math.Sin(a)));
             }
         }

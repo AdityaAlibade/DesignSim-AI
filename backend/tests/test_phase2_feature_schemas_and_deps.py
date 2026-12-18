@@ -30,7 +30,7 @@ def test_phase2_operation_registry_matches_schema_and_python_allowlist():
     assert schema["properties"]["schema_version"]["const"] == "2.0"
     reg_ops = {entry["type"] for entry in reg["operations"]}
     assert reg_ops == ALLOWLISTED_FEATURE_TYPES
-    assert len(reg_ops) == 25
+    assert len(reg_ops) == 31
 
 
 def test_valid_7_demo_fixtures_parse_and_toposort():

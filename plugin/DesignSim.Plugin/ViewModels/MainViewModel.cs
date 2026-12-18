@@ -7,6 +7,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using DesignSim.Core.Features;
 using DesignSim.Core.Models;
 using DesignSim.Plugin.Services;
 
@@ -71,6 +72,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
     private bool _isDatabaseAvailable = true;
     private string _backendStatusText = "Checking...";
     private string _loadingMessage = string.Empty;
+    private string _elapsedProcessingText = string.Empty;
     private bool _reviewSketchBeforeGenerate = true;
     private string _historySearchText = string.Empty;
     private HistoryItemDto? _selectedBackendHistoryItem;
@@ -204,7 +206,12 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
     public string ActiveDocumentName => _activeSession.DocumentName;
     public int DesignRevision => _activeSession.Revision;
     public string BackendSyncStatusText => _activeSession.BackendSyncStatus;
-    public string TrackedEntityIdDisplay => string.IsNullOrWhiteSpace(_activeSession.TrackedEntityId) ? "None" : _activeSession.TrackedEntityId!;
+    public string TrackedEntityIdDisplay =>
+        string.IsNullOrWhiteSpace(_activeSession.TrackedEntityId)
+            ? "None"
+            : _activeSession.TrackedEntityIds.Count > 1
+                ? $"{_activeSession.TrackedEntityId} (+{_activeSession.TrackedEntityIds.Count - 1} more)"
+                : _activeSession.TrackedEntityId!;
     public DesignSpecification? CurrentValidatedSpecification => _activeSession.ActiveSpecification?.DeepClone();
     public DesignSpecification? LastSuccessfulSpecification => _activeSession.LastSuccessfulSpecification?.DeepClone();
     public AnalysisResponse? CurrentAnalysis => _activeSession.LastAnalysis;
@@ -218,6 +225,10 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
             {
                 _activeSession.SidebarState = value;
                 OnPropertyChanged(nameof(StateDisplayLabel));
+                OnPropertyChanged(nameof(IsInternalExecutionError));
+                OnPropertyChanged(nameof(ShowClarificationInputControls));
+                OnPropertyChanged(nameof(ShowInternalRetryButton));
+                OnPropertyChanged(nameof(CorrectionPanelTitle));
                 NotifyUiPresentationChanged();
             }
         }
@@ -308,7 +319,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
     public bool CanCancel => IsBusy;
     public bool CanEditOrRegenerate => !IsBusy && !IsClarificationRequired && (_activeSession.LastSuccessfulSpecification is not null || _activeSession.IsReviewPending);
     public bool CanDiscardDraftEdits => !IsBusy && (_activeSession.Draft.HasPendingEdits || _activeSession.IsReviewPending) && (_activeSession.LastSuccessfulSpecification is not null || _activeSession.ActiveSpecification is not null);
-    public bool CanApplyModification => !IsBusy && !IsClarificationRequired && _activeSession.LastSuccessfulSpecification is not null;
+    public bool CanApplyModification => !IsBusy && !IsClarificationRequired && (_activeSession.LastSuccessfulSpecification is not null || _activeSession.LastCommittedFeatureSpecification is not null);
     public bool CanUndoModification => !IsBusy && !IsClarificationRequired && _activeSession.RevisionHistory.Count >= 2;
     public bool CanRestoreSelectedRevision => !IsBusy && !IsClarificationRequired && SelectedRevisionEntry is not null && !SelectedRevisionEntry.IsCurrent;
     public bool CanExportSpecification => !IsBusy && _activeSession.LastSuccessfulSpecification is not null;
@@ -325,6 +336,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         : "Validate & Regenerate CAD";
 
     public string LoadingMessage { get => _loadingMessage; private set => SetProperty(ref _loadingMessage, value); }
+    public string ElapsedProcessingText { get => _elapsedProcessingText; private set => SetProperty(ref _elapsedProcessingText, value); }
 
     public string? SelectedSketchPath
     {
@@ -478,6 +490,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
             if (SetProperty(ref _isClarificationRequired, value))
             {
                 _activeSession.IsClarificationRequired = value;
+                OnPropertyChanged(nameof(IsInternalExecutionError));
+                OnPropertyChanged(nameof(ShowClarificationInputControls));
+                OnPropertyChanged(nameof(ShowInternalRetryButton));
                 OnPropertyChanged(nameof(ShowClarificationOrCorrectionPanel));
                 OnPropertyChanged(nameof(CorrectionPanelTitle));
                 NotifyActionStatesChanged();
@@ -493,6 +508,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
             if (SetProperty(ref _errorBannerTitle, value))
             {
                 OnPropertyChanged(nameof(HasValidationErrorBanner));
+                OnPropertyChanged(nameof(IsInternalExecutionError));
+                OnPropertyChanged(nameof(ShowClarificationInputControls));
+                OnPropertyChanged(nameof(ShowInternalRetryButton));
                 OnPropertyChanged(nameof(ShowClarificationOrCorrectionPanel));
                 OnPropertyChanged(nameof(CorrectionPanelTitle));
                 NotifyUiPresentationChanged();
@@ -501,10 +519,15 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
     }
 
     public bool HasValidationErrorBanner => !string.IsNullOrWhiteSpace(ErrorBannerTitle);
+    public bool IsInternalExecutionError => CurrentState == SidebarState.ErrorOccurred && !IsClarificationRequired && HasValidationErrorBanner;
     public bool ShowClarificationOrCorrectionPanel => IsClarificationRequired || HasValidationErrorBanner;
-    public string CorrectionPanelTitle => HasValidationErrorBanner
-        ? $"{ErrorBannerTitle} — Correction Required"
-        : "Clarification Required";
+    public bool ShowClarificationInputControls => IsClarificationRequired || (HasValidationErrorBanner && !IsInternalExecutionError);
+    public bool ShowInternalRetryButton => IsInternalExecutionError && HasFeatureGraph;
+    public string CorrectionPanelTitle => IsInternalExecutionError
+        ? ErrorBannerTitle
+        : (HasValidationErrorBanner
+            ? $"{ErrorBannerTitle} — Correction Required"
+            : "Clarification Required");
 
     public string ValidationErrorsText { get => _validationErrorsText; private set { if (SetProperty(ref _validationErrorsText, value)) NotifyStatusToneChanged(); } }
     public bool HasMissingParametersText => !string.IsNullOrWhiteSpace(MissingParametersText);
@@ -727,11 +750,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
 
         _activeSession.InputSourceType = "text";
         _activeSession.OriginalPrompt = trimmedPrompt;
-        if (!string.Equals(SelectedGenerationMode, "legacy", StringComparison.OrdinalIgnoreCase))
-        {
-            return GenerateWithFeatureRoutingAsync(trimmedPrompt);
-        }
-        return ExecutePromptGenerationAsync(trimmedPrompt);
+        return GenerateWithFeatureRoutingAsync(trimmedPrompt);
     }
 
     public async Task SubmitClarificationAsync()
@@ -978,6 +997,11 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         DesignSpecification? baselineSpec = targetSession.LastSuccessfulSpecification;
         if (baselineSpec is null)
         {
+            if (targetSession.LastCommittedFeatureSpecification is not null || FeatureEditor.HasFeatureGraph)
+            {
+                await ApplyFeatureModificationAsync();
+                return;
+            }
             CurrentState = SidebarState.ValidationFailed;
             StatusMessage = "No validated design exists yet. Generate a design before modifying it.";
             return;
@@ -1216,6 +1240,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         }
 
         IsClarificationRequired = false;
+        ErrorBannerTitle = string.Empty;
+        ValidationErrorsText = string.Empty;
         ClarificationAnswerText = string.Empty;
         MissingParametersText = string.Empty;
         ClarificationQuestionsText = string.Empty;
@@ -1310,6 +1336,29 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         return RestoreRevisionInternalAsync(SelectedRevisionEntry, $"Revision Restore (from Rev {SelectedRevisionEntry.Revision})");
     }
 
+    private static bool TryExtractFeatureSpecFromRaw(string? rawJson, out FeatureDesignSpecification? featureSpec)
+    {
+        featureSpec = null;
+        if (string.IsNullOrWhiteSpace(rawJson)) return false;
+        try
+        {
+            using JsonDocument doc = JsonDocument.Parse(rawJson);
+            if (!doc.RootElement.TryGetProperty("revision", out JsonElement revEl)) return false;
+            if (!revEl.TryGetProperty("specification", out JsonElement specEl)) return false;
+            if (specEl.TryGetProperty("representation", out JsonElement reprEl) &&
+                string.Equals(reprEl.GetString(), "feature_graph", StringComparison.OrdinalIgnoreCase))
+            {
+                featureSpec = JsonSerializer.Deserialize<FeatureDesignSpecification>(specEl.GetRawText());
+                return featureSpec is not null;
+            }
+        }
+        catch
+        {
+            // Ignore raw extraction failures and fall back cleanly to local snapshot.
+        }
+        return false;
+    }
+
     private Task RestoreRevisionInternalAsync(DesignRevisionEntry entry, string operationType)
     {
         DesignSessionState targetSession = _activeSession;
@@ -1318,6 +1367,97 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
             CurrentState = SidebarState.ValidationFailed;
             StatusMessage = "Selected revision does not belong to the active drawing session.";
             return Task.CompletedTask;
+        }
+
+        if (entry.FeatureSpecification is not null)
+        {
+            FeatureDesignSpecification candidateFeatureSpec = entry.FeatureSpecification.DeepClone();
+            return ExecuteWithBusyGuardAsync(async (token, requestGenId) =>
+            {
+                FeatureDesignSpecification restoredFeatureSpec = candidateFeatureSpec;
+                List<string> execOrder = new();
+
+                if (!string.IsNullOrWhiteSpace(entry.BackendRevisionId))
+                {
+                    CurrentState = SidebarState.ProcessingRequest;
+                    LoadingMessage = $"Restoring persisted Feature Rev {entry.Revision}...";
+                    StatusMessage = $"Requesting safe zero-AI revision restoration for Rev {entry.Revision}...";
+
+                    var restoreResult = await _apiClient.RestoreRevisionAsync(
+                        targetSession.DesignId,
+                        entry.BackendRevisionId!,
+                        new RevisionRestoreRequest
+                        {
+                            ExpectedBaseRevision = targetSession.BackendRevision > 0 ? targetSession.BackendRevision : null,
+                            OperationId = $"restore-{entry.BackendRevisionId}-{Guid.NewGuid():N}"[..32]
+                        },
+                        token);
+                    if (!IsCurrentRequest(requestGenId)) return;
+
+                    if (restoreResult.StatusCode == HttpStatusCode.Conflict)
+                    {
+                        RestoreRollbackAfterCancelOrFailure(
+                            targetSession,
+                            restoreResult.ErrorMessage ?? "Stale revision conflict during restore (HTTP 409). Current design preserved.",
+                            SidebarState.ErrorOccurred);
+                        return;
+                    }
+
+                    if (restoreResult.IsSuccess && restoreResult.Data?.Revision is not null)
+                    {
+                        targetSession.PendingBackendRevisionId = restoreResult.Data.Revision.RevisionId;
+                        if (TryExtractFeatureSpecFromRaw(restoreResult.RawJson, out FeatureDesignSpecification? extracted) && extracted is not null)
+                        {
+                            restoredFeatureSpec = extracted;
+                        }
+                    }
+                    else if (restoreResult.IsConnectionFailure)
+                    {
+                        HandleConnectionFailure(restoreResult.ErrorMessage ?? $"Cannot reach backend at {BackendBaseUrl}.");
+                        return;
+                    }
+                    else if (restoreResult.StatusCode is not (HttpStatusCode.NotFound or HttpStatusCode.NotImplemented))
+                    {
+                        RestoreRollbackAfterCancelOrFailure(
+                            targetSession,
+                            $"{restoreResult.ErrorMessage ?? "Backend rejected revision restoration."} Current design preserved.",
+                            SidebarState.ValidationFailed);
+                        return;
+                    }
+                }
+
+                CurrentState = SidebarState.ProcessingRequest;
+                LoadingMessage = $"Validating restored Feature Rev {entry.Revision}...";
+                ApiResult<FeatureValidateResponseDto> valRes = await _apiClient.ValidateFeaturesAsync(restoredFeatureSpec, token);
+                if (!IsCurrentRequest(requestGenId)) return;
+                if (valRes.IsConnectionFailure)
+                {
+                    HandleConnectionFailure(valRes.ErrorMessage ?? $"Cannot reach backend at {BackendBaseUrl}.");
+                    return;
+                }
+                if (!valRes.IsSuccess || valRes.Data is null || !valRes.Data.Valid)
+                {
+                    string errMsg = valRes.Data is { Errors.Count: > 0 }
+                        ? string.Join(" ", valRes.Data.Errors)
+                        : (valRes.ErrorMessage ?? "Historical feature revision failed backend validation.");
+                    RestoreRollbackAfterCancelOrFailure(targetSession, $"{errMsg} Current design preserved.", SidebarState.ValidationFailed);
+                    return;
+                }
+
+                restoredFeatureSpec = valRes.Data.Specification ?? restoredFeatureSpec;
+                execOrder = valRes.Data.ExecutionOrder.ToList();
+                targetSession.ActiveFeatureSpecification = restoredFeatureSpec;
+                targetSession.LastFeatureExecutionOrder = execOrder;
+                SyncFeatureEditorFromSession(targetSession);
+
+                await ExecuteNativeFeatureAndAnalyzeAsync(
+                    targetSession,
+                    restoredFeatureSpec,
+                    token,
+                    requestGenId,
+                    operationType: operationType,
+                    instruction: entry.Instruction);
+            });
         }
 
         DesignSpecification candidateSpec = entry.Specification.DeepClone();
@@ -1969,6 +2109,39 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         _activeRequestCts = new CancellationTokenSource();
         long requestGenId = ++_requestGenerationId;
 
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        ElapsedProcessingText = "00:00 elapsed";
+        SynchronizationContext? syncCtx = SynchronizationContext.Current;
+        using var elapsedCts = CancellationTokenSource.CreateLinkedTokenSource(_activeRequestCts.Token);
+        Task elapsedLoop = Task.Run(async () =>
+        {
+            try
+            {
+                while (!elapsedCts.Token.IsCancellationRequested)
+                {
+                    await Task.Delay(1000, elapsedCts.Token);
+                    string formatted = $"{sw.Elapsed:mm\\:ss} elapsed";
+                    if (syncCtx is not null)
+                    {
+                        syncCtx.Post(_ =>
+                        {
+                            if (IsCurrentRequest(requestGenId) && IsBusy)
+                            {
+                                ElapsedProcessingText = formatted;
+                            }
+                        }, null);
+                    }
+                    else if (IsCurrentRequest(requestGenId) && IsBusy)
+                    {
+                        ElapsedProcessingText = formatted;
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        });
+
         try
         {
             await work(_activeRequestCts.Token, requestGenId);
@@ -1984,6 +2157,10 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         }
         finally
         {
+            elapsedCts.Cancel();
+            sw.Stop();
+            try { await elapsedLoop; } catch { }
+            ElapsedProcessingText = string.Empty;
             LoadingMessage = string.Empty;
             IsBusy = false;
             _activeRequestCts?.Dispose();

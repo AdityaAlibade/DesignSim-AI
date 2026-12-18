@@ -25,8 +25,19 @@ public static class FeatureParameterResolver
         "inner_diameter", "outer_diameter", "bottom_radius", "top_radius",
         "wall_thickness", "distance", "depth", "edge_offset", "corner_radius",
         "spacing", "spacing_x", "spacing_y", "slot_width", "slot_length",
-        "head_height", "shaft_length", "shaft_diameter", "hole_diameter",
-        "center", "origin", "axis_point", "points", "locations", "step"
+        "head_height", "head_diameter", "shaft_length", "shaft_diameter", "hole_diameter",
+        "pitch", "nominal_diameter", "threaded_length", "thread_start_z",
+        "length_below_head", "socket_across_flats", "socket_depth",
+        "drive_across_flats", "drive_depth", "countersink_diameter",
+        "module", "face_width", "bore_diameter",
+        "base_length", "base_width", "base_thickness", "housing_width",
+        "housing_depth", "housing_height", "bore_center_z_above_base", "mounting_hole_diameter",
+        "bolt_across_flats", "bolt_head_height", "bolt_shaft_diameter", "bolt_length_below_head",
+        "nut_across_flats", "nut_thickness", "nut_bore_diameter",
+        "washer_outer_diameter", "washer_inner_diameter", "washer_thickness",
+        "chamfer_distance", "fillet_radius",
+        "center", "origin", "axis_point", "points", "locations", "step",
+        "translation", "rotation_origin"
     };
 
     public static bool TryGetUnitScaleToMm(string? units, out double scale, out string? error)

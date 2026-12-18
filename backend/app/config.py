@@ -2,7 +2,7 @@
 
 from functools import lru_cache
 from pathlib import Path
-from pydantic import Field, field_validator
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -35,7 +35,14 @@ class Settings(BaseSettings):
     ollama_base_url: str = Field(default="http://127.0.0.1:11434")
     ollama_model: str = Field(default="")
     ollama_keep_alive: str = Field(default="10m")
-    ai_timeout_seconds: int = Field(default=60, ge=1, le=600)
+    ai_connect_timeout_seconds: int = Field(default=10, ge=1, le=60)
+    ai_timeout_seconds: int = Field(
+        default=180,
+        ge=1,
+        le=600,
+        validation_alias=AliasChoices("ai_timeout_seconds", "ai_inference_timeout_seconds"),
+    )
+    generation_deadline_seconds: int = Field(default=210, ge=5, le=600)
     ai_debug_logging: bool = Field(default=False)
 
     @field_validator("ai_provider", mode="before")

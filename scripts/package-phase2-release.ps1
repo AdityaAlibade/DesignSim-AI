@@ -48,7 +48,7 @@ $PkgReadme = @"
 # DesignSim AI ($Version) — Phase 2 Feature-Based Parametric CAD Release Candidate
 
 ## What's Included
-- ``plugin/`` — Release|x64 AutoCAD 2026 plugin featuring dual-mode generation (v1.0 Legacy + v2.0 Parametric Feature Graph), WPF Feature Tree & Parameter Editor, and Native AutoCAD FeatureExecutionEngine (25 allowlisted operations).
+- ``plugin/`` — Release|x64 AutoCAD 2026 plugin featuring automatic internal CAD engine routing (v1.0 Legacy + v2.0 Parametric Feature Graph), WPF Feature Tree & Parameter Editor, and Native AutoCAD FeatureExecutionEngine (25 allowlisted operations).
 - ``backend/`` — FastAPI service supporting ``/generate/*``, ``/validate``, ``/analyze``, ``/history``, ``/report``, AND Phase 2 ``/features/plan``, ``/features/plan-image``, ``/features/validate``, ``/features/modify``, ``/features/analyze``.
 - ``contracts/`` — Shared JSON Schemas v1.0 & v2.0 (``contracts/features/``).
 - ``examples/phase2-features/`` — All 7 verified demonstration parametric CAD specifications.
@@ -58,7 +58,7 @@ $PkgReadme = @"
 1. Run ``.\scripts\setup-backend.ps1``.
 2. Run ``.\scripts\start-backend.ps1``.
 3. Open AutoCAD 2026 (metric ``acadiso.dwt``), ``NETLOAD`` ``plugin\DesignSim.Plugin.dll``, run ``DESIGNSIM``.
-4. Select CAD Engine mode ``Auto Detect (Recommended)`` or ``Advanced Feature CAD (v2.0)`` in the sidebar.
+4. Enter any part or panel description and click Generate CAD — the system automatically routes standard models and parametric feature graphs internally.
 "@
 Set-Content -Path (Join-Path $StageDir "README.md") -Value $PkgReadme -Encoding UTF8
 

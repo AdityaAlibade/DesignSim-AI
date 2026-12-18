@@ -79,17 +79,35 @@ public sealed class FeatureExecutionEngine
         ObjectId? previousEntityId = null,
         CadGenerationOptions? options = null)
     {
+        IReadOnlyList<ObjectId>? previousIds = previousEntityId.HasValue && !previousEntityId.Value.IsNull
+            ? new[] { previousEntityId.Value }
+            : null;
+        return Execute(document, specification, previousIds, options);
+    }
+
+    public FeatureExecutionResult Execute(
+        Document? document,
+        FeatureDesignSpecification? specification,
+        IReadOnlyList<ObjectId>? previousEntityIds,
+        CadGenerationOptions? options = null)
+    {
         options ??= new CadGenerationOptions();
 
         FeatureGraphPlan plan = ValidatePlan(specification, out List<string> planErrors);
         if (!plan.IsValid || specification is null)
         {
+            string reason = string.Join(" ", planErrors);
+            string structuredMsg = plan.FailedFeatureId is not null
+                ? $"Failed feature: {plan.FailedFeatureId}\nOperation: {plan.FailedFeatureType ?? "unknown"}\nStage: {plan.FailureStage ?? "Dependency validation"}\nReason: {reason}\nTransaction: Rolled back"
+                : reason;
             return new FeatureExecutionResult
             {
                 Status = "error",
                 Succeeded = false,
+                FailedFeatureId = plan.FailedFeatureId,
+                FailedFeatureType = plan.FailedFeatureType,
                 ErrorCode = CadErrorCodes.InvalidDimensions,
-                Message = string.Join(" ", planErrors)
+                Message = structuredMsg
             };
         }
 
@@ -136,16 +154,23 @@ public sealed class FeatureExecutionEngine
             };
         }
 
-        if (previousEntityId.HasValue && !previousEntityId.Value.IsNull &&
-            previousEntityId.Value.Database != document.Database)
+        var prevIdList = (previousEntityIds ?? Array.Empty<ObjectId>())
+            .Where(id => !id.IsNull)
+            .Distinct()
+            .ToList();
+
+        foreach (ObjectId prevId in prevIdList)
         {
-            return new FeatureExecutionResult
+            if (prevId.Database != document.Database)
             {
-                Status = "error",
-                Succeeded = false,
-                ErrorCode = CadErrorCodes.WrongDocument,
-                Message = $"Tracked entity {previousEntityId} does not belong to active drawing '{document.Name}'."
-            };
+                return new FeatureExecutionResult
+                {
+                    Status = "error",
+                    Succeeded = false,
+                    ErrorCode = CadErrorCodes.WrongDocument,
+                    Message = $"Tracked entity {prevId} does not belong to active drawing '{document.Name}'."
+                };
+            }
         }
 
         FeatureParameterResolver.TryGetUnitScaleToMm(specification.Units, out double unitScale, out _);
@@ -155,7 +180,7 @@ public sealed class FeatureExecutionEngine
         {
             return TransactionHelper.ExecuteInModelSpace(document, (db, tr, modelSpace) =>
             {
-                Entity? previousEntity = null;
+                var previousEntities = new List<Entity>();
                 PlacementTransform effectivePlacement = options.Placement ?? PlacementTransform.Identity;
                 bool preserveVisuals = options.PreserveVisualProperties;
                 ObjectId? preservedLayerId = null;
@@ -165,9 +190,8 @@ public sealed class FeatureExecutionEngine
                 LineWeight? preservedLineWeight = null;
                 string? recordedDesignId = null;
 
-                if (previousEntityId.HasValue && !previousEntityId.Value.IsNull)
+                foreach (ObjectId targetId in prevIdList)
                 {
-                    ObjectId targetId = previousEntityId.Value;
                     if (!targetId.IsValid || targetId.IsErased)
                     {
                         if (!options.AllowMissingEntityRecovery)
@@ -180,13 +204,15 @@ public sealed class FeatureExecutionEngine
                                 Message = $"Tracked entity {targetId} was deleted or erased in this drawing."
                             };
                         }
+                        continue;
                     }
-                    else
+
+                    Entity? prevEnt = tr.GetObject(targetId, OpenMode.ForWrite, openErased: false) as Entity;
+                    if (prevEnt is not null && !prevEnt.IsErased)
                     {
-                        previousEntity = tr.GetObject(targetId, OpenMode.ForWrite, openErased: false) as Entity;
-                        if (previousEntity is not null && !previousEntity.IsErased)
+                        if (previousEntities.Count == 0)
                         {
-                            if (previousEntity is Solid3d prevSolid &&
+                            if (prevEnt is Solid3d prevSolid &&
                                 CadGenerationService.TryReadMetadataXData(
                                     prevSolid,
                                     out _,
@@ -208,13 +234,14 @@ public sealed class FeatureExecutionEngine
 
                             if (preserveVisuals)
                             {
-                                preservedLayerId = previousEntity.LayerId;
-                                preservedColor = previousEntity.Color?.Clone() as Autodesk.AutoCAD.Colors.Color;
-                                preservedLinetypeId = previousEntity.LinetypeId;
-                                preservedLinetypeScale = previousEntity.LinetypeScale;
-                                preservedLineWeight = previousEntity.LineWeight;
+                                preservedLayerId = prevEnt.LayerId;
+                                preservedColor = prevEnt.Color?.Clone() as Autodesk.AutoCAD.Colors.Color;
+                                preservedLinetypeId = prevEnt.LinetypeId;
+                                preservedLinetypeScale = prevEnt.LinetypeScale;
+                                preservedLineWeight = prevEnt.LineWeight;
                             }
                         }
+                        previousEntities.Add(prevEnt);
                     }
                 }
 
@@ -248,12 +275,14 @@ public sealed class FeatureExecutionEngine
 
                     // Finalize output bodies, measure volume, preserve placement & visual properties, append cleanly
                     var outputEntityIds = new List<string>();
+                    var finalSolids = new List<(string BodyId, Solid3d Solid)>();
                     double totalMeasuredVol = 0.0;
                     string? primaryEntityId = null;
 
                     foreach (string outId in specification.OutputBodies)
                     {
                         Solid3d solid = ctx.GetRequiredBody(outId, outId);
+                        finalSolids.Add((outId, solid));
                         double vol = solid.MassProperties.Volume;
                         totalMeasuredVol += vol;
 
@@ -263,7 +292,7 @@ public sealed class FeatureExecutionEngine
 
                         CadGenerationService.ApplyExplicitPlacement(solid, effectivePlacement);
 
-                        if (preserveVisuals && previousEntity is not null)
+                        if (preserveVisuals && previousEntities.Count > 0)
                         {
                             if (preservedLayerId.HasValue && preservedLayerId.Value.IsValid)
                                 solid.LayerId = preservedLayerId.Value;
@@ -294,11 +323,38 @@ public sealed class FeatureExecutionEngine
                             revision: options.Revision,
                             designId: string.IsNullOrWhiteSpace(options.DesignId) ? recordedDesignId : options.DesignId.Trim(),
                             material: specification.Material ?? "unspecified",
-                            geometrySignature: $"fg:{specification.Features.Count}:{string.Join(",", specification.OutputBodies)}");
+                            geometrySignature: $"fg:{specification.Features.Count}:{outId}:{string.Join(",", specification.OutputBodies)}");
 
                         string idStr = appendedId.ToString();
                         outputEntityIds.Add(idStr);
                         primaryEntityId ??= idStr;
+                    }
+
+                    // Multi-body assembly pairwise solid interference check (native Solid3d.CheckInterference)
+                    var interferencePairs = new List<string>();
+                    if (finalSolids.Count > 1)
+                    {
+                        for (int i = 0; i < finalSolids.Count; i++)
+                        {
+                            for (int j = i + 1; j < finalSolids.Count; j++)
+                            {
+                                if (finalSolids[i].Solid.CheckInterference(finalSolids[j].Solid))
+                                {
+                                    interferencePairs.Add($"{finalSolids[i].BodyId} <-> {finalSolids[j].BodyId}");
+                                }
+                            }
+                        }
+
+                        ctx.StepDiagnostics.Add(new FeatureStepDiagnostic
+                        {
+                            FeatureId = "assembly_interference_check",
+                            FeatureType = "interference_check",
+                            Status = interferencePairs.Count == 0 ? "succeeded" : "warning",
+                            OutputKind = "diagnostic",
+                            Message = interferencePairs.Count == 0
+                                ? $"Verified {finalSolids.Count} assembly solid(s) with 0 pairwise intersections."
+                                : $"Detected {interferencePairs.Count} solid intersection pair(s): {string.Join(", ", interferencePairs)}."
+                        });
                     }
 
                     // Erase any temporary solids appended during fillet/chamfer that are NOT final output_bodies
@@ -310,17 +366,24 @@ public sealed class FeatureExecutionEngine
                         }
                     }
 
-                    // Replace previous entity only after all new output bodies succeed
-                    if (previousEntity is not null && !previousEntity.IsErased)
+                    // Replace ALL previously tracked entities atomically ONLY after all new output bodies succeed
+                    foreach (Entity prev in previousEntities)
                     {
-                        previousEntity.Erase(true);
+                        if (!prev.IsErased)
+                        {
+                            prev.Erase(true);
+                        }
                     }
+
+                    string interferenceNote = interferencePairs.Count > 0
+                        ? $" [Interference: {string.Join(", ", interferencePairs)}]"
+                        : string.Empty;
 
                     return new FeatureExecutionResult
                     {
                         Status = "succeeded",
                         Succeeded = true,
-                        Message = $"Executed {ctx.StepDiagnostics.Count} parametric feature(s) cleanly (measured volume {totalMeasuredVol:F4} mm^3).",
+                        Message = $"Executed {ctx.StepDiagnostics.Count} parametric feature(s) across {finalSolids.Count} solid body(s) (measured volume {totalMeasuredVol:F4} mm^3).{interferenceNote}",
                         PrimaryEntityId = primaryEntityId,
                         OutputEntityIds = outputEntityIds,
                         MeasuredVolumeMm3 = totalMeasuredVol,
@@ -355,7 +418,7 @@ public sealed class FeatureExecutionEngine
                 FailedFeatureId = fex.FailedFeatureId,
                 FailedFeatureType = fex.FailedFeatureType,
                 ErrorCode = CadErrorCodes.CadOperationFailed,
-                Message = $"Feature execution failed{(fex.FailedFeatureId is not null ? $" at '{fex.FailedFeatureId}' ({fex.FailedFeatureType})" : "")}: {fex.Message} Existing drawing entities were preserved via transaction rollback.",
+                Message = $"Failed feature: {fex.FailedFeatureId ?? "unknown"}\nOperation: {fex.FailedFeatureType ?? "unknown"}\nStage: Native CAD execution\nReason: {fex.Message}\nTransaction: Rolled back (existing drawing entities preserved)",
                 StepDiagnostics = fex.StepDiagnostics.ToList()
             };
         }

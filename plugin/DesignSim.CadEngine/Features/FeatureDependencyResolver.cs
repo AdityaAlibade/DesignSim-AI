@@ -6,11 +6,15 @@ public sealed record FeatureGraphPlan(
     bool IsValid,
     IReadOnlyList<string> Errors,
     IReadOnlyList<string> ExecutionOrder,
-    IReadOnlyDictionary<string, FeatureDefinition> FeaturesById);
+    IReadOnlyDictionary<string, FeatureDefinition> FeaturesById,
+    string? FailedFeatureId = null,
+    string? FailedFeatureType = null,
+    string? FailureStage = null);
 
 /// <summary>
 /// Pure host-independent dependency graph validator and Kahn topological sorter.
-/// Rejects cycles, unknown operations, missing targets, and reused consumed bodies.
+/// Separates read-only definition references (profiles, pattern seed_feature) from
+/// destructive/mutating solid body ownership and tracks distinct consuming feature IDs.
 /// </summary>
 public static class FeatureDependencyResolver
 {
@@ -21,7 +25,9 @@ public static class FeatureDependencyResolver
         "polygon_profile",
         "explicit_polygon_profile",
         "rounded_rectangle_profile",
-        "slot_profile"
+        "slot_profile",
+        "involute_gear_profile",
+        "helix_path"
     };
 
     private static readonly HashSet<string> ConsumingBooleanTypes = new(StringComparer.Ordinal)
@@ -31,19 +37,109 @@ public static class FeatureDependencyResolver
         "boolean_intersect"
     };
 
+    private static readonly HashSet<string> PatternTypes = new(StringComparer.Ordinal)
+    {
+        "linear_pattern",
+        "rectangular_pattern",
+        "circular_pattern"
+    };
+
+    private static readonly HashSet<string> DestructiveModifierTypes = new(StringComparer.Ordinal)
+    {
+        "hole",
+        "hole_pattern",
+        "rectangular_cutout",
+        "slot",
+        "chamfer",
+        "fillet",
+        "external_thread",
+        "internal_thread",
+        "transform"
+    };
+
     public static bool IsProfileType(string? operationType) =>
         !string.IsNullOrWhiteSpace(operationType) && ProfileTypes.Contains(operationType);
+
+    private static string? TryGetSingleInputId(IReadOnlyDictionary<string, System.Text.Json.JsonElement> inputs, string key)
+    {
+        if (inputs.TryGetValue(key, out var el) && el.ValueKind == System.Text.Json.JsonValueKind.String)
+        {
+            string? val = el.GetString();
+            return string.IsNullOrWhiteSpace(val) ? null : val.Trim();
+        }
+        return null;
+    }
+
+    private static List<string> GetInputIdList(IReadOnlyDictionary<string, System.Text.Json.JsonElement> inputs, params string[] keys)
+    {
+        var result = new List<string>();
+        foreach (string key in keys)
+        {
+            if (!inputs.TryGetValue(key, out var el)) continue;
+            if (el.ValueKind == System.Text.Json.JsonValueKind.String)
+            {
+                string? s = el.GetString();
+                if (!string.IsNullOrWhiteSpace(s)) result.Add(s.Trim());
+            }
+            else if (el.ValueKind == System.Text.Json.JsonValueKind.Array)
+            {
+                foreach (var item in el.EnumerateArray())
+                {
+                    if (item.ValueKind == System.Text.Json.JsonValueKind.String)
+                    {
+                        string? s = item.GetString();
+                        if (!string.IsNullOrWhiteSpace(s)) result.Add(s.Trim());
+                    }
+                }
+            }
+        }
+        return result;
+    }
+
+    private static string? ResolvePatternTargetBodyId(FeatureDefinition feat)
+    {
+        return TryGetSingleInputId(feat.Inputs, "target_body")
+            ?? TryGetSingleInputId(feat.Inputs, "body")
+            ?? TryGetSingleInputId(feat.Inputs, "target")
+            ?? TryGetSingleInputId(feat.Inputs, "source");
+    }
+
+    private static string? ResolvePatternSeedFeatureId(FeatureDefinition feat)
+    {
+        string? raw = TryGetSingleInputId(feat.Inputs, "seed_feature");
+        if (!string.IsNullOrWhiteSpace(raw)) return raw;
+        if (feat.Parameters.TryGetValue("seed_feature", out var pel) && pel.ValueKind == System.Text.Json.JsonValueKind.String)
+        {
+            string? s = pel.GetString();
+            return string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+        }
+        return null;
+    }
 
     public static FeatureGraphPlan Resolve(FeatureDesignSpecification? spec)
     {
         var errors = new List<string>();
         var order = new List<string>();
         var byId = new Dictionary<string, FeatureDefinition>(StringComparer.Ordinal);
+        string? failedId = null;
+        string? failedType = null;
+        string? failureStage = null;
+
+        void RecordError(string message, FeatureDefinition? f = null, string stage = "Dependency validation")
+        {
+            errors.Add(message);
+            if (failedId is null && f is not null)
+            {
+                failedId = f.Id;
+                failedType = f.Type;
+                failureStage = stage;
+            }
+        }
 
         if (spec is null)
         {
             errors.Add("Feature specification is null.");
-            return new FeatureGraphPlan(false, errors, order, byId);
+            return new FeatureGraphPlan(false, errors, order, byId, null, null, "Specification check");
         }
 
         if (!string.Equals(spec.SchemaVersion, "2.0", StringComparison.Ordinal))
@@ -64,13 +160,13 @@ public static class FeatureDependencyResolver
         if (spec.Features.Count == 0)
         {
             errors.Add("Feature graph contains no features.");
-            return new FeatureGraphPlan(false, errors, order, byId);
+            return new FeatureGraphPlan(false, errors, order, byId, null, null, "Specification check");
         }
 
         if (spec.Features.Count > FeatureResourceLimits.MaxFeatures)
         {
             errors.Add($"Feature count {spec.Features.Count} exceeds limit {FeatureResourceLimits.MaxFeatures}.");
-            return new FeatureGraphPlan(false, errors, order, byId);
+            return new FeatureGraphPlan(false, errors, order, byId, null, null, "Resource limit check");
         }
 
         // Index and check duplicates + allowlisted operations
@@ -79,23 +175,23 @@ public static class FeatureDependencyResolver
             string fid = feat.Id?.Trim() ?? string.Empty;
             if (string.IsNullOrEmpty(fid))
             {
-                errors.Add("Feature ID must not be empty.");
+                RecordError("Feature ID must not be empty.", feat);
                 continue;
             }
             if (!byId.TryAdd(fid, feat))
             {
-                errors.Add($"Duplicate feature ID '{fid}'.");
+                RecordError($"Duplicate feature ID '{fid}'.", feat);
                 continue;
             }
             if (!FeatureTypeRegistry.IsAllowlisted(feat.Type))
             {
-                errors.Add($"Unsupported operation type '{feat.Type}' in feature '{fid}'.");
+                RecordError($"Unsupported operation type '{feat.Type}' in feature '{fid}'.", feat);
             }
         }
 
         if (errors.Count > 0)
         {
-            return new FeatureGraphPlan(false, errors, order, byId);
+            return new FeatureGraphPlan(false, errors, order, byId, failedId, failedType, failureStage);
         }
 
         // Build adjacency list & in-degrees
@@ -119,12 +215,12 @@ public static class FeatureDependencyResolver
                 if (string.IsNullOrEmpty(depId)) continue;
                 if (string.Equals(depId, fid, StringComparison.Ordinal))
                 {
-                    errors.Add($"Feature '{fid}' cannot reference itself.");
+                    RecordError($"Feature '{fid}' cannot reference itself.", feat);
                     continue;
                 }
                 if (!byId.ContainsKey(depId))
                 {
-                    errors.Add($"Feature '{fid}' references missing feature '{depId}'.");
+                    RecordError($"Feature '{fid}' references missing feature '{depId}'.", feat);
                     continue;
                 }
                 if (depsById[fid].Add(depId))
@@ -137,7 +233,7 @@ public static class FeatureDependencyResolver
 
         if (errors.Count > 0)
         {
-            return new FeatureGraphPlan(false, errors, order, byId);
+            return new FeatureGraphPlan(false, errors, order, byId, failedId, failedType, failureStage);
         }
 
         // Kahn's topological sort preserving deterministic declaration order
@@ -163,20 +259,36 @@ public static class FeatureDependencyResolver
         if (order.Count != byId.Count)
         {
             var cycleNodes = byId.Keys.Where(k => !order.Contains(k, StringComparer.Ordinal)).ToList();
-            errors.Add($"Dependency cycle detected involving features: {string.Join(", ", cycleNodes)}.");
-            return new FeatureGraphPlan(false, errors, order, byId);
+            FeatureDefinition? firstCycleFeat = cycleNodes.Count > 0 && byId.TryGetValue(cycleNodes[0], out var cf) ? cf : null;
+            RecordError($"Dependency cycle detected involving features: {string.Join(", ", cycleNodes)}.", firstCycleFeat);
+            return new FeatureGraphPlan(false, errors, order, byId, failedId, failedType, failureStage);
         }
 
         int maxDepth = depth.Values.DefaultIfEmpty(0).Max();
         if (maxDepth > FeatureResourceLimits.MaxDependencyDepth)
         {
-            errors.Add($"Feature dependency chain depth {maxDepth} exceeds limit {FeatureResourceLimits.MaxDependencyDepth}.");
+            RecordError($"Feature dependency chain depth {maxDepth} exceeds limit {FeatureResourceLimits.MaxDependencyDepth}.");
         }
 
-        // Consumed body check (order-independent single-owner check) and output body validation
-        var solidConsumers = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        // Consumed body check (order-independent single-owner check separating destructive vs read-only roles)
+        var solidConsumers = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         var consumed = new HashSet<string>(StringComparer.Ordinal);
         int solidCount = 0;
+
+        void RegisterDestructiveConsumer(string bodyRef, FeatureDefinition consumer)
+        {
+            if (byId.TryGetValue(bodyRef, out var srcFeat) && !IsProfileType(srcFeat.Type))
+            {
+                if (!solidConsumers.TryGetValue(bodyRef, out var consumers))
+                {
+                    consumers = new HashSet<string>(StringComparer.Ordinal);
+                    solidConsumers[bodyRef] = consumers;
+                }
+                consumers.Add(consumer.Id);
+                consumed.Add(bodyRef);
+            }
+        }
+
         foreach (string fid in order)
         {
             FeatureDefinition feat = byId[fid];
@@ -185,24 +297,128 @@ public static class FeatureDependencyResolver
                 solidCount++;
             }
 
-            bool mutatesOrConsumesSolid = ConsumingBooleanTypes.Contains(feat.Type) || feat.Type is
-                "hole" or "hole_pattern" or "rectangular_cutout" or "slot" or "chamfer" or "fillet" or
-                "linear_pattern" or "rectangular_pattern" or "circular_pattern";
-
-            if (mutatesOrConsumesSolid)
+            if (feat.Type == "sweep")
             {
-                foreach (string refId in FeatureReference.ExtractFeatureIds(feat.Inputs))
+                string? profRef = TryGetSingleInputId(feat.Inputs, "profile") ?? TryGetSingleInputId(feat.Inputs, "section");
+                string? pathRef = TryGetSingleInputId(feat.Inputs, "path");
+                if (string.IsNullOrWhiteSpace(profRef) || !byId.ContainsKey(profRef) || !IsProfileType(byId[profRef].Type))
                 {
-                    if (byId.TryGetValue(refId, out var srcFeat) && !IsProfileType(srcFeat.Type))
+                    RecordError($"Feature '{fid}' (sweep) requires a valid 'profile' curve reference.", feat);
+                }
+                if (string.IsNullOrWhiteSpace(pathRef) || !byId.ContainsKey(pathRef) || !IsProfileType(byId[pathRef].Type))
+                {
+                    RecordError($"Feature '{fid}' (sweep) requires a valid 'path' curve reference.", feat);
+                }
+            }
+            else if (ConsumingBooleanTypes.Contains(feat.Type))
+            {
+                string? targetRef = TryGetSingleInputId(feat.Inputs, "target");
+                List<string> cutterRefs = GetInputIdList(feat.Inputs, "cutters", "tools");
+                if (string.IsNullOrWhiteSpace(targetRef) || !byId.ContainsKey(targetRef))
+                {
+                    RecordError($"Feature '{fid}' ({feat.Type}) requires a valid 'target' solid reference.", feat);
+                }
+                else if (IsProfileType(byId[targetRef].Type))
+                {
+                    RecordError($"Feature '{fid}' ({feat.Type}) target '{targetRef}' is a profile, not a solid body.", feat);
+                }
+                else
+                {
+                    RegisterDestructiveConsumer(targetRef, feat);
+                }
+
+                if (cutterRefs.Count == 0)
+                {
+                    RecordError($"Feature '{fid}' ({feat.Type}) requires at least one tool/cutter body reference.", feat);
+                }
+                var seenCutters = new HashSet<string>(StringComparer.Ordinal);
+                foreach (string cRef in cutterRefs)
+                {
+                    if (!byId.ContainsKey(cRef))
                     {
-                        if (!solidConsumers.TryGetValue(refId, out var list))
-                        {
-                            list = new List<string>();
-                            solidConsumers[refId] = list;
-                        }
-                        list.Add(fid);
-                        consumed.Add(refId);
+                        RecordError($"Feature '{fid}' ({feat.Type}) references missing tool/cutter '{cRef}'.", feat);
+                        continue;
                     }
+                    if (IsProfileType(byId[cRef].Type))
+                    {
+                        RecordError($"Feature '{fid}' ({feat.Type}) tool '{cRef}' is a profile, not a solid body.", feat);
+                        continue;
+                    }
+                    if (string.Equals(cRef, targetRef, StringComparison.Ordinal))
+                    {
+                        RecordError($"Feature '{fid}' ({feat.Type}) cannot consume '{cRef}' as both target and tool/cutter.", feat);
+                        continue;
+                    }
+                    if (!seenCutters.Add(cRef))
+                    {
+                        RecordError($"Feature '{fid}' ({feat.Type}) references duplicate tool/cutter '{cRef}'.", feat);
+                        continue;
+                    }
+                    RegisterDestructiveConsumer(cRef, feat);
+                }
+            }
+            else if (DestructiveModifierTypes.Contains(feat.Type))
+            {
+                string? bodyRef = TryGetSingleInputId(feat.Inputs, "body")
+                    ?? TryGetSingleInputId(feat.Inputs, "target_body")
+                    ?? TryGetSingleInputId(feat.Inputs, "target")
+                    ?? TryGetSingleInputId(feat.Inputs, "source");
+                if (string.IsNullOrWhiteSpace(bodyRef) || !byId.ContainsKey(bodyRef))
+                {
+                    RecordError($"Feature '{fid}' ({feat.Type}) requires a valid 'body' solid reference.", feat);
+                }
+                else if (IsProfileType(byId[bodyRef].Type))
+                {
+                    RecordError($"Feature '{fid}' ({feat.Type}) input '{bodyRef}' is a profile, not a solid body.", feat);
+                }
+                else
+                {
+                    RegisterDestructiveConsumer(bodyRef, feat);
+                }
+            }
+            else if (PatternTypes.Contains(feat.Type))
+            {
+                // Distinct target keys with conflicting IDs are ambiguous and invalid
+                var explicitTargetKeys = new[] { "target_body", "body", "target", "source" }
+                    .Select(k => TryGetSingleInputId(feat.Inputs, k))
+                    .Where(v => !string.IsNullOrWhiteSpace(v))
+                    .Select(v => v!)
+                    .Distinct(StringComparer.Ordinal)
+                    .ToList();
+
+                if (explicitTargetKeys.Count > 1)
+                {
+                    RecordError($"Pattern feature '{fid}' specifies conflicting target body inputs ({string.Join(", ", explicitTargetKeys)}).", feat);
+                }
+
+                string? targetRef = ResolvePatternTargetBodyId(feat);
+                string? seedRef = ResolvePatternSeedFeatureId(feat);
+
+                if (string.IsNullOrWhiteSpace(targetRef) && string.IsNullOrWhiteSpace(seedRef))
+                {
+                    RecordError($"Pattern feature '{fid}' ({feat.Type}) requires a 'target_body'/'body' or 'seed_feature' input.", feat);
+                }
+
+                if (!string.IsNullOrWhiteSpace(targetRef))
+                {
+                    if (!byId.ContainsKey(targetRef))
+                    {
+                        RecordError($"Pattern feature '{fid}' references missing target body '{targetRef}'.", feat);
+                    }
+                    else if (IsProfileType(byId[targetRef].Type))
+                    {
+                        RecordError($"Pattern feature '{fid}' target '{targetRef}' is a profile, not a solid body.", feat);
+                    }
+                    else
+                    {
+                        RegisterDestructiveConsumer(targetRef, feat);
+                    }
+                }
+
+                // seed_feature is a READ-ONLY definition lookup; validate it exists without marking it destructively consumed.
+                if (!string.IsNullOrWhiteSpace(seedRef) && !byId.ContainsKey(seedRef))
+                {
+                    RecordError($"Pattern feature '{fid}' references missing seed_feature '{seedRef}'.", feat);
                 }
             }
         }
@@ -211,18 +427,26 @@ public static class FeatureDependencyResolver
         {
             if (kv.Value.Count > 1)
             {
-                errors.Add($"Solid body '{kv.Key}' was consumed/modified by multiple features ({string.Join(", ", kv.Value)}).");
+                List<string> sortedConsumers = kv.Value.OrderBy(x => x, StringComparer.Ordinal).ToList();
+                FeatureDefinition? firstConsumer = byId.TryGetValue(sortedConsumers[0], out var fc) ? fc : null;
+                RecordError(
+                    $"Solid body '{kv.Key}' was consumed/modified by multiple features ({string.Join(", ", sortedConsumers)}).",
+                    firstConsumer);
             }
         }
 
         if (solidCount > FeatureResourceLimits.MaxGeneratedBodies)
         {
-            errors.Add($"Solid-producing feature count {solidCount} exceeds limit {FeatureResourceLimits.MaxGeneratedBodies}.");
+            RecordError($"Solid-producing feature count {solidCount} exceeds limit {FeatureResourceLimits.MaxGeneratedBodies}.");
         }
 
         if (spec.OutputBodies.Count == 0)
         {
-            errors.Add("Feature specification must declare at least one entry in 'output_bodies'.");
+            RecordError("Feature specification must declare at least one entry in 'output_bodies'.");
+        }
+        else if (spec.OutputBodies.Count > FeatureResourceLimits.MaxAssemblyComponents)
+        {
+            RecordError($"Assembly output body count {spec.OutputBodies.Count} exceeds limit {FeatureResourceLimits.MaxAssemblyComponents}.");
         }
         else
         {
@@ -230,19 +454,19 @@ public static class FeatureDependencyResolver
             {
                 if (!byId.TryGetValue(outId, out FeatureDefinition? outFeat))
                 {
-                    errors.Add($"output_bodies references unknown feature '{outId}'.");
+                    RecordError($"output_bodies references unknown feature '{outId}'.");
                 }
                 else if (IsProfileType(outFeat.Type))
                 {
-                    errors.Add($"output_bodies references profile feature '{outId}' instead of a solid body.");
+                    RecordError($"output_bodies references profile feature '{outId}' instead of a solid body.", outFeat);
                 }
                 else if (consumed.Contains(outId))
                 {
-                    errors.Add($"output_bodies references consumed body '{outId}'.");
+                    RecordError($"output_bodies references consumed body '{outId}'.", outFeat);
                 }
             }
         }
 
-        return new FeatureGraphPlan(errors.Count == 0, errors, order, byId);
+        return new FeatureGraphPlan(errors.Count == 0, errors, order, byId, failedId, failedType, failureStage);
     }
 }

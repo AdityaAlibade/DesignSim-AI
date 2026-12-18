@@ -17,6 +17,7 @@ from app.ai.provider_factory import get_ai_provider
 from app.ai.text_interpreter import TextInterpreter
 from app.api.generate import (
     _check_persisted_idempotency,
+    _classify_response_source,
     _compute_request_hash,
     _finalize_spec_for_response,
     _provider_error_response,
@@ -28,6 +29,8 @@ from app.db.database import DatabaseError
 from app.db.repository import DesignRepository, RevisionConflictError
 from app.engineering.feature_analysis import analyze_feature_design
 from app.engineering.feature_validator import validate_feature_specification
+from app.engineering.standards import list_supported_standards_metadata
+from app.engineering.validator import validate_design_specification
 from app.schemas.design import DesignSpecification
 from app.schemas.features import FeatureDesignSpecification
 from app.schemas.requests import (
@@ -76,48 +79,62 @@ def _build_plan_response_payload(
     legacy_spec: DesignSpecification | None,
     execution_order: list[str] | None = None,
     errors: list[str] | None = None,
+    warnings: list[str] | None = None,
     plan_metadata: dict[str, Any] | None = None,
     design_id: str | None = None,
     revision: int | None = None,
     revision_id: str | None = None,
     cad_confirmed: bool = False,
 ) -> dict[str, Any]:
+    meta_out = dict(plan_metadata or {})
+    resp_source = str(
+        meta_out.get("response_source")
+        or _classify_response_source(meta_out.get("provider"))
+    )
+    meta_out["response_source"] = resp_source
     if feature_spec is not None:
+        merged_warnings = list(dict.fromkeys([*(feature_spec.warnings or []), *(warnings or [])]))
         return {
             "representation": "feature_graph",
             "schema_version": feature_spec.schema_version,
             "status": feature_spec.status,
+            "response_source": resp_source,
             "design_id": design_id,
             "revision": revision,
             "revision_id": revision_id,
             "cad_confirmed": cad_confirmed,
             "feature_specification": feature_spec.model_dump(mode="json"),
             "legacy_specification": None,
+            "missing_parameters": list(feature_spec.missing_parameters),
             "clarification_questions": list(feature_spec.clarification_questions),
-            "warnings": list(feature_spec.warnings),
+            "warnings": merged_warnings,
             "errors": list(errors or []),
             "assumptions": [],
             "validation_errors": list(feature_spec.validation_errors),
             "execution_order": list(execution_order or []),
-            "plan_metadata": dict(plan_metadata or {}),
+            "plan_metadata": meta_out,
         }
     assert legacy_spec is not None
+    legacy_warnings = list(dict.fromkeys([*(warnings or []), *(getattr(legacy_spec, "warnings", []) or [])]))
+    legacy_assumptions = list(dict.fromkeys(getattr(legacy_spec, "assumptions", []) or []))
     return {
         "representation": representation,
         "schema_version": legacy_spec.schema_version,
         "status": legacy_spec.status,
+        "response_source": resp_source,
         "design_id": design_id,
         "revision": revision,
         "revision_id": revision_id,
         "cad_confirmed": cad_confirmed,
         "feature_specification": None,
         "legacy_specification": legacy_spec.model_dump(mode="json"),
+        "missing_parameters": list(getattr(legacy_spec, "missing_parameters", []) or []),
         "clarification_questions": list(legacy_spec.clarification_questions),
-        "warnings": list(legacy_spec.warnings),
+        "warnings": legacy_warnings,
         "errors": list(errors or []),
-        "assumptions": list(legacy_spec.assumptions),
+        "assumptions": legacy_assumptions,
         "execution_order": [],
-        "plan_metadata": dict(plan_metadata or {}),
+        "plan_metadata": meta_out,
     }
 
 
@@ -169,6 +186,7 @@ def _persist_draft_if_tracked(
                 request_hash=request_hash,
             )
         headers = {
+            "X-Response-Source": str(payload.get("response_source", "deterministic")),
             "X-Design-Id": design_row["design_id"],
             "X-Revision-Id": rev_row["revision_id"],
             "X-Design-Revision": str(design_row["current_revision_number"]),
@@ -253,13 +271,17 @@ async def plan_features_from_text(
             )
 
         final_legacy = DesignSpecification.model_validate(_finalize_spec_for_response(legacy_result.specification).model_dump())
-        meta = {"routed_mode": "legacy", "requested_mode": request.mode, "provider": legacy_result.provider, "model": legacy_result.model}
+        legacy_warnings: list[str] = []
+        if final_legacy.status == "ready":
+            legacy_warnings = list(validate_design_specification(final_legacy).warnings)
+        meta = {"routed_mode": "legacy", "requested_mode": request.mode, "provider": legacy_result.provider, "model": legacy_result.model, "response_source": _classify_response_source(legacy_result.provider, is_mock=legacy_result.is_mock)}
 
         def _build_legacy(design_id: str | None = None, revision: int | None = None, revision_id: str | None = None) -> dict[str, Any]:
             return _build_plan_response_payload(
                 representation="legacy",
                 feature_spec=None,
                 legacy_spec=final_legacy,
+                warnings=legacy_warnings,
                 plan_metadata=meta,
                 design_id=design_id,
                 revision=revision,
@@ -284,7 +306,8 @@ async def plan_features_from_text(
             return err_resp
         if persisted_out is not None:
             return JSONResponse(status_code=status.HTTP_200_OK, content=persisted_out["payload"], headers=persisted_out["headers"])
-        return JSONResponse(status_code=status.HTTP_200_OK, content=_build_legacy())
+        stateless_leg = _build_legacy()
+        return JSONResponse(status_code=status.HTTP_200_OK, content=stateless_leg, headers={"X-Response-Source": str(stateless_leg.get("response_source", "live_ai"))})
 
     try:
         feat_spec, meta = await asyncio.to_thread(planner.plan_from_text, request.prompt)
@@ -347,7 +370,8 @@ async def plan_features_from_text(
         return err_resp
     if persisted_out is not None:
         return JSONResponse(status_code=status.HTTP_200_OK, content=persisted_out["payload"], headers=persisted_out["headers"])
-    return JSONResponse(status_code=status.HTTP_200_OK, content=_build_feat())
+    stateless_feat = _build_feat()
+    return JSONResponse(status_code=status.HTTP_200_OK, content=stateless_feat, headers={"X-Response-Source": str(stateless_feat.get("response_source", "deterministic"))})
 
 
 @router.post(
@@ -600,3 +624,9 @@ def analyze_feature_graph(request: FeatureAnalyzeRequest) -> JSONResponse:
         measured_volume_mm3=request.measured_volume_mm3,
     )
     return JSONResponse(status_code=status.HTTP_200_OK, content=analysis)
+
+
+@router.get("/standards", response_model=None)
+def get_mechanical_standards_registry() -> JSONResponse:
+    """Expose documented nominal mechanical standards registry & operation scope."""
+    return JSONResponse(status_code=status.HTTP_200_OK, content=list_supported_standards_metadata())

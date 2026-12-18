@@ -531,6 +531,9 @@ public sealed class FeaturePlanResponseDto
     [JsonPropertyName("legacy_specification")]
     public DesignSpecification? LegacySpecification { get; set; }
 
+    [JsonPropertyName("missing_parameters")]
+    public List<string> MissingParameters { get; set; } = new();
+
     [JsonPropertyName("clarification_questions")]
     public List<string> ClarificationQuestions { get; set; } = new();
 

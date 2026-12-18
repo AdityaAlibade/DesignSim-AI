@@ -9,7 +9,7 @@ namespace DesignSim.Plugin.Features;
 
 /// <summary>
 /// Bindable editable parameter entry inside a selected parametric feature node.
-/// Numeric and simple text parameters are editable; complex expressions/arrays remain inspectable safely.
+/// Resolves global parameter references cleanly into readable numbers instead of raw JSON objects.
 /// </summary>
 public sealed class FeatureParameterViewModel : INotifyPropertyChanged
 {
@@ -22,9 +22,12 @@ public sealed class FeatureParameterViewModel : INotifyPropertyChanged
         string unitLabel,
         bool isNumeric,
         bool isEditable,
-        Action onEdited)
+        Action onEdited,
+        string? referencedGlobalParam = null)
     {
         Name = name;
+        DisplayLabel = FormatLabel(name);
+        ReferencedGlobalParam = referencedGlobalParam;
         OriginalValueText = initialValue;
         _valueText = initialValue;
         UnitLabel = unitLabel;
@@ -34,6 +37,8 @@ public sealed class FeatureParameterViewModel : INotifyPropertyChanged
     }
 
     public string Name { get; }
+    public string DisplayLabel { get; }
+    public string? ReferencedGlobalParam { get; }
     public string OriginalValueText { get; }
     public string UnitLabel { get; }
     public bool IsNumeric { get; }
@@ -55,6 +60,62 @@ public sealed class FeatureParameterViewModel : INotifyPropertyChanged
     public bool IsModified => !string.Equals(_valueText, OriginalValueText, StringComparison.Ordinal);
 
     public event PropertyChangedEventHandler? PropertyChanged;
+
+    private static string FormatLabel(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return raw;
+        return raw.Trim().ToLowerInvariant() switch
+        {
+            "across_flats" => "Across Flats",
+            "nominal_diameter" => "Nominal Dia",
+            "shaft_diameter" => "Shaft Dia",
+            "length_below_head" => "Shaft Length",
+            "head_height" => "Head Height",
+            "head_diameter" => "Head Dia",
+            "threaded_length" => "Threaded Len",
+            "thread_start_z" => "Thread Start Z",
+            "detail_level" => "Thread Detail",
+            "tooth_count" => "Teeth",
+            "pressure_angle_deg" => "Pressure Angle",
+            "face_width" => "Face Width",
+            "bore_diameter" => "Bore Dia",
+            "socket_across_flats" => "Socket AF",
+            "socket_depth" => "Socket Depth",
+            "included_angle_deg" => "Countersink Ang",
+            "edge_selector" => "Edge Target",
+            "cabinet_width" => "Cabinet Width",
+            "cabinet_depth" => "Cabinet Depth",
+            "cabinet_height" => "Cabinet Height",
+            "wall_thickness" => "Wall Thickness",
+            "door_width" => "Door Width",
+            "door_height" => "Door Height",
+            "door_thickness" => "Door Thickness",
+            "lock_hole_diameter" => "Lock Hole Dia",
+            "hinge_barrel_diameter" => "Hinge Dia",
+            "hinge_barrel_length" => "Hinge Length",
+            _ => string.Join(" ", raw.Split('_', StringSplitOptions.RemoveEmptyEntries)
+                .Select(w => char.ToUpperInvariant(w[0]) + w[1..]))
+        };
+    }
+}
+
+/// <summary>
+/// Read-only assembly component summary item displayed for multi-body fastener assemblies.
+/// </summary>
+public sealed class AssemblyComponentItem
+{
+    public AssemblyComponentItem(string bodyId, string componentTitle, string material, string summary)
+    {
+        BodyId = bodyId;
+        ComponentTitle = componentTitle;
+        Material = material;
+        Summary = summary;
+    }
+
+    public string BodyId { get; }
+    public string ComponentTitle { get; }
+    public string Material { get; }
+    public string Summary { get; }
 }
 
 /// <summary>
@@ -70,11 +131,12 @@ public sealed class FeatureNodeViewModel : INotifyPropertyChanged
         int stepIndex,
         FeatureDefinition feature,
         string units,
-        Action onParameterEdited)
+        Action onParameterEdited,
+        IReadOnlyDictionary<string, double>? namedParameters = null)
     {
         StepIndex = stepIndex;
         FeatureId = feature.Id;
-        DisplayName = string.IsNullOrWhiteSpace(feature.Name) ? feature.Id : feature.Name!;
+        DisplayName = string.IsNullOrWhiteSpace(feature.Name) ? HumanizeFeatureId(feature) : feature.Name!;
         FeatureType = feature.Type;
         List<string> refs = feature.GetAllReferencedFeatureIds().Distinct(StringComparer.Ordinal).ToList();
         DependenciesSummary = refs.Count == 0 ? "Root" : $"Depends on: {string.Join(", ", refs)}";
@@ -82,18 +144,47 @@ public sealed class FeatureNodeViewModel : INotifyPropertyChanged
         foreach (var kv in feature.Parameters)
         {
             JsonElement el = kv.Value;
-            bool editable = el.ValueKind is JsonValueKind.Number or JsonValueKind.String;
-            bool isNum = el.ValueKind == JsonValueKind.Number;
-            string text = el.ValueKind switch
+            string? paramRef = null;
+            bool editable;
+            bool isNum;
+            string text;
+
+            if (el.ValueKind == JsonValueKind.Object &&
+                el.TryGetProperty("parameter_ref", out JsonElement refEl) &&
+                refEl.ValueKind == JsonValueKind.String)
             {
-                JsonValueKind.Number => el.GetDouble().ToString("0.####", CultureInfo.InvariantCulture),
-                JsonValueKind.String => el.GetString() ?? string.Empty,
-                JsonValueKind.True => "true",
-                JsonValueKind.False => "false",
-                _ => el.GetRawText()
-            };
+                paramRef = refEl.GetString();
+                if (!string.IsNullOrWhiteSpace(paramRef) &&
+                    namedParameters is not null &&
+                    namedParameters.TryGetValue(paramRef, out double resolvedVal))
+                {
+                    editable = true;
+                    isNum = true;
+                    text = resolvedVal.ToString("0.####", CultureInfo.InvariantCulture);
+                }
+                else
+                {
+                    editable = false;
+                    isNum = false;
+                    text = string.IsNullOrWhiteSpace(paramRef) ? el.GetRawText() : $"@{paramRef}";
+                }
+            }
+            else
+            {
+                editable = el.ValueKind is JsonValueKind.Number or JsonValueKind.String;
+                isNum = el.ValueKind == JsonValueKind.Number;
+                text = el.ValueKind switch
+                {
+                    JsonValueKind.Number => el.GetDouble().ToString("0.####", CultureInfo.InvariantCulture),
+                    JsonValueKind.String => el.GetString() ?? string.Empty,
+                    JsonValueKind.True => "true",
+                    JsonValueKind.False => "false",
+                    _ => el.GetRawText()
+                };
+            }
+
             string unit = InferUnitLabel(kv.Key, units, isNum);
-            Parameters.Add(new FeatureParameterViewModel(kv.Key, text, unit, isNum, editable, onParameterEdited));
+            Parameters.Add(new FeatureParameterViewModel(kv.Key, text, unit, isNum, editable, onParameterEdited, paramRef));
         }
     }
 
@@ -146,11 +237,27 @@ public sealed class FeatureNodeViewModel : INotifyPropertyChanged
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
+    private static string HumanizeFeatureId(FeatureDefinition f) => f.Type switch
+    {
+        "extrude" => "Solid Extrusion",
+        "revolve" => "Revolved Body",
+        "helix_path" => "Helical Path",
+        "sweep" => "Swept Profile",
+        "external_thread" => "External Thread",
+        "internal_thread" => "Internal Thread",
+        "involute_gear_profile" => "Gear Tooth Profile",
+        "chamfer" => "Edge Chamfer",
+        "fillet" => "Edge Fillet",
+        "transform" => "Component Transform",
+        _ => f.Id
+    };
+
     private static string InferUnitLabel(string key, string specUnit, bool isNum)
     {
         if (!isNum) return string.Empty;
         string lower = key.ToLowerInvariant();
         if (lower.Contains("angle") || lower.EndsWith("_deg")) return "deg";
+        if (lower == "tooth_count") return "t";
         if (lower.EndsWith("_count") || lower is "count" or "sides" or "rows" or "cols") return "cnt";
         return specUnit;
     }
@@ -161,7 +268,7 @@ public sealed class FeatureNodeViewModel : INotifyPropertyChanged
 
 /// <summary>
 /// Per-session Feature Graph editor coordinator synchronizing UI node editing,
-/// draft tracking, validation messages, and native step diagnostics.
+/// contextual thread detail preference, assembly inspection, draft tracking, and step diagnostics.
 /// </summary>
 public sealed class FeatureEditorViewModel : INotifyPropertyChanged
 {
@@ -171,11 +278,76 @@ public sealed class FeatureEditorViewModel : INotifyPropertyChanged
     private string _executionOrderSummary = string.Empty;
     private string _outputBodiesSummary = string.Empty;
     private string _nativeDiagnosticsSummary = "No native feature execution yet.";
+    private string _assemblyOverviewSummary = string.Empty;
+    private string _geometryExecutionState = "Pending CAD Execution";
 
     public ObservableCollection<FeatureNodeViewModel> FeatureNodes { get; } = new();
     public ObservableCollection<FeatureParameterViewModel> GlobalParameters { get; } = new();
+    public ObservableCollection<AssemblyComponentItem> AssemblyComponents { get; } = new();
 
     public bool HasFeatureGraph => _baseSpec is not null && FeatureNodes.Count > 0;
+    public bool IsMultiBodyAssembly => AssemblyComponents.Count > 1;
+    public bool IsEnclosureAssembly => _baseSpec is not null &&
+        _baseSpec.Parameters.ContainsKey("cabinet_width") &&
+        _baseSpec.Parameters.ContainsKey("cabinet_depth");
+    public bool HasEnclosureOverview => !string.IsNullOrWhiteSpace(_assemblyOverviewSummary);
+    public bool HasThreadedFeatures => FeatureNodes.Any(n => n.FeatureType is "external_thread" or "internal_thread");
+
+    public string AssemblyOverviewSummary
+    {
+        get => _assemblyOverviewSummary;
+        private set
+        {
+            if (_assemblyOverviewSummary == value) return;
+            _assemblyOverviewSummary = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasEnclosureOverview));
+        }
+    }
+
+    public bool IsDetailedThreadMode
+    {
+        get
+        {
+            FeatureNodeViewModel? th = FeatureNodes.FirstOrDefault(n => n.FeatureType is "external_thread" or "internal_thread");
+            FeatureParameterViewModel? p = th?.Parameters.FirstOrDefault(x => x.Name == "detail_level");
+            return p is not null && string.Equals(p.ValueText.Trim(), "detailed", StringComparison.OrdinalIgnoreCase);
+        }
+        set
+        {
+            string target = value ? "detailed" : "simplified";
+            bool changed = false;
+            foreach (FeatureNodeViewModel node in FeatureNodes.Where(n => n.FeatureType is "external_thread" or "internal_thread"))
+            {
+                FeatureParameterViewModel? p = node.Parameters.FirstOrDefault(x => x.Name == "detail_level");
+                if (p is not null && !string.Equals(p.ValueText, target, StringComparison.OrdinalIgnoreCase))
+                {
+                    p.ValueText = target;
+                    changed = true;
+                }
+            }
+            if (changed)
+            {
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(IsSimplifiedThreadMode));
+                OnPropertyChanged(nameof(ShowDetailedThreadPerfWarning));
+            }
+        }
+    }
+
+    public bool IsSimplifiedThreadMode
+    {
+        get => !IsDetailedThreadMode;
+        set
+        {
+            if (value) IsDetailedThreadMode = false;
+        }
+    }
+
+    public bool ShowDetailedThreadPerfWarning => HasThreadedFeatures && IsDetailedThreadMode;
+
+    public string ThreadDetailPerformanceWarning =>
+        "Detailed helical geometry generates 3D helix sweeps and Booleans inside AutoCAD and increases compute time.";
 
     public FeatureNodeViewModel? SelectedFeature
     {
@@ -241,6 +413,7 @@ public sealed class FeatureEditorViewModel : INotifyPropertyChanged
     {
         FeatureNodes.Clear();
         GlobalParameters.Clear();
+        AssemblyComponents.Clear();
         SelectedFeature = null;
         HasPendingEdits = false;
 
@@ -250,18 +423,21 @@ public sealed class FeatureEditorViewModel : INotifyPropertyChanged
             ExecutionOrderSummary = string.Empty;
             OutputBodiesSummary = string.Empty;
             NativeDiagnosticsSummary = "No active parametric feature graph.";
+            _geometryExecutionState = "Pending CAD Execution";
+            AssemblyOverviewSummary = string.Empty;
             RaiseGraphStateChanged();
             return;
         }
 
         _baseSpec = spec.DeepClone();
+        _geometryExecutionState = "Validated (Pending Native CAD)";
         foreach (var kv in _baseSpec.Parameters)
         {
             string valText = kv.Value.ToString("0.####", CultureInfo.InvariantCulture);
             GlobalParameters.Add(new FeatureParameterViewModel(
                 kv.Key,
                 valText,
-                kv.Key.EndsWith("_count", StringComparison.OrdinalIgnoreCase) || kv.Key is "count" or "sides"
+                kv.Key.EndsWith("_count", StringComparison.OrdinalIgnoreCase) || kv.Key is "count" or "sides" or "tooth_count"
                     ? "cnt"
                     : _baseSpec.Units,
                 isNumeric: true,
@@ -286,12 +462,33 @@ public sealed class FeatureEditorViewModel : INotifyPropertyChanged
         int step = 1;
         foreach (FeatureDefinition feat in ordered)
         {
-            FeatureNodes.Add(new FeatureNodeViewModel(step++, feat, _baseSpec.Units, OnAnyParameterEdited));
+            FeatureNodes.Add(new FeatureNodeViewModel(step++, feat, _baseSpec.Units, OnAnyParameterEdited, _baseSpec.Parameters));
+        }
+
+        if (_baseSpec.OutputBodies.Count > 1)
+        {
+            var byId = _baseSpec.Features.ToDictionary(f => f.Id, StringComparer.Ordinal);
+            foreach (string bodyId in _baseSpec.OutputBodies)
+            {
+                byId.TryGetValue(bodyId, out FeatureDefinition? f);
+                string title = !string.IsNullOrWhiteSpace(f?.Name) ? f!.Name! : bodyId;
+                string summary = bodyId.StartsWith("hinge_", StringComparison.OrdinalIgnoreCase)
+                    ? "Simplified static hinge (barrel + leaves, non-articulating)"
+                    : bodyId == "enclosure_cabinet"
+                        ? "Open-front hollow cabinet (-Y)"
+                        : bodyId.StartsWith("enclosure_door", StringComparison.OrdinalIgnoreCase)
+                            ? "Separate inset door (+Y)"
+                            : f?.Type == "transform" && f.Parameters.TryGetValue("translation", out var trEl)
+                                ? $"Transform {trEl.GetRawText()} mm"
+                                : $"Type: {f?.Type ?? "solid"}";
+                AssemblyComponents.Add(new AssemblyComponentItem(bodyId, title, _baseSpec.Material, summary));
+            }
         }
 
         SelectedFeature = FeatureNodes.FirstOrDefault();
         ExecutionOrderSummary = string.Join(" -> ", ordered.Select(f => f.Id));
         OutputBodiesSummary = _baseSpec.OutputBodies.Count > 0 ? string.Join(", ", _baseSpec.OutputBodies) : "None";
+        RefreshAssemblyOverviewSummary();
         RaiseGraphStateChanged();
     }
 
@@ -307,9 +504,40 @@ public sealed class FeatureEditorViewModel : INotifyPropertyChanged
                 node.DurationDisplay = diag.DurationMs > 0 ? $"{diag.DurationMs:F1} ms" : string.Empty;
             }
         }
+        _geometryExecutionState = result.Succeeded
+            ? $"CAD Confirmed ({result.OutputEntityIds.Count} native solid(s))"
+            : $"CAD Rolled Back ({result.ErrorCode ?? "CAD_ERROR"})";
+        RefreshAssemblyOverviewSummary();
         NativeDiagnosticsSummary = result.Succeeded
             ? $"{result.Message}"
-            : $"FAILED at '{result.FailedFeatureId ?? "?"}': {result.Message}";
+            : (!string.IsNullOrWhiteSpace(result.FailedFeatureId)
+                ? $"FAILED at '{result.FailedFeatureId}' ({result.FailedFeatureType ?? "unknown"}): {result.Message}"
+                : $"FAILED ({result.ErrorCode ?? "CAD_ERROR"}): {result.Message}");
+    }
+
+    private void RefreshAssemblyOverviewSummary()
+    {
+        if (_baseSpec is null || !IsEnclosureAssembly)
+        {
+            AssemblyOverviewSummary = string.Empty;
+            return;
+        }
+
+        var p = _baseSpec.Parameters;
+        string Fmt(string k) => p.TryGetValue(k, out double v) ? v.ToString("0.##", CultureInfo.InvariantCulture) : "?";
+        int hingeCount = _baseSpec.OutputBodies.Count(b => b.StartsWith("hinge_", StringComparison.OrdinalIgnoreCase));
+        string hingeLine = hingeCount > 0
+            ? $"{hingeCount}x Simplified Static Hinges (Ø{Fmt("hinge_barrel_diameter")} x {Fmt("hinge_barrel_length")} mm barrel + leaves; non-articulating)"
+            : "None";
+        string lockLine = p.TryGetValue("lock_hole_diameter", out double ld)
+            ? $"Ø{ld.ToString("0.##", CultureInfo.InvariantCulture)} mm (Y-axis through-door)"
+            : "None";
+
+        AssemblyOverviewSummary =
+            $"Cabinet: {Fmt("cabinet_width")} × {Fmt("cabinet_height")} × {Fmt("cabinet_depth")} mm (Wall {Fmt("wall_thickness")} mm, Open Front -Y)\n" +
+            $"Door: {Fmt("door_width")} × {Fmt("door_height")} × {Fmt("door_thickness")} mm | Lock Hole: {lockLine}\n" +
+            $"Hinges: {hingeLine}\n" +
+            $"Material: {_baseSpec.Material} | Solids: {_baseSpec.OutputBodies.Count} | Status: {_geometryExecutionState}";
     }
 
     public bool TryBuildEditedSpecification(out FeatureDesignSpecification? updatedSpec, out string error)
@@ -329,7 +557,7 @@ public sealed class FeatureEditorViewModel : INotifyPropertyChanged
             if (!double.TryParse(gp.ValueText, NumberStyles.Float, CultureInfo.InvariantCulture, out double d) ||
                 double.IsNaN(d) || double.IsInfinity(d))
             {
-                error = $"Global parameter '{gp.Name}' has invalid numeric value '{gp.ValueText}'.";
+                error = $"Global parameter '{gp.DisplayLabel}' has invalid numeric value '{gp.ValueText}'.";
                 return false;
             }
             updatedSpec.Parameters[gp.Name] = d;
@@ -347,10 +575,20 @@ public sealed class FeatureEditorViewModel : INotifyPropertyChanged
                     if (!double.TryParse(paramVm.ValueText, NumberStyles.Float, CultureInfo.InvariantCulture, out double d) ||
                         double.IsNaN(d) || double.IsInfinity(d))
                     {
-                        error = $"Feature '{feat.Id}' parameter '{paramVm.Name}' must be a valid finite number (got '{paramVm.ValueText}').";
+                        error = $"Feature '{feat.Id}' parameter '{paramVm.DisplayLabel}' must be a valid finite number (got '{paramVm.ValueText}').";
                         return false;
                     }
-                    feat.Parameters[paramVm.Name] = JsonSerializer.SerializeToElement(d);
+                    if (!string.IsNullOrWhiteSpace(paramVm.ReferencedGlobalParam))
+                    {
+                        if (paramVm.IsModified)
+                        {
+                            updatedSpec.Parameters[paramVm.ReferencedGlobalParam] = d;
+                        }
+                    }
+                    else
+                    {
+                        feat.Parameters[paramVm.Name] = JsonSerializer.SerializeToElement(d);
+                    }
                 }
                 else
                 {
@@ -370,14 +608,24 @@ public sealed class FeatureEditorViewModel : INotifyPropertyChanged
         return clean;
     }
 
-    private void OnAnyParameterEdited() =>
+    private void OnAnyParameterEdited()
+    {
         HasPendingEdits = GlobalParameters.Any(p => p.IsModified) ||
                           FeatureNodes.Any(n => n.Parameters.Any(p => p.IsModified));
+        OnPropertyChanged(nameof(IsDetailedThreadMode));
+        OnPropertyChanged(nameof(IsSimplifiedThreadMode));
+        OnPropertyChanged(nameof(ShowDetailedThreadPerfWarning));
+    }
 
     private void RaiseGraphStateChanged()
     {
         OnPropertyChanged(nameof(HasFeatureGraph));
         OnPropertyChanged(nameof(HasSelectedFeature));
+        OnPropertyChanged(nameof(IsMultiBodyAssembly));
+        OnPropertyChanged(nameof(HasThreadedFeatures));
+        OnPropertyChanged(nameof(IsDetailedThreadMode));
+        OnPropertyChanged(nameof(IsSimplifiedThreadMode));
+        OnPropertyChanged(nameof(ShowDetailedThreadPerfWarning));
     }
 
     private void OnPropertyChanged([CallerMemberName] string? prop = null) =>

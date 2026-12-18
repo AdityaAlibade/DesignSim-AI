@@ -18,8 +18,11 @@ SupportedFeatureType = Literal[
     "explicit_polygon_profile",
     "rounded_rectangle_profile",
     "slot_profile",
+    "involute_gear_profile",
+    "helix_path",
     "extrude",
     "revolve",
+    "sweep",
     "box_solid",
     "cylinder_solid",
     "cone_solid",
@@ -37,6 +40,9 @@ SupportedFeatureType = Literal[
     "circular_pattern",
     "chamfer",
     "fillet",
+    "external_thread",
+    "internal_thread",
+    "transform",
 ]
 
 FEATURE_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -50,8 +56,11 @@ ALLOWLISTED_FEATURE_TYPES: frozenset[str] = frozenset(
         "explicit_polygon_profile",
         "rounded_rectangle_profile",
         "slot_profile",
+        "involute_gear_profile",
+        "helix_path",
         "extrude",
         "revolve",
+        "sweep",
         "box_solid",
         "cylinder_solid",
         "cone_solid",
@@ -69,6 +78,9 @@ ALLOWLISTED_FEATURE_TYPES: frozenset[str] = frozenset(
         "circular_pattern",
         "chamfer",
         "fillet",
+        "external_thread",
+        "internal_thread",
+        "transform",
     }
 )
 

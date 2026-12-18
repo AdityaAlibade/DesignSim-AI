@@ -89,6 +89,7 @@ def persist_design_history(
                 "Cannot persist invalid feature specification.",
                 feat_val.errors,
             )
+        validated_spec = feat_val.normalized_spec or request.specification
     else:
         validation = validate_design_specification(request.specification)
         if not validation.valid:
@@ -98,10 +99,11 @@ def persist_design_history(
                 "Cannot persist invalid geometry specification.",
                 validation.errors,
             )
+        validated_spec = validation.specification
 
     try:
         result = repo.create_or_append_design(
-            specification=validation.specification,
+            specification=validated_spec,
             original_prompt=request.original_prompt,
             source_type=request.source_type,
             design_id=request.design_id,

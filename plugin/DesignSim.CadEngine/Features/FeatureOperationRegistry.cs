@@ -29,17 +29,20 @@ public sealed class FeatureOperationRegistry
     {
         var registry = new FeatureOperationRegistry();
 
-        // Profiles (6)
+        // Profiles & Helical Curves (8)
         registry.Register(new ProfileFeatureOperation("rectangle_profile", ProfileBuilder.BuildRectangle));
         registry.Register(new ProfileFeatureOperation("circle_profile", ProfileBuilder.BuildCircle));
         registry.Register(new ProfileFeatureOperation("polygon_profile", ProfileBuilder.BuildRegularPolygon));
         registry.Register(new ProfileFeatureOperation("explicit_polygon_profile", ProfileBuilder.BuildExplicitPolygon));
         registry.Register(new ProfileFeatureOperation("rounded_rectangle_profile", ProfileBuilder.BuildRoundedRectangle));
         registry.Register(new ProfileFeatureOperation("slot_profile", ProfileBuilder.BuildSlotProfile));
+        registry.Register(new ProfileFeatureOperation("involute_gear_profile", ProfileBuilder.BuildInvoluteGearProfile));
+        registry.Register(new ProfileFeatureOperation("helix_path", ProfileBuilder.BuildHelixPath));
 
-        // Solids & Primitives (7)
+        // Solids & Primitives (8)
         registry.Register(new ExtrudeFeatureOperation());
         registry.Register(new RevolveFeatureOperation());
+        registry.Register(new SweepFeatureOperation());
         registry.Register(new BoxSolidFeatureOperation());
         registry.Register(new CylinderSolidFeatureOperation());
         registry.Register(new ConeSolidFeatureOperation());
@@ -55,12 +58,15 @@ public sealed class FeatureOperationRegistry
         registry.Register(new RectangularCutoutFeatureOperation());
         registry.Register(new SlotFeatureOperation());
 
-        // Patterns & Edge Modifiers (5)
+        // Patterns, Edge Modifiers, Threads & Transforms (8)
         registry.Register(new LinearPatternFeatureOperation());
         registry.Register(new RectangularPatternFeatureOperation());
         registry.Register(new CircularPatternFeatureOperation());
         registry.Register(new ChamferFeatureOperation());
         registry.Register(new FilletFeatureOperation());
+        registry.Register(new ExternalThreadFeatureOperation());
+        registry.Register(new InternalThreadFeatureOperation());
+        registry.Register(new TransformFeatureOperation());
 
         return registry;
     }

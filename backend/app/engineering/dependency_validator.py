@@ -17,6 +17,8 @@ PROFILE_TYPES: frozenset[str] = frozenset(
         "explicit_polygon_profile",
         "rounded_rectangle_profile",
         "slot_profile",
+        "involute_gear_profile",
+        "helix_path",
     }
 )
 
@@ -27,7 +29,11 @@ BODY_PRODUCING_TYPES: frozenset[str] = frozenset(ALLOWLISTED_FEATURE_TYPES - PRO
 class FeatureResourceLimits:
     max_features: int = 100
     max_polygon_vertices: int = 128
+    max_gear_profile_vertices: int = 4096
+    max_gear_teeth: int = 120
+    max_thread_turns: int = 60
     max_pattern_instances: int = 100
+    max_assembly_components: int = 16
     max_generated_bodies: int = 32
     max_dependency_depth: int = 50
     max_parameters: int = 100
@@ -112,6 +118,17 @@ def _validate_single_feature_inputs(
             errors.append(f"Feature '{feat.id}' ({ft}) requires valid input 'profile'.")
         elif by_id[prof].type not in PROFILE_TYPES:
             errors.append(f"Feature '{feat.id}' ({ft}) input 'profile' ('{prof}') is type '{by_id[prof].type}', not a profile.")
+    elif ft == "sweep":
+        prof = inp.get("profile") or inp.get("section")
+        path = inp.get("path")
+        if not isinstance(prof, str) or prof not in by_id:
+            errors.append(f"Feature '{feat.id}' (sweep) requires valid input 'profile'.")
+        elif by_id[prof].type not in PROFILE_TYPES:
+            errors.append(f"Feature '{feat.id}' (sweep) input 'profile' ('{prof}') is not a curve/profile.")
+        if not isinstance(path, str) or path not in by_id:
+            errors.append(f"Feature '{feat.id}' (sweep) requires valid input 'path'.")
+        elif by_id[path].type not in PROFILE_TYPES:
+            errors.append(f"Feature '{feat.id}' (sweep) input 'path' ('{path}') is not a path curve.")
     elif ft in ("boolean_union", "boolean_subtract", "boolean_intersect"):
         target = inp.get("target")
         tools_key = "cutters" if ft == "boolean_subtract" else "tools"
@@ -130,20 +147,24 @@ def _validate_single_feature_inputs(
         tool_list = [tools] if isinstance(tools, str) else (list(tools) if isinstance(tools, list) else [])
         if not tool_list:
             errors.append(f"Feature '{feat.id}' ({ft}) requires at least one tool/cutter body reference.")
+        seen_tools: set[str] = set()
         for t_id in tool_list:
             if not isinstance(t_id, str) or t_id not in by_id:
                 errors.append(f"Feature '{feat.id}' ({ft}) references missing tool/cutter '{t_id}'.")
             else:
                 if by_id[t_id].type not in BODY_PRODUCING_TYPES:
                     errors.append(f"Feature '{feat.id}' ({ft}) tool '{t_id}' does not produce a solid body.")
-                if t_id in consumed_bodies:
-                    errors.append(f"Feature '{feat.id}' ({ft}) references already-consumed tool '{t_id}'.")
                 if t_id == target:
                     errors.append(f"Feature '{feat.id}' ({ft}) cannot use '{t_id}' as both target and tool.")
+                elif t_id in seen_tools:
+                    errors.append(f"Feature '{feat.id}' ({ft}) references duplicate tool/cutter '{t_id}'.")
+                elif t_id in consumed_bodies:
+                    errors.append(f"Feature '{feat.id}' ({ft}) references already-consumed tool '{t_id}'.")
                 else:
+                    seen_tools.add(t_id)
                     consumed_bodies.add(t_id)
-    elif ft in ("hole", "hole_pattern", "rectangular_cutout", "slot", "chamfer", "fillet"):
-        body = inp.get("body")
+    elif ft in ("hole", "hole_pattern", "rectangular_cutout", "slot", "chamfer", "fillet", "external_thread", "internal_thread", "transform"):
+        body = inp.get("body") or inp.get("target_body") or inp.get("target")
         if not isinstance(body, str) or body not in by_id:
             errors.append(f"Feature '{feat.id}' ({ft}) requires valid 'body' reference.")
         else:
@@ -154,8 +175,19 @@ def _validate_single_feature_inputs(
             else:
                 consumed_bodies.add(body)
     elif ft in ("linear_pattern", "rectangular_pattern", "circular_pattern"):
-        body = inp.get("body")
+        explicit_targets: list[str] = []
+        for k in ("target_body", "body", "target", "source"):
+            v = inp.get(k)
+            if isinstance(v, str) and v.strip() and v.strip() not in explicit_targets:
+                explicit_targets.append(v.strip())
+        if len(explicit_targets) > 1:
+            errors.append(
+                f"Feature '{feat.id}' ({ft}) specifies conflicting target body inputs ({', '.join(explicit_targets)})."
+            )
+        body = explicit_targets[0] if explicit_targets else None
         seed = inp.get("seed_feature")
+        if body is None and seed is None:
+            errors.append(f"Feature '{feat.id}' ({ft}) requires 'target_body'/'body' or 'seed_feature' input.")
         if body is not None:
             if not isinstance(body, str) or body not in by_id:
                 errors.append(f"Feature '{feat.id}' ({ft}) references missing body '{body}'.")
@@ -163,11 +195,12 @@ def _validate_single_feature_inputs(
                 errors.append(f"Feature '{feat.id}' ({ft}) input '{body}' does not produce a solid body.")
             elif body in consumed_bodies:
                 errors.append(f"Feature '{feat.id}' ({ft}) references consumed body '{body}'.")
-        elif seed is not None:
+            else:
+                consumed_bodies.add(body)
+        if seed is not None:
+            # seed_feature is a read-only definition lookup; never mark it consumed.
             if not isinstance(seed, str) or seed not in by_id:
                 errors.append(f"Feature '{feat.id}' ({ft}) references missing seed_feature '{seed}'.")
-        else:
-            errors.append(f"Feature '{feat.id}' ({ft}) requires 'body' or 'seed_feature' input.")
 
 
 def validate_feature_dependencies(
@@ -237,21 +270,32 @@ def validate_feature_dependencies(
     if max_depth > limits.max_dependency_depth:
         errors.append(f"Dependency graph depth {max_depth} exceeds limit ({limits.max_dependency_depth}).")
 
-    # Single-owner solid body consumption check (order-independent across parallel branches)
-    body_consumers: dict[str, list[str]] = {}
+    # Single-owner solid body consumption check (distinct destructive consumers only; excludes read-only seed_feature)
+    body_consumers: dict[str, set[str]] = {}
     for feat in by_id.values():
-        if feat.type in ("boolean_union", "boolean_subtract", "boolean_intersect",
-                         "hole", "hole_pattern", "rectangular_cutout", "slot",
-                         "chamfer", "fillet", "linear_pattern", "rectangular_pattern", "circular_pattern"):
-            for inp_key in ("target", "body", "tools", "cutters"):
+        if feat.type in ("boolean_union", "boolean_subtract", "boolean_intersect"):
+            for inp_key in ("target", "tools", "cutters"):
                 raw_val = feat.inputs.get(inp_key)
                 ref_list = raw_val if isinstance(raw_val, list) else ([raw_val] if isinstance(raw_val, str) else [])
                 for ref_id in ref_list:
-                    body_consumers.setdefault(ref_id, []).append(feat.id)
+                    body_consumers.setdefault(ref_id, set()).add(feat.id)
+        elif feat.type in ("hole", "hole_pattern", "rectangular_cutout", "slot", "chamfer", "fillet", "external_thread", "internal_thread", "transform"):
+            for inp_key in ("body", "target_body", "target", "source"):
+                raw_val = feat.inputs.get(inp_key)
+                if isinstance(raw_val, str) and raw_val.strip():
+                    body_consumers.setdefault(raw_val.strip(), set()).add(feat.id)
+                    break
+        elif feat.type in ("linear_pattern", "rectangular_pattern", "circular_pattern"):
+            for inp_key in ("target_body", "body", "target", "source"):
+                raw_val = feat.inputs.get(inp_key)
+                if isinstance(raw_val, str) and raw_val.strip():
+                    body_consumers.setdefault(raw_val.strip(), set()).add(feat.id)
+                    break
     for bid, users in body_consumers.items():
         if bid in by_id and by_id[bid].type in BODY_PRODUCING_TYPES and len(users) > 1:
+            sorted_users = sorted(users)
             errors.append(
-                f"Solid body '{bid}' is consumed/modified by multiple independent features ({', '.join(users)}); "
+                f"Solid body '{bid}' is consumed/modified by multiple independent features ({', '.join(sorted_users)}); "
                 "parallel consumption of the same body is invalid."
             )
 

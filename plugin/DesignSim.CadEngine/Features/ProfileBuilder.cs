@@ -73,7 +73,9 @@ public static class ProfileBuilder
 
     public static Curve BuildRegularPolygon(FeatureDefinition feature, FeatureExecutionContext ctx)
     {
-        int sides = FeatureParameterResolver.GetOptionalInt(feature, "sides", 6);
+        int sides = feature.Parameters.ContainsKey("sides")
+            ? FeatureParameterResolver.GetOptionalInt(feature, "sides", 6)
+            : FeatureParameterResolver.GetOptionalInt(feature, "side_count", 6);
         if (sides < 3 || sides > 64)
         {
             throw new ArgumentException($"Polygon sides must be between 3 and 64 (got {sides}).");
@@ -102,7 +104,9 @@ public static class ProfileBuilder
             feature, "center", 0.0, 0.0, 0.0, ctx.NamedParameters, ctx.UnitScaleToMm,
             out double cx, out double cy, out double cz);
 
-        double rotDeg = FeatureParameterResolver.GetOptionalDouble(feature, "rotation_deg", 0.0, ctx.NamedParameters, 1.0);
+        double rotDeg = feature.Parameters.ContainsKey("rotation_deg")
+            ? FeatureParameterResolver.GetOptionalDouble(feature, "rotation_deg", 0.0, ctx.NamedParameters, 1.0)
+            : FeatureParameterResolver.GetOptionalDouble(feature, "rotation", 0.0, ctx.NamedParameters, 1.0);
         double rotRad = rotDeg * Math.PI / 180.0;
 
         var poly = new Polyline(sides)
@@ -159,6 +163,17 @@ public static class ProfileBuilder
         for (int i = 0; i < pts.Count; i++)
         {
             poly.AddVertexAt(i, new Point2d(pts[i].X, pts[i].Y), 0.0, 0.0, 0.0);
+        }
+
+        string plane = (FeatureParameterResolver.GetOptionalString(feature, "plane", "xy") ?? "xy").Trim().ToLowerInvariant();
+        if (plane == "xz")
+        {
+            poly.TransformBy(Matrix3d.Rotation(Math.PI / 2.0, Vector3d.XAxis, Point3d.Origin));
+        }
+        else if (plane == "yz")
+        {
+            poly.TransformBy(Matrix3d.Rotation(Math.PI / 2.0, Vector3d.XAxis, Point3d.Origin));
+            poly.TransformBy(Matrix3d.Rotation(Math.PI / 2.0, Vector3d.ZAxis, Point3d.Origin));
         }
         return poly;
     }
@@ -223,12 +238,15 @@ public static class ProfileBuilder
 
         double radius = width / 2.0;
         double halfSpan = (length - width) / 2.0;
-        if (halfSpan <= 1e-6)
+        string slotKind = (FeatureParameterResolver.GetOptionalString(feature, "slot_kind", "rounded_end") ?? "rounded_end").ToLowerInvariant();
+        if (slotKind != "rectangular" && halfSpan <= 1e-6)
         {
             return new Circle(new Point3d(cx, cy, cz), Vector3d.ZAxis, radius);
         }
 
-        double angleDeg = FeatureParameterResolver.GetOptionalDouble(feature, "angle_deg", 0.0, ctx.NamedParameters, 1.0);
+        double angleDeg = feature.Parameters.ContainsKey("angle_deg")
+            ? FeatureParameterResolver.GetOptionalDouble(feature, "angle_deg", 0.0, ctx.NamedParameters, 1.0)
+            : FeatureParameterResolver.GetOptionalDouble(feature, "rotation", 0.0, ctx.NamedParameters, 1.0);
         string? axis = FeatureParameterResolver.GetOptionalString(feature, "axis");
         if (string.Equals(axis, "y", StringComparison.OrdinalIgnoreCase) && Math.Abs(angleDeg) < 1e-9)
         {
@@ -240,6 +258,18 @@ public static class ProfileBuilder
 
         Point2d TransformPt(double lx, double ly) =>
             new(cx + (lx * cos) - (ly * sin), cy + (lx * sin) + (ly * cos));
+
+        if (slotKind == "rectangular")
+        {
+            double hl = length / 2.0;
+            double hw = width / 2.0;
+            var rectPoly = new Polyline(4) { Elevation = cz, Normal = Vector3d.ZAxis, Closed = true };
+            rectPoly.AddVertexAt(0, TransformPt(-hl, -hw), 0.0, 0.0, 0.0);
+            rectPoly.AddVertexAt(1, TransformPt(hl, -hw), 0.0, 0.0, 0.0);
+            rectPoly.AddVertexAt(2, TransformPt(hl, hw), 0.0, 0.0, 0.0);
+            rectPoly.AddVertexAt(3, TransformPt(-hl, hw), 0.0, 0.0, 0.0);
+            return rectPoly;
+        }
 
         // CCW stadium polyline with 180-degree semicircular end caps (bulge = tan(pi/4) = 1.0)
         var poly = new Polyline(4)
@@ -253,6 +283,110 @@ public static class ProfileBuilder
         poly.AddVertexAt(2, TransformPt(halfSpan, radius), 0.0, 0.0, 0.0);
         poly.AddVertexAt(3, TransformPt(-halfSpan, radius), 1.0, 0.0, 0.0);
         return poly;
+    }
+
+    public static Curve BuildInvoluteGearProfile(FeatureDefinition feature, FeatureExecutionContext ctx)
+    {
+        double moduleMm = RequirePositive(feature, "module", ctx);
+        int toothCount = feature.Parameters.ContainsKey("tooth_count")
+            ? FeatureParameterResolver.GetOptionalInt(feature, "tooth_count", 0)
+            : (int)Math.Round(RequirePositive(feature, "tooth_count", ctx));
+        if (feature.Parameters.TryGetValue("tooth_count", out var tcEl) && tcEl.ValueKind == System.Text.Json.JsonValueKind.Object)
+        {
+            toothCount = (int)Math.Round(RequirePositive(feature, "tooth_count", ctx));
+        }
+        double pressureAngleDeg = FeatureParameterResolver.GetOptionalDouble(feature, "pressure_angle_deg", 20.0, ctx.NamedParameters, 1.0);
+        double rotationDeg = FeatureParameterResolver.GetOptionalDouble(feature, "rotation_deg", 0.0, ctx.NamedParameters, 1.0);
+
+        FeatureParameterResolver.GetOptionalVector(
+            feature, "center", 0.0, 0.0, 0.0, ctx.NamedParameters, ctx.UnitScaleToMm,
+            out double cx, out double cy, out double cz);
+
+        List<(double X, double Y)> pts = MechanicalGeometryMath.ComputeInvoluteGearPoints(
+            moduleMm, toothCount, pressureAngleDeg, cx, cy, rotationDeg);
+        if (pts.Count > FeatureResourceLimits.MaxGearProfileVertices)
+        {
+            throw new InvalidOperationException($"Gear '{feature.Id}' profile vertex count ({pts.Count}) exceeds limit {FeatureResourceLimits.MaxGearProfileVertices}.");
+        }
+
+        var poly = new Polyline(pts.Count)
+        {
+            Elevation = cz,
+            Normal = Vector3d.ZAxis,
+            Closed = true
+        };
+        for (int i = 0; i < pts.Count; i++)
+        {
+            poly.AddVertexAt(i, new Point2d(pts[i].X, pts[i].Y), 0.0, 0.0, 0.0);
+        }
+        return poly;
+    }
+
+    public static Curve BuildHelixPath(FeatureDefinition feature, FeatureExecutionContext ctx)
+    {
+        double radius = RequirePositive(feature, "radius", ctx);
+        double pitch = RequirePositive(feature, "pitch", ctx);
+        double height = RequirePositive(feature, "height", ctx);
+
+        double computedTurns = height / pitch;
+        if (computedTurns <= 0.0 || computedTurns > FeatureResourceLimits.MaxThreadTurns)
+        {
+            throw new ArgumentOutOfRangeException(nameof(feature),
+                $"Helix '{feature.Id}' turns ({computedTurns:F2}) must be in (0, {FeatureResourceLimits.MaxThreadTurns}].");
+        }
+        if (feature.Parameters.ContainsKey("turns"))
+        {
+            double suppliedTurns = FeatureParameterResolver.GetOptionalDouble(feature, "turns", computedTurns, ctx.NamedParameters, 1.0);
+            if (Math.Abs(suppliedTurns - computedTurns) > 1e-2)
+            {
+                throw new ArgumentException($"Helix '{feature.Id}' turns ({suppliedTurns}) conflicts with height/pitch ({computedTurns:F4}).");
+            }
+        }
+
+        FeatureParameterResolver.GetOptionalVector(
+            feature, "axis_origin", 0.0, 0.0, 0.0, ctx.NamedParameters, ctx.UnitScaleToMm,
+            out double ax, out double ay, out double az);
+        FeatureParameterResolver.GetOptionalVector(
+            feature, "axis_direction", 0.0, 0.0, 1.0, ctx.NamedParameters, 1.0,
+            out double vx, out double vy, out double vz);
+
+        var axisVec = new Vector3d(vx, vy, vz);
+        if (axisVec.Length <= FeatureResourceLimits.GeometryToleranceMm)
+        {
+            throw new ArgumentException($"Helix '{feature.Id}' axis_direction cannot be zero.");
+        }
+        Vector3d unitAxis = axisVec.GetNormal();
+
+        string handed = (FeatureParameterResolver.GetOptionalString(feature, "handedness", "right") ?? "right").Trim().ToLowerInvariant();
+        if (handed != "right" && handed != "left")
+        {
+            throw new ArgumentException($"Helix '{feature.Id}' handedness must be 'right' or 'left'.");
+        }
+        bool isRightHand = handed == "right";
+
+        double startAngleRad = FeatureParameterResolver.GetOptionalDouble(feature, "start_angle_deg", 0.0, ctx.NamedParameters, 1.0) * Math.PI / 180.0;
+        Vector3d refX = Math.Abs(unitAxis.DotProduct(Vector3d.ZAxis)) < 0.99
+            ? Vector3d.ZAxis.CrossProduct(unitAxis).GetNormal()
+            : Vector3d.XAxis;
+        Vector3d refY = unitAxis.CrossProduct(refX).GetNormal();
+        Vector3d radialDir = (refX * Math.Cos(startAngleRad)) + (refY * Math.Sin(startAngleRad));
+
+        var originPt = new Point3d(ax, ay, az);
+        var startPt = originPt + radialDir * radius;
+
+        var helix = new Helix();
+        helix.SetDatabaseDefaults(ctx.Database);
+        helix.SetAxisPoint(originPt, false);
+        helix.AxisVector = unitAxis;
+        helix.BaseRadius = radius;
+        helix.TopRadius = radius;
+        helix.StartPoint = startPt;
+        helix.Constrain = ConstrainType.Turns;
+        helix.TurnHeight = pitch;
+        helix.Turns = computedTurns;
+        helix.Twist = isRightHand;
+        helix.CreateHelix();
+        return helix;
     }
 
     internal static Region CurveToValidatedRegion(Curve curve, string featureId)

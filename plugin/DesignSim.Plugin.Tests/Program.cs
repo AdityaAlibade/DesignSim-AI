@@ -1529,15 +1529,19 @@ async Task<int> RunAsync()
                 && uiVmErr.CorrectionPanelTitle == "Incorrect Dimensions — Correction Required"
                 && errBorderColor == (Color)ColorConverter.ConvertFromString("#EF4444");
 
+            // Verify manual CAD Engine selector was removed from WPF Text Design Generation
+            bool engineDropdownRemoved = control.FindName("GenerationModeComboBox") is null;
+
             bool statusThemeOk = control.Background is SolidColorBrush bg
                 && bg.Color == (Color)ColorConverter.ConvertFromString("#0F172A")
                 && uiVmInit.IsRevisionHistoryEmpty
-                && uiVmInit.AiProviderSummaryText.Contains("ollama");
+                && uiVmInit.AiProviderSummaryText.Contains("ollama")
+                && engineDropdownRemoved;
 
             uiStaPassed = widthsFit && disabledDarkOk && comboDarkOk && persistenceAmberOk && errStateOk && statusThemeOk;
             if (!uiStaPassed)
             {
-                uiDiag = $"widths={widthsFit} disabledOk={disabledDarkOk}({interpretDisabledBg}/{interpretDisabledFg}) combo={comboDarkOk}({comboBg}/{comboFg}) syncAmber={persistenceAmberOk}({notSyncedFg}/{uiVmInit.PersistenceSyncTone}) errOk={errStateOk}({uiVmErr.IsValidationSectionExpanded}/{errBorderColor}) statusOk={statusThemeOk} {uiDiag}";
+                uiDiag = $"widths={widthsFit} disabledOk={disabledDarkOk}({interpretDisabledBg}/{interpretDisabledFg}) combo={comboDarkOk}({comboBg}/{comboFg}) syncAmber={persistenceAmberOk}({notSyncedFg}/{uiVmInit.PersistenceSyncTone}) errOk={errStateOk}({uiVmErr.IsValidationSectionExpanded}/{errBorderColor}) statusOk={statusThemeOk}(dropdownRemoved={engineDropdownRemoved}) {uiDiag}";
             }
         }
         catch (Exception ex)
@@ -1569,6 +1573,7 @@ async Task<int> RunAsync()
             var missingCfg = PluginConfiguration.Load(missingPath, tempCfgDir, environmentUrlOverride: "");
             bool missingOk = missingCfg.BackendUrl == PluginConfiguration.DefaultBackendUrl
                 && missingCfg.RequestTimeoutSeconds == 60
+                && missingCfg.GenerationTimeoutSeconds == 240
                 && missingCfg.Warnings.Count == 0;
 
             string validPath = Path.Combine(tempCfgDir, "valid.config.json");
@@ -1966,7 +1971,6 @@ async Task<int> RunAsync()
         using var api = new ApiClient("http://127.0.0.1:8000", handler);
         using var vm = new MainViewModel(api, featureCad, docCtx);
         vm.PromptText = "Create an unthreaded M10 hex nut blank across flats 17 mm, thickness 8 mm, bore 10 mm in steel.";
-        vm.SelectedGenerationMode = "auto";
         await vm.GenerateCadAsync();
 
         Assert("Phase 2 Auto-Route -> Feature Graph Tree + Native Execution + Provenance Summary",
@@ -2001,6 +2005,366 @@ async Task<int> RunAsync()
             vm.CurrentState == SidebarState.ErrorOccurred &&
             vm.DesignRevision == 1 &&
             vm.ErrorBannerTitle.Contains("Rolled Back"));
+    }
+
+    // 37. Automatic CAD Routing (Mode="auto" always sent without manual selector) + Coordinated GenerationTimeout (240s vs 60s)
+    {
+        var docCtx = new FakeDocumentContextProvider("doc-auto-1", "AutoPanel.dwg");
+        var cad = new FakeCadService();
+        string? capturedPlanMode = null;
+
+        var cfgDir = Path.Combine(Path.GetTempPath(), $"DesignSim_AutoCfg_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(cfgDir);
+        try
+        {
+            string cfgPath = Path.Combine(cfgDir, "DesignSim.Plugin.config.json");
+            File.WriteAllText(cfgPath, """{"backend_url":"http://127.0.0.1:8000","request_timeout_seconds":60,"generation_timeout_seconds":240,"health_check_timeout_seconds":5}""");
+            var cfg = PluginConfiguration.Load(cfgPath, cfgDir, environmentUrlOverride: "");
+
+            var handler = new StubHttpHandler(async (req, ct) =>
+            {
+                string path = req.RequestUri?.AbsolutePath ?? "";
+                if (path.EndsWith("/health"))
+                    return JsonResp(HttpStatusCode.OK, """{"status":"ok","service":"DesignSim AI","version":"2.0.0","ai_provider":"ollama","provider_available":true,"database_connected":true}""");
+                if (path.EndsWith("/features/plan"))
+                {
+                    string body = req.Content is not null ? await req.Content.ReadAsStringAsync(ct) : "";
+                    using var jdoc = System.Text.Json.JsonDocument.Parse(body);
+                    capturedPlanMode = jdoc.RootElement.TryGetProperty("mode", out var mp) ? mp.GetString() : null;
+                    return JsonResp(HttpStatusCode.OK, """{"representation":"legacy","schema_version":"1.0","design_id":"doc-auto-1","revision":1,"revision_id":"rev-auto-1","legacy_specification":{"schema_version":"1.0","status":"ready","model_type":"rectangular_plate","units":"mm","material":"aluminium","parameters":{"length":120,"width":80,"thickness":5},"missing_parameters":[],"clarification_questions":[],"validation_errors":[],"warnings":[]},"execution_order":[],"validation_errors":[],"warnings":[],"metadata":{"response_source":"deterministic"}}""");
+                }
+                if (path.EndsWith("/validate"))
+                    return JsonResp(HttpStatusCode.OK, """{"valid":true,"errors":[],"warnings":[],"normalized_spec":{"schema_version":"1.0","status":"ready","model_type":"rectangular_plate","units":"mm","material":"aluminium","parameters":{"length":120,"width":80,"thickness":5},"missing_parameters":[],"clarification_questions":[],"validation_errors":[],"warnings":[]}}""");
+                if (path.Contains("/confirm"))
+                    return JsonResp(HttpStatusCode.OK, """{"status":"ok","design":{"design_id":"doc-auto-1","current_revision_number":1,"status":"cad_confirmed"},"revision":{"revision_id":"rev-auto-1","revision_number":1,"revision_status":"cad_confirmed"}}""");
+                if (path.EndsWith("/analyze"))
+                    return JsonResp(HttpStatusCode.OK, """{"valid":true,"analysis":{"volume_mm3":48000,"mass_grams":129.6,"material_density_kg_m3":2700}}""");
+                return JsonResp(HttpStatusCode.NotFound, """{}""");
+            });
+
+            using var api = new ApiClient("http://127.0.0.1:8000", handler, configuration: cfg);
+            using var vm = new MainViewModel(api, cad, docCtx);
+            vm.PromptText = "Create an aluminium plate 120 x 80 x 5 mm.";
+            await vm.GenerateCadAsync();
+
+            Assert("Automatic Routing sends mode=auto & Coordinated Timeouts (240s gen / 60s req / 5s health)",
+                capturedPlanMode == "auto" &&
+                api.GenerationTimeout == TimeSpan.FromSeconds(240) &&
+                api.RequestTimeout == TimeSpan.FromSeconds(60) &&
+                cfg.HealthCheckTimeout == TimeSpan.FromSeconds(5) &&
+                vm.CurrentState == SidebarState.CadGeneratedSuccessfully &&
+                cad.LastSpecification?.ModelType == "rectangular_plate" &&
+                typeof(MainViewModel).GetProperty("SelectedGenerationMode") is null);
+        }
+        finally
+        {
+            Directory.Delete(cfgDir, recursive: true);
+        }
+    }
+
+    // 38. Section 15/16: Native Feature Execution Failure Hides Empty Clarification Box & Shows Structured Feature Diagnostics
+    {
+        var docCtx = new FakeDocumentContextProvider("doc-err-ui", "ErrPanel.dwg");
+        var featureCad = new FakeCadService();
+        const string planPanelJson = """
+        {
+          "representation": "feature_graph",
+          "schema_version": "2.0",
+          "status": "ready",
+          "design_id": "doc-err-ui",
+          "revision": 1,
+          "revision_id": "rev-err-1",
+          "execution_order": ["p", "b", "vent_pattern_1"],
+          "feature_specification": {
+            "schema_version": "2.0",
+            "representation": "feature_graph",
+            "status": "ready",
+            "units": "mm",
+            "material": "steel",
+            "features": [
+              { "id": "p", "type": "rectangle_profile", "parameters": { "origin": [0, 0], "length": 340, "width": 460 } },
+              { "id": "b", "type": "extrude", "inputs": { "profile": "p" }, "parameters": { "distance": 4 } },
+              { "id": "vent_pattern_1", "type": "linear_pattern", "inputs": { "body": "b" }, "parameters": { "count": 7, "spacing": 15, "direction": [0, 1] } }
+            ],
+            "output_bodies": ["vent_pattern_1"]
+          }
+        }
+        """;
+
+        var handler = new StubHttpHandler(req =>
+        {
+            string p = req.RequestUri?.AbsolutePath ?? "";
+            if (p.EndsWith("/health")) return JsonResp(HttpStatusCode.OK, """{"status":"ok","ai_provider":"ollama","provider_available":true,"database_connected":true}""");
+            if (p.EndsWith("/features/plan")) return JsonResp(HttpStatusCode.OK, planPanelJson);
+            if (p.Contains("/confirm")) return JsonResp(HttpStatusCode.OK, """{"status":"ok"}""");
+            return JsonResp(HttpStatusCode.NotFound, """{}""");
+        });
+
+        using var api = new ApiClient("http://127.0.0.1:8000", handler);
+        using var vm = new MainViewModel(api, featureCad, docCtx);
+        featureCad.SimulateFeatureFailureNextCall = true;
+        vm.PromptText = "Create steel panel";
+        await vm.GenerateCadAsync();
+
+        bool internalErrStateOk = vm.IsInternalExecutionError &&
+            !vm.ShowClarificationInputControls &&
+            vm.ShowInternalRetryButton &&
+            !vm.CorrectionPanelTitle.Contains("Correction Required", StringComparison.OrdinalIgnoreCase) &&
+            vm.FeatureEditor.NativeDiagnosticsSummary.Contains("vent_pattern_1") &&
+            !vm.FeatureEditor.NativeDiagnosticsSummary.Contains("'?'");
+
+        // Verify dismissing clears the error banner cleanly without requesting user clarification
+        vm.CancelClarification();
+        bool dismissOk = !vm.HasValidationErrorBanner && !vm.IsInternalExecutionError;
+
+        Assert("Section 15/16: Internal CAD failure hides clarification input, avoids '?' and shows Retry/Dismiss",
+            internalErrStateOk && dismissOk);
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase 3 WPF Mechanical Parameter Editor, Thread Detail Toggle & Assembly UI
+    // -------------------------------------------------------------------------
+    {
+        var featureCad = new FakeCadService();
+        var docCtx = new FakeDocumentContextProvider("doc-p3-ui", "BoltAndAsm.dwg");
+
+        const string boltPlanJson = """
+        {
+          "representation": "feature_graph",
+          "schema_version": "2.0",
+          "status": "ready",
+          "plan_metadata": { "detail_level": "detailed", "component_type": "hex_bolt" },
+          "feature_specification": {
+            "schema_version": "2.0",
+            "representation": "feature_graph",
+            "status": "ready",
+            "name": "Threaded Bolt",
+            "units": "mm",
+            "material": "steel",
+            "parameters": { "nominal_diameter": 10, "pitch": 1.5, "threaded_length": 25 },
+            "features": [
+              { "id": "shaft", "type": "cylinder_solid", "parameters": { "diameter": { "parameter_ref": "nominal_diameter" }, "height": 40 } },
+              { "id": "external_thread_1", "name": "External Thread (detailed)", "type": "external_thread", "inputs": { "body": "shaft" }, "parameters": { "nominal_diameter": { "parameter_ref": "nominal_diameter" }, "pitch": 1.5, "threaded_length": { "parameter_ref": "threaded_length" }, "detail_level": "detailed" } }
+            ],
+            "output_bodies": ["external_thread_1"]
+          }
+        }
+        """;
+
+        const string asmPlanJson = """
+        {
+          "representation": "feature_graph",
+          "schema_version": "2.0",
+          "status": "ready",
+          "feature_specification": {
+            "schema_version": "2.0",
+            "representation": "feature_graph",
+            "status": "ready",
+            "name": "Fastener Assembly",
+            "units": "mm",
+            "material": "steel",
+            "parameters": {},
+            "features": [
+              { "id": "asm_bolt", "name": "Assembly Bolt", "type": "cylinder_solid", "parameters": { "diameter": 10, "height": 40 } },
+              { "id": "asm_nut", "name": "Assembly Nut", "type": "transform", "inputs": { "body": "asm_bolt" }, "parameters": { "translation": [0, 0, 2] } }
+            ],
+            "output_bodies": ["asm_bolt", "asm_nut"]
+          }
+        }
+        """;
+
+        bool serveAsm = false;
+        var handler = new StubHttpHandler(req =>
+        {
+            string p = req.RequestUri?.AbsolutePath ?? "";
+            if (p.EndsWith("/health")) return JsonResp(HttpStatusCode.OK, """{"status":"ok","ai_provider":"ollama","provider_available":true,"database_connected":true}""");
+            if (p.EndsWith("/features/plan")) return JsonResp(HttpStatusCode.OK, serveAsm ? asmPlanJson : boltPlanJson);
+            if (p.EndsWith("/features/analyze")) return JsonResp(HttpStatusCode.OK, """{"valid":true,"material":"steel","volume_source":"native_cad","net_volume_mm3":4820.0,"estimated_mass_grams":37.8,"feature_count":2}""");
+            if (p.Contains("/confirm")) return JsonResp(HttpStatusCode.OK, """{"status":"ok"}""");
+            return JsonResp(HttpStatusCode.NotFound, """{}""");
+        });
+
+        using var api = new ApiClient("http://127.0.0.1:8000", handler);
+        using var vm = new MainViewModel(api, featureCad, docCtx);
+        vm.PromptText = "Create M10 bolt";
+        await vm.GenerateCadAsync();
+
+        var thNode = vm.FeatureEditor.FeatureNodes.First(n => n.FeatureId == "external_thread_1");
+        var ndParam = thNode.Parameters.First(p => p.Name == "nominal_diameter");
+        bool resolvedParamNoRawJson = ndParam.IsEditable && ndParam.ValueText == "10" && ndParam.DisplayLabel == "Nominal Dia";
+        bool threadControlVisible = vm.FeatureEditor.HasThreadedFeatures && vm.FeatureEditor.IsDetailedThreadMode && vm.FeatureEditor.ShowDetailedThreadPerfWarning;
+
+        ndParam.ValueText = "12";
+        vm.FeatureEditor.IsSimplifiedThreadMode = true;
+        bool buildOk = vm.FeatureEditor.TryBuildEditedSpecification(out var edited, out _);
+        bool updatedCleanly = buildOk && edited is not null && Math.Abs(edited.Parameters["nominal_diameter"] - 12.0) < 1e-6 &&
+            edited.Features[1].Parameters["detail_level"].GetString() == "simplified";
+
+        // Now test 2-body assembly UI
+        serveAsm = true;
+        vm.PromptText = "Create fastener assembly";
+        await vm.GenerateCadAsync();
+        bool asmUiOk = !vm.FeatureEditor.HasThreadedFeatures && vm.FeatureEditor.IsMultiBodyAssembly && vm.FeatureEditor.AssemblyComponents.Count == 2;
+
+        Assert("Phase 3 UI: Named parameter_ref resolution, contextual thread detail toggle & assembly breakdown",
+            resolvedParamNoRawJson && threadControlVisible && updatedCleanly && asmUiOk);
+    }
+
+    // -----------------------------------------------------------------------
+    // FINAL PROTOTYPE: ENCLOSURE UI, MULTI-BODY TRACKING, RESTORE & ROLLBACK
+    // -----------------------------------------------------------------------
+    {
+        var encCad = new FakeCadService();
+        var encDoc = new FakeDocumentContextProvider("doc-enc-1", "EnclosureDemo.dwg");
+
+        string MakeEncPlan(double depth, string revId) => $$"""
+        {
+          "representation": "feature_graph",
+          "schema_version": "2.0",
+          "status": "ready",
+          "design_id": "doc-enc-1-box",
+          "revision": 0,
+          "revision_id": "{{revId}}",
+          "execution_order": ["enclosure_cabinet", "enclosure_door_blank", "enclosure_door", "hinge_1", "hinge_2"],
+          "feature_specification": {
+            "schema_version": "2.0",
+            "representation": "feature_graph",
+            "status": "ready",
+            "name": "Electrical Enclosure Assembly",
+            "units": "mm",
+            "material": "steel",
+            "parameters": {
+              "cabinet_width": 500.0, "cabinet_depth": {{depth}}, "cabinet_height": 600.0, "wall_thickness": 2.0,
+              "door_width": 490.0, "door_height": 590.0, "door_thickness": 2.0,
+              "hinge_barrel_diameter": 10.0, "hinge_barrel_length": 50.0, "lock_hole_diameter": 22.0
+            },
+            "features": [
+              { "id": "enclosure_cabinet", "name": "Open-Front Cabinet", "type": "hollow_box", "parameters": { "origin": [0,0,0], "length": { "parameter_ref": "cabinet_width" }, "width": { "parameter_ref": "cabinet_depth" }, "height": { "parameter_ref": "cabinet_height" }, "wall_thickness": { "parameter_ref": "wall_thickness" }, "open_face": "front_y", "open_top": false } },
+              { "id": "enclosure_door_blank", "name": "Inset Front Door", "type": "box_solid", "parameters": { "origin": [5,0,5], "length": { "parameter_ref": "door_width" }, "width": { "parameter_ref": "door_thickness" }, "height": { "parameter_ref": "door_height" } } },
+              { "id": "enclosure_door", "name": "Door Lock Hole", "type": "hole", "inputs": { "body": "enclosure_door_blank" }, "parameters": { "center": [450, 0, 300], "diameter": { "parameter_ref": "lock_hole_diameter" }, "direction": "y", "through_all": true } },
+              { "id": "hinge_1", "name": "Simplified Hinge 1", "type": "cylinder_solid", "parameters": { "center": [0, -5, 125], "diameter": { "parameter_ref": "hinge_barrel_diameter" }, "height": { "parameter_ref": "hinge_barrel_length" } } },
+              { "id": "hinge_2", "name": "Simplified Hinge 2", "type": "cylinder_solid", "parameters": { "center": [0, -5, 425], "diameter": { "parameter_ref": "hinge_barrel_diameter" }, "height": { "parameter_ref": "hinge_barrel_length" } } }
+            ],
+            "output_bodies": ["enclosure_cabinet", "enclosure_door", "hinge_1", "hinge_2"]
+          },
+          "missing_parameters": [],
+          "clarification_questions": [],
+          "warnings": ["Simplified static hinges: decorative geometry only."],
+          "errors": []
+        }
+        """;
+
+        string encValJson = """
+        {
+          "valid": true,
+          "errors": [],
+          "warnings": [],
+          "execution_order": ["enclosure_cabinet", "enclosure_door_blank", "enclosure_door", "hinge_1", "hinge_2"],
+          "specification": {
+            "schema_version": "2.0", "representation": "feature_graph", "status": "ready", "name": "Electrical Enclosure Assembly",
+            "units": "mm", "material": "steel",
+            "parameters": { "cabinet_width": 500.0, "cabinet_depth": 250.0, "cabinet_height": 600.0, "wall_thickness": 2.0, "door_width": 490.0, "door_height": 590.0, "door_thickness": 2.0, "hinge_barrel_diameter": 10.0, "hinge_barrel_length": 50.0, "lock_hole_diameter": 22.0 },
+            "features": [
+              { "id": "enclosure_cabinet", "type": "hollow_box", "parameters": { "origin": [0,0,0], "length": 500, "width": 250, "height": 600, "wall_thickness": 2, "open_face": "front_y" } },
+              { "id": "enclosure_door_blank", "type": "box_solid", "parameters": { "origin": [5,0,5], "length": 490, "width": 2, "height": 590 } },
+              { "id": "enclosure_door", "type": "hole", "inputs": { "body": "enclosure_door_blank" }, "parameters": { "center": [450,0,300], "diameter": 22, "direction": "y" } },
+              { "id": "hinge_1", "type": "cylinder_solid", "parameters": { "center": [0,-5,125], "diameter": 10, "height": 50 } },
+              { "id": "hinge_2", "type": "cylinder_solid", "parameters": { "center": [0,-5,425], "diameter": 10, "height": 50 } }
+            ],
+            "output_bodies": ["enclosure_cabinet", "enclosure_door", "hinge_1", "hinge_2"]
+          }
+        }
+        """;
+
+        string encRestoreRev1Json = $$"""
+        {
+          "idempotent_replay": false,
+          "design": { "design_id": "doc-enc-1-box", "current_revision_number": 2, "status": "validated" },
+          "revision": {
+            "revision_id": "rev-enc-3",
+            "revision_number": 3,
+            "revision_status": "validated",
+            "specification": {
+              "schema_version": "2.0", "representation": "feature_graph", "status": "ready", "name": "Electrical Enclosure Assembly",
+              "units": "mm", "material": "steel",
+              "parameters": { "cabinet_width": 500.0, "cabinet_depth": 250.0, "cabinet_height": 600.0, "wall_thickness": 2.0, "door_width": 490.0, "door_height": 590.0, "door_thickness": 2.0, "hinge_barrel_diameter": 10.0, "hinge_barrel_length": 50.0, "lock_hole_diameter": 22.0 },
+              "features": [
+                { "id": "enclosure_cabinet", "type": "hollow_box", "parameters": { "origin": [0,0,0], "length": 500, "width": 250, "height": 600, "wall_thickness": 2, "open_face": "front_y" } },
+                { "id": "enclosure_door_blank", "type": "box_solid", "parameters": { "origin": [5,0,5], "length": 490, "width": 2, "height": 590 } },
+                { "id": "enclosure_door", "type": "hole", "inputs": { "body": "enclosure_door_blank" }, "parameters": { "center": [450,0,300], "diameter": 22, "direction": "y" } },
+                { "id": "hinge_1", "type": "cylinder_solid", "parameters": { "center": [0,-5,125], "diameter": 10, "height": 50 } },
+                { "id": "hinge_2", "type": "cylinder_solid", "parameters": { "center": [0,-5,425], "diameter": 10, "height": 50 } }
+              ],
+              "output_bodies": ["enclosure_cabinet", "enclosure_door", "hinge_1", "hinge_2"]
+            }
+          }
+        }
+        """;
+
+        int revSeq = 0;
+        var handler = new StubHttpHandler(req =>
+        {
+            string p = req.RequestUri?.AbsolutePath ?? "";
+            if (p.EndsWith("/health")) return JsonResp(HttpStatusCode.OK, """{"status":"ok","ai_provider":"ollama","provider_available":true,"database_connected":true}""");
+            if (p.EndsWith("/features/plan")) return JsonResp(HttpStatusCode.OK, MakeEncPlan(250.0, "rev-enc-1"));
+            if (p.EndsWith("/features/modify")) return JsonResp(HttpStatusCode.OK, MakeEncPlan(300.0, "rev-enc-2"));
+            if (p.EndsWith("/features/validate")) return JsonResp(HttpStatusCode.OK, encValJson);
+            if (p.EndsWith("/features/analyze")) return JsonResp(HttpStatusCode.OK, """{"valid":true,"material":"steel","volume_source":"native_cad","net_volume_mm3":2271885.7,"estimated_mass_grams":17834.3,"feature_count":5}""");
+            if (p.Contains("/restore")) return JsonResp(HttpStatusCode.OK, encRestoreRev1Json);
+            if (p.Contains("/confirm"))
+            {
+                revSeq++;
+                return JsonResp(HttpStatusCode.OK, $$"""{"idempotent_replay":false,"design":{"design_id":"doc-enc-1-box","current_revision_number":{{revSeq}},"status":"cad_confirmed"},"revision":{"revision_id":"rev-enc-{{revSeq}}","revision_number":{{revSeq}},"revision_status":"cad_confirmed"} }""");
+            }
+            return JsonResp(HttpStatusCode.NotFound, """{}""");
+        });
+
+        using var api = new ApiClient("http://127.0.0.1:8000", handler);
+        using var vm = new MainViewModel(api, encCad, encDoc);
+        vm.PromptText = "Create steel electrical enclosure 500x600x250 open front";
+        await vm.GenerateCadAsync();
+
+        bool uiDispOk = vm.FeatureEditor.IsEnclosureAssembly &&
+            vm.FeatureEditor.IsMultiBodyAssembly &&
+            vm.FeatureEditor.AssemblyComponents.Count == 4 &&
+            vm.FeatureEditor.AssemblyOverviewSummary.Contains("500") &&
+            vm.FeatureEditor.AssemblyOverviewSummary.Contains("Simplified Static Hinges") &&
+            vm.TrackedEntityIdDisplay.Contains("+3 more");
+
+        var initialEntityIds = encCad.LastOutputEntityIds.ToList();
+        Assert("Final Prototype Enclosure UI: 4 components, simplified hinge disclosure, multi-body tracking",
+            uiDispOk && initialEntityIds.Count == 4 && vm.RevisionHistory.Count == 1);
+
+        // Multi-body modification passes ALL 4 previous entity IDs to CAD engine
+        vm.ModificationInstructionText = "Change enclosure depth to 300 mm";
+        await vm.ApplyModificationAsync();
+        bool modMultiOk = vm.DesignRevision == 2 &&
+            vm.RevisionHistory.Count == 2 &&
+            encCad.LastPreviousEntityIds is not null &&
+            encCad.LastPreviousEntityIds.SequenceEqual(initialEntityIds);
+
+        var rev2EntityIds = encCad.LastOutputEntityIds.ToList();
+
+        // Failed multi-body regeneration rolls back cleanly without advancing revision or overwriting rev2 entities
+        encCad.SimulateFeatureFailureNextCall = true;
+        vm.ModificationInstructionText = "Change enclosure depth to 280 mm";
+        await vm.ApplyModificationAsync();
+        bool rollbackMultiOk = vm.CurrentState == SidebarState.ErrorOccurred &&
+            vm.DesignRevision == 2 &&
+            vm.RevisionHistory.Count == 2 &&
+            vm.TrackedEntityIdDisplay.Contains(rev2EntityIds[0]);
+
+        // Multi-body revision restore (back to Rev 1) passes ALL 4 current entity IDs and creates Rev 3 cleanly
+        vm.SelectedRevisionEntry = vm.RevisionHistory[0];
+        await vm.RestoreSelectedRevisionAsync();
+        bool restoreMultiOk = vm.CurrentState == SidebarState.CadGeneratedSuccessfully &&
+            vm.DesignRevision == 3 &&
+            vm.RevisionHistory.Count == 3 &&
+            encCad.LastPreviousEntityIds is not null &&
+            encCad.LastPreviousEntityIds.SequenceEqual(rev2EntityIds);
+
+        Assert("Final Prototype Multi-Body Regen, Rollback & Restore prevent orphaned/duplicate solids",
+            modMultiOk && rollbackMultiOk && restoreMultiOk);
     }
 
     Console.WriteLine($"\nSummary: {passed} passed, {failed} failed.");
@@ -2052,15 +2416,31 @@ sealed class FakeCadService : ICadIntegrationService
     public bool SimulateFailureNextCall { get; set; }
     public bool SimulateFeatureFailureNextCall { get; set; }
     public int FeatureCallCount { get; private set; }
+    public List<string>? LastPreviousEntityIds { get; private set; }
+    public List<string> LastOutputEntityIds { get; private set; } = new();
 
     public FeatureExecutionResult ExecuteFeatureGraph(
         FeatureDesignSpecification specification,
         string? expectedDocumentKey,
         string? previousEntityId,
         int revision,
+        string? designId) =>
+        ExecuteFeatureGraph(
+            specification,
+            expectedDocumentKey,
+            string.IsNullOrWhiteSpace(previousEntityId) ? null : new[] { previousEntityId },
+            revision,
+            designId);
+
+    public FeatureExecutionResult ExecuteFeatureGraph(
+        FeatureDesignSpecification specification,
+        string? expectedDocumentKey,
+        IReadOnlyList<string>? previousEntityIds,
+        int revision,
         string? designId)
     {
         FeatureCallCount++;
+        LastPreviousEntityIds = previousEntityIds?.ToList();
         if (SimulateFeatureFailureNextCall)
         {
             SimulateFeatureFailureNextCall = false;
@@ -2074,7 +2454,10 @@ sealed class FakeCadService : ICadIntegrationService
             };
         }
 
-        string entId = $"({++_nextId})";
+        int bodyCount = Math.Max(1, specification.OutputBodies.Count);
+        var entIds = Enumerable.Range(0, bodyCount).Select(_ => $"({++_nextId})").ToList();
+        LastOutputEntityIds = entIds;
+        string entId = entIds[0];
         var diags = specification.Features.Select(f => new FeatureStepDiagnostic
         {
             FeatureId = f.Id,
@@ -2089,10 +2472,10 @@ sealed class FakeCadService : ICadIntegrationService
             Status = "succeeded",
             Succeeded = true,
             PrimaryEntityId = entId,
-            OutputEntityIds = new List<string> { entId },
+            OutputEntityIds = entIds,
             MeasuredVolumeMm3 = 1373.9328,
             VolumeSource = "native_cad",
-            Message = $"Mock executed {diags.Count} feature(s).",
+            Message = $"Mock executed {diags.Count} feature(s) across {entIds.Count} body(s).",
             StepDiagnostics = diags
         };
     }

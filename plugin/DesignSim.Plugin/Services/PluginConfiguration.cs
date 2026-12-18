@@ -15,6 +15,7 @@ public enum PluginLogLevel
 public sealed record PluginConfigurationData(
     [property: JsonPropertyName("backend_url")] string? BackendUrl = null,
     [property: JsonPropertyName("request_timeout_seconds")] int? RequestTimeoutSeconds = null,
+    [property: JsonPropertyName("generation_timeout_seconds")] int? GenerationTimeoutSeconds = null,
     [property: JsonPropertyName("health_check_timeout_seconds")] int? HealthCheckTimeoutSeconds = null,
     [property: JsonPropertyName("readonly_retry_count")] int? ReadOnlyRetryCount = null,
     [property: JsonPropertyName("log_level")] string? LogLevel = null);
@@ -26,6 +27,7 @@ public sealed class PluginConfiguration
 {
     public const string DefaultBackendUrl = "http://127.0.0.1:8000";
     public const int DefaultRequestTimeoutSeconds = 60;
+    public const int DefaultGenerationTimeoutSeconds = 240;
     public const int DefaultHealthCheckTimeoutSeconds = 5;
     public const int DefaultReadOnlyRetryCount = 1;
     public const string ConfigFileName = "DesignSim.Plugin.config.json";
@@ -42,6 +44,7 @@ public sealed class PluginConfiguration
 
     public string BackendUrl { get; }
     public int RequestTimeoutSeconds { get; }
+    public int GenerationTimeoutSeconds { get; }
     public int HealthCheckTimeoutSeconds { get; }
     public int ReadOnlyRetryCount { get; }
     public PluginLogLevel LogLevel { get; }
@@ -50,11 +53,13 @@ public sealed class PluginConfiguration
     public IReadOnlyList<string> Warnings { get; }
 
     public TimeSpan RequestTimeout => TimeSpan.FromSeconds(RequestTimeoutSeconds);
+    public TimeSpan GenerationTimeout => TimeSpan.FromSeconds(GenerationTimeoutSeconds);
     public TimeSpan HealthCheckTimeout => TimeSpan.FromSeconds(HealthCheckTimeoutSeconds);
 
     private PluginConfiguration(
         string backendUrl,
         int requestTimeoutSeconds,
+        int generationTimeoutSeconds,
         int healthCheckTimeoutSeconds,
         int readOnlyRetryCount,
         PluginLogLevel logLevel,
@@ -64,6 +69,7 @@ public sealed class PluginConfiguration
     {
         BackendUrl = backendUrl;
         RequestTimeoutSeconds = requestTimeoutSeconds;
+        GenerationTimeoutSeconds = generationTimeoutSeconds;
         HealthCheckTimeoutSeconds = healthCheckTimeoutSeconds;
         ReadOnlyRetryCount = readOnlyRetryCount;
         LogLevel = logLevel;
@@ -105,6 +111,7 @@ public sealed class PluginConfiguration
         var warnings = new List<string>();
         string backendUrl = DefaultBackendUrl;
         int requestTimeout = DefaultRequestTimeoutSeconds;
+        int generationTimeout = DefaultGenerationTimeoutSeconds;
         int healthTimeout = DefaultHealthCheckTimeoutSeconds;
         int retryCount = DefaultReadOnlyRetryCount;
         PluginLogLevel logLevel = PluginLogLevel.Info;
@@ -143,6 +150,18 @@ public sealed class PluginConfiguration
                         else
                         {
                             warnings.Add($"Invalid request_timeout_seconds '{parsed.RequestTimeoutSeconds.Value}' (must be 5..300); reverted to {DefaultRequestTimeoutSeconds}s.");
+                        }
+                    }
+
+                    if (parsed.GenerationTimeoutSeconds.HasValue)
+                    {
+                        if (parsed.GenerationTimeoutSeconds.Value is >= 30 and <= 600)
+                        {
+                            generationTimeout = parsed.GenerationTimeoutSeconds.Value;
+                        }
+                        else
+                        {
+                            warnings.Add($"Invalid generation_timeout_seconds '{parsed.GenerationTimeoutSeconds.Value}' (must be 30..600); reverted to {DefaultGenerationTimeoutSeconds}s.");
                         }
                     }
 
@@ -207,10 +226,17 @@ public sealed class PluginConfiguration
             }
         }
 
+        string? envGenTimeout = Environment.GetEnvironmentVariable("DESIGNSIM_GENERATION_TIMEOUT_SECONDS");
+        if (!string.IsNullOrWhiteSpace(envGenTimeout) && int.TryParse(envGenTimeout.Trim(), out int parsedGenTimeout) && parsedGenTimeout is >= 30 and <= 600)
+        {
+            generationTimeout = parsedGenTimeout;
+        }
+
         string logDir = ResolveWritableLogDirectory(explicitLogDirectory);
         return new PluginConfiguration(
             backendUrl,
             requestTimeout,
+            generationTimeout,
             healthTimeout,
             retryCount,
             logLevel,

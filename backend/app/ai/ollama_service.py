@@ -121,17 +121,111 @@ _MODIFICATION_PATCH_OLLAMA_SCHEMA: dict[str, Any] = {
 }
 
 
+_COMPACT_PANEL_OLLAMA_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "required": ["component_type", "status", "name", "units", "material", "base", "cutouts", "hole_groups", "slot_patterns"],
+    "additionalProperties": False,
+    "properties": {
+        "component_type": {"type": "string", "enum": ["control_panel", "mounting_panel", "ventilation_panel", "mounting_plate"]},
+        "status": {"type": "string", "enum": ["ready", "needs_clarification", "invalid", "unsupported"]},
+        "name": {"type": "string"},
+        "units": {"type": "string", "enum": ["mm", "cm", "m", "in", "inch"]},
+        "material": {"type": "string"},
+        "base": {
+            "type": ["object", "null"],
+            "required": ["width", "height", "thickness"],
+            "properties": {
+                "width": {"type": "number"},
+                "height": {"type": "number"},
+                "thickness": {"type": "number"},
+            },
+        },
+        "cutouts": {"type": "array", "items": {"type": "object"}},
+        "hole_groups": {"type": "array", "items": {"type": "object"}},
+        "slot_patterns": {"type": "array", "items": {"type": "object"}},
+        "missing_parameters": {"type": "array", "items": {"type": "string"}},
+        "clarification_questions": {"type": "array", "items": {"type": "string"}},
+        "validation_errors": {"type": "array", "items": {"type": "string"}},
+    },
+}
+
+
+_COMPACT_ENCLOSURE_OLLAMA_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "required": ["component_type", "status", "units", "material", "cabinet"],
+    "additionalProperties": False,
+    "properties": {
+        "component_type": {"type": "string", "enum": ["electrical_enclosure"]},
+        "status": {"type": "string", "enum": ["ready", "needs_clarification", "invalid", "unsupported"]},
+        "name": {"type": "string"},
+        "units": {"type": "string", "enum": ["mm", "cm", "m", "in", "inch"]},
+        "material": {"type": "string"},
+        "cabinet": {"type": ["object", "null"]},
+        "door": {"type": ["object", "null"]},
+        "hinges": {"type": ["object", "null"]},
+        "lock_hole": {"type": ["object", "null"]},
+        "missing_parameters": {"type": "array", "items": {"type": "string"}},
+        "clarification_questions": {"type": "array", "items": {"type": "string"}},
+        "validation_errors": {"type": "array", "items": {"type": "string"}},
+    },
+}
+
+
+_COMPACT_MECHANICAL_OLLAMA_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "required": ["component_type", "status", "units", "material"],
+    "additionalProperties": False,
+    "properties": {
+        "component_type": {
+            "type": "string",
+            "enum": [
+                "hex_nut",
+                "hex_bolt",
+                "socket_head_cap_screw",
+                "countersunk_screw",
+                "flat_washer",
+                "countersunk_washer",
+                "spur_gear",
+                "bearing_housing",
+                "fastener_assembly",
+            ],
+        },
+        "status": {"type": "string", "enum": ["ready", "needs_clarification", "invalid", "unsupported"]},
+        "name": {"type": "string"},
+        "units": {"type": "string", "enum": ["mm", "cm", "m", "in", "inch"]},
+        "material": {"type": "string"},
+        "standards_provenance": {"type": "string"},
+        "standard_designation": {"type": ["string", "null"]},
+        "parameters": {"type": "object"},
+        "chamfer_distance": {"type": ["number", "null"]},
+        "thread": {"type": ["object", "null"]},
+        "gear": {"type": ["object", "null"]},
+        "bearing_housing": {"type": ["object", "null"]},
+        "assembly": {"type": ["object", "null"]},
+        "missing_parameters": {"type": "array", "items": {"type": "string"}},
+        "clarification_questions": {"type": "array", "items": {"type": "string"}},
+        "validation_errors": {"type": "array", "items": {"type": "string"}},
+    },
+}
+
+
 def _strict_ollama_schema(
     response_schema: type[Any] | None,
     has_images: bool = False,
 ) -> LiteralOrSchema:
     """
-    Use compact flat JSON schemas for DesignSpecification (text & vision) and ModificationPatch
-    so Ollama constrains enums and top-level structure deterministically without nested $defs issues.
+    Use compact flat JSON schemas for DesignSpecification, ModificationPatch, CompactPanelSpecification,
+    CompactEnclosureSpecification, and CompactMechanicalSpecification so Ollama constrains enums cleanly.
     """
     schema_name = getattr(response_schema, "__name__", "")
     if schema_name == "ModificationPatch":
         return _MODIFICATION_PATCH_OLLAMA_SCHEMA
+    if schema_name == "CompactPanelSpecification":
+        return _COMPACT_PANEL_OLLAMA_SCHEMA
+    if schema_name == "CompactEnclosureSpecification":
+        return _COMPACT_ENCLOSURE_OLLAMA_SCHEMA
+    if schema_name == "CompactMechanicalSpecification":
+        return _COMPACT_MECHANICAL_OLLAMA_SCHEMA
     if schema_name == "DesignSpecification" or (has_images and response_schema is not None):
         return _VISION_OLLAMA_SCHEMA
     return "json"
@@ -165,24 +259,29 @@ class OllamaService:
             "streaming": True,
         }
 
-    def _create_client(self) -> ollama.Client:
+    def _build_timeout(self, read_seconds: float | None = None) -> httpx.Timeout:
+        connect_s = float(max(1, min(60, getattr(self._settings, "ai_connect_timeout_seconds", 10))))
+        read_s = float(max(1.0, read_seconds if read_seconds is not None else self._settings.ai_timeout_seconds))
+        return httpx.Timeout(connect=connect_s, read=read_s, write=30.0, pool=connect_s)
+
+    def _create_client(self, read_seconds: float | None = None) -> ollama.Client:
         if not self._settings.ollama_base_url:
             raise OllamaConfigurationError("OLLAMA_BASE_URL is not configured.")
         if not self._settings.ollama_model:
             raise OllamaConfigurationError("OLLAMA_MODEL is not configured.")
         return ollama.Client(
             host=self._settings.ollama_base_url,
-            timeout=float(max(1, self._settings.ai_timeout_seconds)),
+            timeout=self._build_timeout(read_seconds),
         )
 
-    def _create_async_client(self) -> ollama.AsyncClient:
+    def _create_async_client(self, read_seconds: float | None = None) -> ollama.AsyncClient:
         if not self._settings.ollama_base_url:
             raise OllamaConfigurationError("OLLAMA_BASE_URL is not configured.")
         if not self._settings.ollama_model:
             raise OllamaConfigurationError("OLLAMA_MODEL is not configured.")
         return ollama.AsyncClient(
             host=self._settings.ollama_base_url,
-            timeout=float(max(1, self._settings.ai_timeout_seconds)),
+            timeout=self._build_timeout(read_seconds),
         )
 
     def _list_model_names(self, client: ollama.Client) -> list[str]:
@@ -272,7 +371,8 @@ class OllamaService:
                 )
             user_message["images"] = [base64.b64encode(img).decode("ascii") for img in images]
 
-        options: dict[str, Any] = {"temperature": 0.1, "num_predict": 512}
+        num_predict = 512 if (response_schema is not None and not images) else 1536
+        options: dict[str, Any] = {"temperature": 0.1, "num_predict": num_predict}
         if force_cpu or self._settings.ollama_model in self._cpu_fallback_models:
             options["num_gpu"] = 0
 
@@ -385,16 +485,18 @@ class OllamaService:
                 )
                 raise OllamaProviderError(f"Ollama response error: {exc}") from exc
             except (httpx.TimeoutException, TimeoutError) as exc:
-                if retries_used < self._max_retries:
-                    retries_used += 1
-                    continue
+                elapsed = time.perf_counter() - started
                 logger.warning(
-                    "ollama_timeout request_id=%s model=%s retries=%d",
+                    "ollama_timeout request_id=%s model=%s retries=%d elapsed_s=%.1f timeout_s=%d",
                     request_id,
                     self._settings.ollama_model,
                     retries_used,
+                    elapsed,
+                    self._settings.ai_timeout_seconds,
                 )
-                raise OllamaProviderError("Ollama request timed out.") from exc
+                raise OllamaProviderError(
+                    f"Ollama inference timed out after {elapsed:.1f}s (configured AI timeout: {self._settings.ai_timeout_seconds}s)."
+                ) from exc
             except (httpx.ConnectError, ConnectionError) as exc:
                 if retries_used < self._max_retries:
                     retries_used += 1
@@ -456,10 +558,10 @@ class OllamaService:
                     continue
                 raise OllamaProviderError(f"Ollama response error: {exc}") from exc
             except (httpx.TimeoutException, TimeoutError) as exc:
-                if retries_used < self._max_retries:
-                    retries_used += 1
-                    continue
-                raise OllamaProviderError("Ollama request timed out.") from exc
+                elapsed = time.perf_counter() - started
+                raise OllamaProviderError(
+                    f"Ollama async inference timed out after {elapsed:.1f}s (configured AI timeout: {self._settings.ai_timeout_seconds}s)."
+                ) from exc
             except (httpx.ConnectError, ConnectionError) as exc:
                 if retries_used < self._max_retries:
                     retries_used += 1

@@ -92,7 +92,9 @@ public sealed class DesignRevisionEntry
         DesignSpecification specification,
         AnalysisResponse? analysis,
         bool isCurrent,
-        string? backendRevisionId = null)
+        string? backendRevisionId = null,
+        FeatureDesignSpecification? featureSpecification = null,
+        IReadOnlyList<string>? outputEntityIds = null)
     {
         Revision = revision;
         Timestamp = timestamp;
@@ -100,6 +102,8 @@ public sealed class DesignRevisionEntry
         Summary = summary;
         Instruction = instruction;
         Specification = specification.DeepClone();
+        FeatureSpecification = featureSpecification?.DeepClone();
+        OutputEntityIds = outputEntityIds is not null ? outputEntityIds.ToList() : Array.Empty<string>();
         Analysis = analysis;
         IsCurrent = isCurrent;
         BackendRevisionId = backendRevisionId;
@@ -111,6 +115,8 @@ public sealed class DesignRevisionEntry
     public string Summary { get; }
     public string? Instruction { get; }
     public DesignSpecification Specification { get; }
+    public FeatureDesignSpecification? FeatureSpecification { get; }
+    public IReadOnlyList<string> OutputEntityIds { get; }
     public AnalysisResponse? Analysis { get; }
     public bool IsCurrent { get; set; }
     public string? BackendRevisionId { get; set; }
@@ -430,7 +436,8 @@ public sealed class DesignSessionState
 
     public DesignSpecification? ActiveSpecification { get; set; }
     public DesignSpecification? LastSuccessfulSpecification { get; set; }
-    public string GenerationMode { get; set; } = "auto";
+    public string LastDetectedRepresentation { get; set; } = "auto";
+    public string? LastCorrelationId { get; set; }
     public FeatureDesignSpecification? ActiveFeatureSpecification { get; set; }
     public FeatureDesignSpecification? LastCommittedFeatureSpecification { get; set; }
     public FeatureExecutionResult? LastFeatureExecution { get; set; }
@@ -441,6 +448,7 @@ public sealed class DesignSessionState
     public string? LastAnalysisError { get; set; }
 
     public string? TrackedEntityId { get; set; }
+    public List<string> TrackedEntityIds { get; } = new();
     public string? TrackedDocumentKey { get; set; }
     public int Revision { get; set; }
     public string ValidationStatusText { get; set; } = "Not validated";
@@ -504,6 +512,7 @@ public sealed class DesignSessionState
         RawJsonPreview = string.Empty;
 
         TrackedEntityId = null;
+        TrackedEntityIds.Clear();
         TrackedDocumentKey = null;
         Revision = 0;
         RevisionHistory.Clear();

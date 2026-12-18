@@ -54,12 +54,13 @@
             "type": "string",
             "enum": [
               "rectangle_profile", "circle_profile", "polygon_profile", "explicit_polygon_profile",
-              "rounded_rectangle_profile", "slot_profile",
-              "extrude", "revolve", "box_solid", "cylinder_solid", "cone_solid", "sphere_solid", "hollow_box",
+              "rounded_rectangle_profile", "slot_profile", "involute_gear_profile", "helix_path",
+              "extrude", "revolve", "sweep", "box_solid", "cylinder_solid", "cone_solid", "sphere_solid", "hollow_box",
               "boolean_union", "boolean_subtract", "boolean_intersect",
               "hole", "hole_pattern", "rectangular_cutout", "slot",
               "linear_pattern", "rectangular_pattern", "circular_pattern",
-              "chamfer", "fillet"
+              "chamfer", "fillet",
+              "external_thread", "internal_thread", "transform"
             ]
           },
           "inputs": { "type": "object" },

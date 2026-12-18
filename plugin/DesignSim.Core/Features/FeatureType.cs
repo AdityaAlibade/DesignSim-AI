@@ -37,7 +37,14 @@ public enum FeatureType
     [JsonPropertyName("circular_pattern")] circular_pattern,
 
     [JsonPropertyName("chamfer")] chamfer,
-    [JsonPropertyName("fillet")] fillet
+    [JsonPropertyName("fillet")] fillet,
+
+    [JsonPropertyName("involute_gear_profile")] involute_gear_profile,
+    [JsonPropertyName("helix_path")] helix_path,
+    [JsonPropertyName("sweep")] sweep,
+    [JsonPropertyName("external_thread")] external_thread,
+    [JsonPropertyName("internal_thread")] internal_thread,
+    [JsonPropertyName("transform")] transform
 }
 
 public static class FeatureTypeRegistry
@@ -45,12 +52,13 @@ public static class FeatureTypeRegistry
     private static readonly HashSet<string> AllowlistedNames = new(StringComparer.Ordinal)
     {
         "rectangle_profile", "circle_profile", "polygon_profile", "explicit_polygon_profile",
-        "rounded_rectangle_profile", "slot_profile",
-        "extrude", "revolve", "box_solid", "cylinder_solid", "cone_solid", "sphere_solid", "hollow_box",
+        "rounded_rectangle_profile", "slot_profile", "involute_gear_profile", "helix_path",
+        "extrude", "revolve", "sweep", "box_solid", "cylinder_solid", "cone_solid", "sphere_solid", "hollow_box",
         "boolean_union", "boolean_subtract", "boolean_intersect",
         "hole", "hole_pattern", "rectangular_cutout", "slot",
         "linear_pattern", "rectangular_pattern", "circular_pattern",
-        "chamfer", "fillet"
+        "chamfer", "fillet",
+        "external_thread", "internal_thread", "transform"
     };
 
     public static bool IsAllowlisted(string? operationType) =>

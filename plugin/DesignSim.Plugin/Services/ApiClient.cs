@@ -31,12 +31,14 @@ public sealed record ApiResult<T>(
     int? BackendRevision = null,
     string? DesignId = null,
     string? RevisionId = null,
-    string? RevisionStatus = null);
+    string? RevisionStatus = null,
+    string? CorrelationId = null);
 
 public interface IApiClient : IDisposable
 {
     string BaseUrl { get; }
     TimeSpan RequestTimeout { get; }
+    TimeSpan GenerationTimeout => RequestTimeout;
     Task<BackendHealthResult> CheckHealthAsync(CancellationToken cancellationToken = default);
     Task<ApiResult<DesignSpecification>> GenerateFromTextAsync(string prompt, CancellationToken cancellationToken = default);
     Task<ApiResult<DesignSpecification>> GenerateFromTextAsync(
@@ -128,6 +130,7 @@ public sealed class ApiClient : IApiClient
 
     public string BaseUrl { get; }
     public TimeSpan RequestTimeout { get; }
+    public TimeSpan GenerationTimeout { get; }
 
     public ApiClient(
         string? baseUrl = null,
@@ -152,6 +155,7 @@ public sealed class ApiClient : IApiClient
 
         BaseUrl = resolvedUrl;
         RequestTimeout = timeout ?? config.RequestTimeout;
+        GenerationTimeout = timeout ?? (config.GenerationTimeout > RequestTimeout ? config.GenerationTimeout : RequestTimeout);
         _healthCheckTimeout = config.HealthCheckTimeout;
         _readOnlyRetryCount = config.ReadOnlyRetryCount;
 
@@ -160,7 +164,7 @@ public sealed class ApiClient : IApiClient
             : new HttpClient(handler, disposeHandler: false);
 
         _httpClient.BaseAddress = new Uri(BaseUrl + "/");
-        _httpClient.Timeout = RequestTimeout;
+        _httpClient.Timeout = GenerationTimeout > RequestTimeout ? GenerationTimeout : RequestTimeout;
     }
 
     public async Task<BackendHealthResult> CheckHealthAsync(CancellationToken cancellationToken = default)
@@ -168,10 +172,11 @@ public sealed class ApiClient : IApiClient
         using var healthCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         healthCts.CancelAfter(_healthCheckTimeout);
 
-        var result = await SendAsync<HealthResponse>(
+        var result = await SendCoreAsync<HealthResponse>(
             () => new HttpRequestMessage(HttpMethod.Get, "health"),
             healthCts.Token,
-            cancellationToken);
+            cancellationToken,
+            _healthCheckTimeout);
 
         if (!result.IsSuccess || result.Data is null)
         {
@@ -237,12 +242,11 @@ public sealed class ApiClient : IApiClient
             Name = string.IsNullOrWhiteSpace(name) ? null : name.Trim(),
             OperationId = string.IsNullOrWhiteSpace(operationId) ? null : operationId.Trim()
         };
-        return SendAsync<DesignSpecification>(
+        return SendGenerationAsync<DesignSpecification>(
             () => new HttpRequestMessage(HttpMethod.Post, "generate/text")
             {
                 Content = JsonContent.Create(payload, options: JsonOptions)
             },
-            cancellationToken,
             cancellationToken);
     }
 
@@ -292,7 +296,7 @@ public sealed class ApiClient : IApiClient
         string ext = Path.GetExtension(imagePath).ToLowerInvariant();
         string mediaType = ext == ".png" ? "image/png" : "image/jpeg";
 
-        return await SendAsync<DesignSpecification>(
+        return await SendGenerationAsync<DesignSpecification>(
             () =>
             {
                 var form = new MultipartFormDataContent();
@@ -307,7 +311,6 @@ public sealed class ApiClient : IApiClient
 
                 return new HttpRequestMessage(HttpMethod.Post, "generate/image") { Content = form };
             },
-            cancellationToken,
             cancellationToken);
     }
 
@@ -520,8 +523,30 @@ public sealed class ApiClient : IApiClient
         CancellationToken callerToken,
         bool allowTransientRetry = false)
     {
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(effectiveToken, callerToken);
+        timeoutCts.CancelAfter(RequestTimeout);
+        return await SendCoreAsync<T>(requestFactory, timeoutCts.Token, callerToken, RequestTimeout, allowTransientRetry);
+    }
+
+    private async Task<ApiResult<T>> SendGenerationAsync<T>(
+        Func<HttpRequestMessage> requestFactory,
+        CancellationToken callerToken)
+    {
+        using var generationCts = CancellationTokenSource.CreateLinkedTokenSource(callerToken);
+        generationCts.CancelAfter(GenerationTimeout);
+        return await SendCoreAsync<T>(requestFactory, generationCts.Token, callerToken, GenerationTimeout, allowTransientRetry: false);
+    }
+
+    private async Task<ApiResult<T>> SendCoreAsync<T>(
+        Func<HttpRequestMessage> requestFactory,
+        CancellationToken effectiveToken,
+        CancellationToken callerToken,
+        TimeSpan configuredTimeout,
+        bool allowTransientRetry = false)
+    {
         string correlationId = $"ds-{Guid.NewGuid().ToString("N")[..12]}";
         int maxAttempts = allowTransientRetry ? 1 + Math.Clamp(_readOnlyRetryCount, 0, 2) : 1;
+        string lastEndpoint = string.Empty;
 
         for (int attempt = 1; attempt <= maxAttempts; attempt++)
         {
@@ -535,6 +560,7 @@ public sealed class ApiClient : IApiClient
                 }
 
                 string endpoint = request.RequestUri?.ToString() ?? string.Empty;
+                lastEndpoint = endpoint;
                 string method = request.Method.Method;
                 using var response = await _httpClient.SendAsync(request, effectiveToken);
                 string rawBody = await response.Content.ReadAsStringAsync(effectiveToken);
@@ -613,7 +639,8 @@ public sealed class ApiClient : IApiClient
                     BackendRevision: backendRev,
                     DesignId: hdrDesignId,
                     RevisionId: hdrRevisionId,
-                    RevisionStatus: hdrRevStatus);
+                    RevisionStatus: hdrRevStatus,
+                    CorrelationId: correlationId);
             }
             catch (OperationCanceledException) when (callerToken.IsCancellationRequested)
             {
@@ -624,18 +651,22 @@ public sealed class ApiClient : IApiClient
                     Data: default,
                     Error: null,
                     ErrorMessage: "Request cancelled by user.",
-                    IsCancelled: true);
+                    IsCancelled: true,
+                    CorrelationId: correlationId);
             }
             catch (OperationCanceledException)
             {
-                PluginLogger.Warning("HTTP", $"Request timed out after {sw.ElapsedMilliseconds} ms.", correlationId);
+                int timeoutSeconds = Math.Max(1, (int)Math.Round(configuredTimeout.TotalSeconds));
+                string targetUri = string.IsNullOrWhiteSpace(lastEndpoint) ? BaseUrl : $"{BaseUrl}/{lastEndpoint.TrimStart('/')}";
+                PluginLogger.Warning("HTTP", $"Request to {targetUri} timed out after {sw.ElapsedMilliseconds} ms (limit={timeoutSeconds}s).", correlationId);
                 return new ApiResult<T>(
                     IsSuccess: false,
                     StatusCode: null,
                     Data: default,
                     Error: null,
-                    ErrorMessage: $"Request to {BaseUrl} timed out.",
-                    IsTimeout: true);
+                    ErrorMessage: $"Request to {targetUri} timed out after {timeoutSeconds}s (Correlation ID: {correlationId}).",
+                    IsTimeout: true,
+                    CorrelationId: correlationId);
             }
             catch (HttpRequestException ex)
             {
@@ -680,12 +711,11 @@ public sealed class ApiClient : IApiClient
     public Task<ApiResult<FeaturePlanResponseDto>> PlanFeaturesAsync(
         FeaturePlanRequestDto request,
         CancellationToken cancellationToken = default) =>
-        SendAsync<FeaturePlanResponseDto>(
+        SendGenerationAsync<FeaturePlanResponseDto>(
             () => new HttpRequestMessage(HttpMethod.Post, "features/plan")
             {
                 Content = JsonContent.Create(request, options: JsonOptions)
             },
-            cancellationToken,
             cancellationToken);
 
     public async Task<ApiResult<FeaturePlanResponseDto>> PlanFeaturesFromImageAsync(
@@ -709,7 +739,7 @@ public sealed class ApiClient : IApiClient
         string ext = Path.GetExtension(imagePath).ToLowerInvariant();
         string mediaType = ext == ".png" ? "image/png" : "image/jpeg";
 
-        return await SendAsync<FeaturePlanResponseDto>(
+        return await SendGenerationAsync<FeaturePlanResponseDto>(
             () =>
             {
                 var form = new MultipartFormDataContent();
@@ -724,7 +754,6 @@ public sealed class ApiClient : IApiClient
                     form.Add(new StringContent(operationId), "operation_id");
                 return new HttpRequestMessage(HttpMethod.Post, "features/plan-image") { Content = form };
             },
-            cancellationToken,
             cancellationToken);
     }
 

@@ -9,26 +9,47 @@ from typing import Any
 
 import base64
 import cv2
+from pydantic import ValidationError
+from app.ai.enclosure_planner import try_plan_enclosure_prompt
 from app.ai.feature_prompts import (
+    COMPACT_ENCLOSURE_SYSTEM_INSTRUCTION,
+    COMPACT_MECHANICAL_SYSTEM_INSTRUCTION,
+    COMPACT_PANEL_SYSTEM_INSTRUCTION,
     FEATURE_PLANNER_SYSTEM_INSTRUCTION,
+    build_compact_enclosure_prompt,
+    build_compact_mechanical_prompt,
+    build_compact_panel_prompt,
     build_feature_plan_prompt,
     build_feature_repair_prompt,
 )
 from app.ai.image_processing import preprocess_sketch
 from app.ai.json_parser import JsonParseError, parse_raw_json_object
 from app.ai.material_normalizer import detect_material_in_text
+from app.ai.mechanical_planner import try_plan_mechanical_prompt
 from app.ai.provider_factory import AIProvider, MockAIProvider, get_ai_provider
 from app.ai.unit_normalizer import UNIT_TO_MM_FACTOR as UNIT_FACTOR
+from app.engineering.enclosure_compiler import compile_enclosure_specification
+from app.engineering.feature_compiler import compile_compact_panel
 from app.engineering.feature_validator import validate_feature_specification
+from app.engineering.mechanical_compiler import compile_mechanical_specification
+from app.schemas.compact_spec import (
+    CompactBasePanel,
+    CompactCutout,
+    CompactHoleGroup,
+    CompactPanelSpecification,
+    CompactSlotPattern,
+)
+from app.schemas.enclosure_spec import CompactEnclosureSpecification
 from app.schemas.features import FeatureDefinition, FeatureDesignSpecification
+from app.schemas.mechanical_spec import CompactMechanicalSpecification
 
 
 def detect_unsupported_features(prompt: str) -> list[str]:
-    """Detect mechanisms outside the bounded Phase 2 parametric scope."""
+    """Detect mechanisms outside the bounded Phase 3 parametric scope."""
     lower = (prompt or "").lower()
     reasons: list[str] = []
-    if re.search(r"\b(?:knurl(?:ing)?|loft(?:ed)?|swept|sweep|helix|manifold|impeller|jet\s+engine|complete\s+engine)\b", lower):
-        reasons.append("Unsupported complex surface/mechanical feature (loft, sweep, helix, knurl, impeller, or manifold).")
+    if re.search(r"\b(?:knurl(?:ing)?|manifold|impeller|turbine(?:\s+blade)?|jet\s+engine|complete\s+engine|automobile\s+engine|camshaft|crankshaft)\b", lower):
+        reasons.append("Unsupported complex surface/rotating assembly feature (knurl, manifold, impeller, turbine, camshaft, or engine assembly).")
     return reasons
 
 logger = logging.getLogger("designsim.ai.feature_planner")
@@ -47,16 +68,53 @@ _FEATURE_ROUTING_KEYWORDS = (
     "enclosure",
     "hollow enclosure",
     "hollow box",
+    "panel box",
+    "cabinet",
+    "front door",
+    "hinge",
+    "hinges",
+    "lock hole",
     "control panel",
+    "electrical panel",
+    "ventilation panel",
     "mounting panel",
+    "mounting plate",
+    "panel",
     "ventilation",
     "display cutout",
     "rectangular cutout",
+    "through-cutout",
+    "through cutout",
+    "through-holes",
+    "through holes",
+    "through-hole",
+    "button hole",
+    "corner mounting",
     "cutout",
     "slot",
     "revolve",
+    "helix",
+    "sweep",
     "chamfer",
     "fillet",
+    "threaded",
+    "thread",
+    "internal thread",
+    "external thread",
+    "pitch",
+    "socket-head",
+    "socket head",
+    "cap screw",
+    "countersunk",
+    "screw",
+    "spur gear",
+    "involute",
+    "gear",
+    "bearing housing",
+    "fastener assembly",
+    "assembly",
+    "left-hand",
+    "right-hand",
     "linear pattern",
     "rectangular pattern",
     "circular pattern",
@@ -67,6 +125,395 @@ _FEATURE_ROUTING_KEYWORDS = (
 
 _MATERIAL_RE = re.compile(r"\b(aluminium|aluminum|stainless\s+steel|mild\s+steel|steel|copper|brass|titanium|abs\s+plastic|abs)\b", re.IGNORECASE)
 _NUM_UNIT_PAIR = r"(-?\d+(?:\.\d+)?)\s*(mm|cm|m|inches|inch|in)?\b"
+_WORD_COUNTS: dict[str, int] = {
+    "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+    "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+    "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15,
+    "sixteen": 16, "eighteen": 18, "twenty": 20,
+}
+_COUNT_TOKEN_PATTERN = r"(?:\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|eighteen|twenty)"
+
+_CORNER_HOLES_RE = re.compile(
+    r"(?:four|4)\s+"
+    r"(?:"
+    r"(?:diameter\s+|ø\s*|dia\.?\s*)?(?P<dia>-?\d+(?:\.\d+)?)\s*(?P<du>mm|cm|m|in)?\s*"
+    r"(?:diameter\s+)?(?:(?:corner|mounting)\s+|through[-\s]+)*holes?"
+    r"|"
+    r"(?:(?:corner|mounting)\s+|through[-\s]+)*holes?\s*(?:(?:of|with)\s+(?:a\s+)?)?(?:diameter\s*(?:of\s*)?|ø\s*|dia\.?\s*)(?P<dia_s>-?\d+(?:\.\d+)?)\s*(?P<du_s>mm|cm|m|in)?"
+    r")"
+    r"(?:[^.;]*?(?:centers?\s+(?:are\s+)?(?P<eo1>-?\d+(?:\.\d+)?)\s*(?P<eu1>mm|cm|m|in)?\s*from\s+(?:the\s+)?(?:adjacent\s+)?(?:panel\s+)?edges?"
+    r"|edge\s*offset\s*(?:of\s*)?(?P<eo2>-?\d+(?:\.\d+)?)\s*(?P<eu2>mm|cm|m|in)?"
+    r"|offset\s*(?:by\s+|of\s+)?(?P<eo3>-?\d+(?:\.\d+)?)\s*(?P<eu3>mm|cm|m|in)?(?:\s*from\s+(?:the\s+)?(?:adjacent\s+)?(?:panel\s+)?edges?)?))?",
+    re.IGNORECASE,
+)
+
+_EXPLICIT_HOLES_RE = re.compile(
+    rf"(?P<cnt>{_COUNT_TOKEN_PATTERN})\s+"
+    r"(?:"
+    r"(?:diameter\s+|ø\s*|dia\.?\s*)?(?P<dia>-?\d+(?:\.\d+)?)\s*(?P<du>mm|cm|m|in)?\s*"
+    r"(?:diameter\s+)?(?:(?:button|indicator|switch|mounting|auxiliary)\s+|through[-\s]+)*holes?"
+    r"|"
+    r"(?:(?:button|indicator|switch|mounting|auxiliary)\s+|through[-\s]+)*holes?\s*(?:(?:of|with)\s+(?:a\s+)?)?(?:diameter\s*(?:of\s*)?|ø\s*|dia\.?\s*)(?P<dia_s>-?\d+(?:\.\d+)?)\s*(?P<du_s>mm|cm|m|in)?"
+    r")\s*"
+    r"(?:located\s+|positioned\s+|centered\s+)?(?:at\s*:?\s*)"
+    r"(?P<coords>(?:\(\s*-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?\s*\)(?:\s*(?:,\s*and|and|,)\s*)?)+)",
+    re.IGNORECASE,
+)
+
+_CUTOUT_PREFIX_RE = re.compile(
+    r"(?:(?:rectangular|square|display|screen|through[-\s]*)\s+)*(?:cutout|opening)(?:s)?(?:\s+(?:of|with))?\s+"
+    r"(?P<w>-?\d+(?:\.\d+)?)\s*(?P<wu>mm|cm|m|in)?\s*(?:width|wide|w)?\s*(?:[x×]|\bby\b)\s*"
+    r"(?P<h>-?\d+(?:\.\d+)?)\s*(?P<hu>mm|cm|m|in)?\s*(?:height|high|h|length)?"
+    r"(?:\s*(?:where\s+it\s+|which\s+)?(?:start(?:s|ing)?\s+)?at\s*(?:(?:the\s+)?(?:lower[-\s]*left\s+)?(?:corner\s+|coordinate\s+|origin\s+)*)?\(\s*(?P<ox>-?\d+(?:\.\d+)?)\s*,\s*(?P<oy>-?\d+(?:\.\d+)?)\s*\))?",
+    re.IGNORECASE,
+)
+
+_CUTOUT_SUFFIX_RE = re.compile(
+    r"(?P<w>-?\d+(?:\.\d+)?)\s*(?P<wu>mm|cm|m|in)?\s*(?:width\s+)?(?:[x×]|\bby\b)\s*"
+    r"(?P<h>-?\d+(?:\.\d+)?)\s*(?P<hu>mm|cm|m|in)?\s*(?:height\s+)?"
+    r"(?:(?:rectangular|square|display|screen|through[-\s]*)\s+)+(?:cutout|opening)"
+    r"(?:\s*(?:start(?:s|ing)?\s+)?at\s*(?:(?:the\s+)?(?:lower[-\s]*left\s+)?(?:corner\s+|coordinate\s+|origin\s+)*)?\(\s*(?P<ox>-?\d+(?:\.\d+)?)\s*,\s*(?P<oy>-?\d+(?:\.\d+)?)\s*\))?",
+    re.IGNORECASE,
+)
+
+_SLOTS_RE = re.compile(
+    rf"(?P<cnt>{_COUNT_TOKEN_PATTERN})\s+"
+    r"(?:(?P<shape>rectangular|rounded|obround)\s+)?(?:ventilation\s+|cooling\s+)?slots?"
+    r"(?:\s+(?:each|of))?\s+"
+    r"(?P<slen>-?\d+(?:\.\d+)?)\s*(?P<su>mm|cm|m|in)?\s*(?:width|long|length)?\s*(?:[x×]|\bby\b)\s*"
+    r"(?P<swid>-?\d+(?:\.\d+)?)\s*(?P<swu>mm|cm|m|in)?\s*(?:height|wide|width)?"
+    r"(?:[^.;]*?(?:start(?:s|ing)?\s+at|at)\s*(?:(?:the\s+)?(?:lower[-\s]*left\s+)?(?:corner\s+|coordinate\s+|origin\s+)*)?\(\s*(?P<sx>-?\d+(?:\.\d+)?)\s*,\s*(?P<sy>-?\d+(?:\.\d+)?)\s*\))?"
+    r"(?:[^.;]*?(?P<dir>vertical|horizontal)?\s*spacing\s*(?:of\s*)?(?P<sp>-?\d+(?:\.\d+)?)\s*(?P<spu>mm|cm|m|in)?)?",
+    re.IGNORECASE,
+)
+
+
+def _parse_count_token(token: str) -> int | None:
+    t = (token or "").strip().lower()
+    if t in _WORD_COUNTS:
+        return _WORD_COUNTS[t]
+    if t.isdigit():
+        return int(t)
+    return None
+
+
+def _try_parse_compact_panel_prompt(text: str, lower: str, mat: str) -> FeatureDesignSpecification | None:
+    """Parse arbitrary planar control/mounting panel or perforated plate specs via CompactPanelSpecification."""
+    head_clause = re.split(
+        r"\badd\b|\bholes?\b|\bcutout\b|\bopening\b|\bslots?\b|\bwith\s+(?:ø|\d|four|three|one|two|a\b|an\b)",
+        lower,
+        maxsplit=1,
+    )[0]
+    m_panel_trip = re.search(
+        r"(-?\d+(?:\.\d+)?)\s*(mm|cm|m|in)?\s*(?:length|width)?\s*(?:[x×]|\bby\b)\s*"
+        r"(-?\d+(?:\.\d+)?)\s*(mm|cm|m|in)?\s*(?:width|height)?\s*(?:[x×]|\bby\b)\s*"
+        r"(-?\d+(?:\.\d+)?)\s*(mm|cm|m|in)?\s*(?:thickness|thick|height)?",
+        lower,
+    )
+    len_m = re.search(rf"\blength[^0-9-]*{_NUM_UNIT_PAIR}", head_clause)
+    wid_m = re.search(rf"\bwidth[^0-9-]*{_NUM_UNIT_PAIR}", head_clause)
+    hgt_m = re.search(rf"\bheight[^0-9-]*{_NUM_UNIT_PAIR}", head_clause)
+    t_m = re.search(rf"\bthickness[^0-9-]*{_NUM_UNIT_PAIR}", head_clause)
+
+    if m_panel_trip:
+        su = m_panel_trip.group(6) or m_panel_trip.group(4) or m_panel_trip.group(2)
+        pw = _to_mm(m_panel_trip.group(1), m_panel_trip.group(2) or su)
+        ph = _to_mm(m_panel_trip.group(3), m_panel_trip.group(4) or su)
+        pt = _to_mm(m_panel_trip.group(5), m_panel_trip.group(6) or su)
+    elif len_m and wid_m and t_m:
+        pw = _to_mm(len_m.group(1), len_m.group(2))
+        ph = _to_mm(wid_m.group(1), wid_m.group(2))
+        pt = _to_mm(t_m.group(1), t_m.group(2))
+    elif wid_m and hgt_m and t_m:
+        pw = _to_mm(wid_m.group(1), wid_m.group(2))
+        ph = _to_mm(hgt_m.group(1), hgt_m.group(2))
+        pt = _to_mm(t_m.group(1), t_m.group(2))
+    else:
+        return None
+
+    if pw <= 0 or ph <= 0 or pt <= 0:
+        return FeatureDesignSpecification(
+            status="invalid",
+            name="Invalid Panel Dimensions",
+            material=mat,
+            validation_errors=[f"Panel dimensions must all be strictly positive (got {pw:g} x {ph:g} x {pt:g} mm)."],
+        )
+
+    if re.search(r"\b(?:zero|0(?:\.0+)?\s*mm?)\s*(?:vertical\s+|horizontal\s+)?(?:ventilation\s+)?(?:slot\s+)?spacing\b|\bspacing\s*(?:of\s*)?(?:-?\d+(?:\.\d+)?|zero)\b", lower):
+        m_zero = re.search(r"(?:zero|0(?:\.0+)?)\s*(?:mm)?\s*(?:vertical\s+|horizontal\s+)?(?:ventilation\s+)?(?:slot\s+)?spacing|spacing\s*(?:of\s*)?(?P<v>-?\d+(?:\.\d+)?|zero)", lower)
+        if m_zero:
+            v_str = (m_zero.group("v") or "").strip().lower() if "v" in m_zero.groupdict() and m_zero.group("v") else "0"
+            if v_str == "zero" or float(v_str) <= 0:
+                return FeatureDesignSpecification(
+                    status="invalid",
+                    name="Invalid Ventilation Spacing",
+                    material=mat,
+                    validation_errors=["Ventilation slot spacing must be strictly positive (> 0 mm)."],
+                )
+
+    cutouts: list[CompactCutout] = []
+    used_spans: list[tuple[int, int]] = []
+    missing_params: list[str] = []
+    clarifications: list[str] = []
+
+    def _overlaps_span(span: tuple[int, int]) -> bool:
+        return any(max(span[0], s[0]) < min(span[1], s[1]) for s in used_spans)
+
+    for rx in (_CUTOUT_PREFIX_RE, _CUTOUT_SUFFIX_RE):
+        for m in rx.finditer(lower):
+            if _overlaps_span(m.span()):
+                continue
+            used_spans.append(m.span())
+            cw = _to_mm(m.group("w"), m.group("wu"))
+            ch = _to_mm(m.group("h"), m.group("hu") or m.group("wu"))
+            if cw <= 0 or ch <= 0:
+                return FeatureDesignSpecification(
+                    status="invalid",
+                    name="Invalid Cutout Dimensions",
+                    material=mat,
+                    validation_errors=[f"Cutout dimensions must be > 0 (got {cw:g} x {ch:g} mm)."],
+                )
+            if m.group("ox") is None or m.group("oy") is None:
+                missing_params.append("cutout_origin")
+                clarifications.append("Please specify the (X, Y) starting origin (mm) for the rectangular cutout.")
+            else:
+                cutouts.append(
+                    CompactCutout(
+                        shape="rectangle",
+                        width=cw,
+                        height=ch,
+                        origin=[float(m.group("ox")), float(m.group("oy"))],
+                        through_all=True,
+                    )
+                )
+
+    hole_groups: list[CompactHoleGroup] = []
+    explicit_spans: list[tuple[int, int]] = []
+    explicit_idx = 0
+
+    for m_exp in _EXPLICIT_HOLES_RE.finditer(lower):
+        explicit_spans.append(m_exp.span())
+        used_spans.append(m_exp.span())
+        explicit_idx += 1
+        cnt = _parse_count_token(m_exp.group("cnt"))
+        hd = _to_mm(m_exp.group("dia") or m_exp.group("dia_s"), m_exp.group("du") or m_exp.group("du_s"))
+        coord_pairs = re.findall(r"\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)", m_exp.group("coords"))
+        centers = [[float(x), float(y)] for x, y in coord_pairs]
+        if cnt is not None and cnt != len(centers):
+            return FeatureDesignSpecification(
+                status="invalid",
+                name="Hole Count Mismatch",
+                material=mat,
+                validation_errors=[f"Specified {cnt} holes but provided {len(centers)} coordinates."],
+            )
+        if hd <= 0:
+            return FeatureDesignSpecification(
+                status="invalid",
+                name="Invalid Hole Diameter",
+                material=mat,
+                validation_errors=[f"Through-hole diameter must be > 0 (got {hd:g} mm)."],
+            )
+        snippet = m_exp.group(0).lower()
+        gname = "mounting_holes" if "mounting" in snippet else (
+            "button_holes" if "button" in snippet or explicit_idx == 1 else f"hole_group_{explicit_idx}"
+        )
+        hole_groups.append(
+            CompactHoleGroup(
+                name=gname,
+                diameter=hd,
+                layout="explicit_centers",
+                centers=centers,
+                through_all=True,
+            )
+        )
+
+    for m_corner in _CORNER_HOLES_RE.finditer(lower):
+        if any(max(m_corner.span()[0], s[0]) < min(m_corner.span()[1], s[1]) for s in explicit_spans):
+            continue
+        used_spans.append(m_corner.span())
+        hd = _to_mm(m_corner.group("dia") or m_corner.group("dia_s"), m_corner.group("du") or m_corner.group("du_s"))
+        eo_raw = m_corner.group("eo1") or m_corner.group("eo2") or m_corner.group("eo3")
+        eo_u = m_corner.group("eu1") or m_corner.group("eu2") or m_corner.group("eu3") or m_corner.group("du") or m_corner.group("du_s")
+        if eo_raw is None:
+            missing_params.append("edge_offset")
+            clarifications.append("Please specify the edge offset (mm) for the four corner mounting holes.")
+        else:
+            eo = _to_mm(eo_raw, eo_u)
+            if hd <= 0 or eo <= 0:
+                return FeatureDesignSpecification(
+                    status="invalid",
+                    name="Invalid Mounting Hole Parameters",
+                    material=mat,
+                    validation_errors=[f"Corner hole diameter ({hd:g} mm) and edge offset ({eo:g} mm) must be > 0."],
+                )
+            hole_groups.append(
+                CompactHoleGroup(
+                    name="corner_holes",
+                    diameter=hd,
+                    layout="four_corners",
+                    edge_offset=eo,
+                    through_all=True,
+                )
+            )
+        break
+
+    # Single center hole when not already covered by explicit centers
+    m_single_h = re.search(
+        r"(?:"
+        r"(?:one|1|a\s+central|a\s+center|central|center)\s+(?:diameter\s+|ø\s*|dia\.?\s*)?(?P<d1>-?\d+(?:\.\d+)?)\s*(?P<u1>mm|cm|m|in)?\s*(?:diameter\s*)?(?:center\s+|central\s+)?(?:through[-\s]*)?hole"
+        r"|"
+        r"(?:one|1|a|the)?\s*(?:central\s+|center\s+)?(?:through[-\s]*)?hole\s+(?:(?:of|with)\s+(?:a\s+)?)?(?:diameter\s*(?:of\s*)?|ø\s*|dia\.?\s*)(?P<d2>-?\d+(?:\.\d+)?)\s*(?P<u2>mm|cm|m|in)?(?:\s*(?:through\s+the\s+|in\s+the\s+)?(?:center|central))?"
+        r")",
+        lower,
+    )
+    if m_single_h and not any(max(m_single_h.span()[0], s[0]) < min(m_single_h.span()[1], s[1]) for s in used_spans):
+        hd = _to_mm(m_single_h.group("d1") or m_single_h.group("d2"), m_single_h.group("u1") or m_single_h.group("u2"))
+        used_spans.append(m_single_h.span())
+        if hd <= 0:
+            return FeatureDesignSpecification(
+                status="invalid",
+                name="Invalid Center Hole Diameter",
+                material=mat,
+                validation_errors=[f"Center hole diameter must be > 0 (got {hd:g} mm)."],
+            )
+        hole_groups.append(
+            CompactHoleGroup(
+                name="hole_center",
+                diameter=hd,
+                layout="explicit_centers",
+                centers=[[round(pw / 2.0, 6), round(ph / 2.0, 6)]],
+                through_all=True,
+            )
+        )
+
+    slot_patterns: list[CompactSlotPattern] = []
+    for m_slot in _SLOTS_RE.finditer(lower):
+        cnt = _parse_count_token(m_slot.group("cnt"))
+        if cnt is None or cnt < 1:
+            return FeatureDesignSpecification(
+                status="invalid",
+                name="Invalid Slot Count",
+                material=mat,
+                validation_errors=["Ventilation slot count must be an integer >= 1."],
+            )
+        sl = _to_mm(m_slot.group("slen"), m_slot.group("su"))
+        sw = _to_mm(m_slot.group("swid"), m_slot.group("swu") or m_slot.group("su"))
+        if sl <= 0 or sw <= 0:
+            return FeatureDesignSpecification(
+                status="invalid",
+                name="Invalid Slot Dimensions",
+                material=mat,
+                validation_errors=[f"Slot dimensions must be > 0 (got {sl:g} x {sw:g} mm)."],
+            )
+        sx_s, sy_s = m_slot.group("sx"), m_slot.group("sy")
+        sp_s, spu_s = m_slot.group("sp"), m_slot.group("spu")
+        dir_word = (m_slot.group("dir") or "vertical").lower()
+        dir_vec = [1.0, 0.0] if dir_word == "horizontal" else [0.0, 1.0]
+
+        if sx_s is not None and sy_s is not None and sp_s is not None:
+            sx, sy = float(sx_s), float(sy_s)
+            spacing = _to_mm(sp_s, spu_s)
+        elif sx_s is None and sy_s is None and sp_s is None:
+            sx = max(10.0, pw - sl - 25.0)
+            sy = 20.0
+            usable_y = max(10.0, ph - 40.0)
+            spacing = max(sw + 6.0, usable_y / max(1, cnt))
+        else:
+            missing_params.append("slot_pattern_origin_or_spacing")
+            clarifications.append("Please specify both starting (X, Y) origin and spacing (mm) for the ventilation slots.")
+            continue
+
+        if cnt > 1 and spacing <= 0:
+            return FeatureDesignSpecification(
+                status="invalid",
+                name="Invalid Slot Spacing",
+                material=mat,
+                validation_errors=[f"Slot spacing must be > 0 mm (got {spacing:g} mm)."],
+            )
+
+        shape = "rounded_end" if (m_slot.group("shape") or "rectangular").lower() in ("rounded", "obround") else "rectangle"
+        slot_patterns.append(
+            CompactSlotPattern(
+                shape=shape,
+                width=sl,
+                height=sw,
+                origin=[sx, sy],
+                direction=dir_vec,
+                spacing=spacing,
+                count=cnt,
+                through_all=True,
+            )
+        )
+
+    if missing_params:
+        return FeatureDesignSpecification(
+            status="needs_clarification",
+            name="Panel Clarification Required",
+            material=mat,
+            missing_parameters=sorted(set(missing_params)),
+            clarification_questions=clarifications,
+        )
+
+    # Requested-feature completeness guard (Section 19): never silently omit requested holes/cutouts/slots and return ready
+    if re.search(r"\b(?:through[-\s]*)?holes?\b", lower) and len(hole_groups) == 0:
+        return None
+    if re.search(r"\b(?:cutout|display\s+opening|rectangular\s+opening)\b", lower) and len(cutouts) == 0:
+        return None
+    if re.search(r"\bslots?\b", lower) and len(slot_patterns) == 0:
+        return None
+
+    comp_type = "ventilation_panel" if "ventilation panel" in lower else (
+        "mounting_plate" if "mounting plate" in lower else "control_panel"
+    )
+    compact = CompactPanelSpecification(
+        component_type=comp_type,
+        status="ready",
+        name="Parametric Control Panel" if "panel" in lower else "Parametric Plate",
+        units="mm",
+        material=mat,
+        base=CompactBasePanel(width=pw, height=ph, thickness=pt),
+        cutouts=cutouts,
+        hole_groups=hole_groups,
+        slot_patterns=slot_patterns,
+    )
+    compiled = compile_compact_panel(compact)
+    if compiled.status != "ready":
+        return compiled
+
+    m_ch = re.search(rf"(-?\d+(?:\.\d+)?)\s*(mm|cm|m|in)?\s*chamfer", lower)
+    m_fl = re.search(rf"(-?\d+(?:\.\d+)?)\s*(mm|cm|m|in)?\s*fillet", lower)
+    if m_ch or m_fl:
+        cur_id = compiled.output_bodies[-1] if compiled.output_bodies else "panel_base"
+        if m_ch:
+            compiled.features.append(
+                FeatureDefinition(
+                    id="chamfer_top",
+                    type="chamfer",
+                    inputs={"body": cur_id},
+                    parameters={"distance": _to_mm(m_ch.group(1), m_ch.group(2)), "edge_selector": "all_top_edges"},
+                )
+            )
+            cur_id = "chamfer_top"
+        if m_fl:
+            compiled.features.append(
+                FeatureDefinition(
+                    id="fillet_top",
+                    type="fillet",
+                    inputs={"body": cur_id},
+                    parameters={"radius": _to_mm(m_fl.group(1), m_fl.group(2)), "edge_selector": "all_top_edges"},
+                )
+            )
+            cur_id = "fillet_top"
+        compiled.output_bodies = [cur_id]
+        val_edge = validate_feature_specification(compiled)
+        if not val_edge.valid or val_edge.normalized_spec is None:
+            compiled.status = "invalid"
+            compiled.validation_errors = val_edge.errors
+            compiled.clarification_questions = val_edge.errors
+            return compiled
+        return val_edge.normalized_spec
+
+    return compiled
 
 
 def route_representation(prompt: str, mode: str = "auto") -> str:
@@ -76,6 +523,8 @@ def route_representation(prompt: str, mode: str = "auto") -> str:
         return clean_mode
     lower = (prompt or "").lower()
     if any(kw in lower for kw in _FEATURE_ROUTING_KEYWORDS):
+        return "feature_graph"
+    if re.search(r"\bm\d+(?:\.\d+)?(?:\s*[x×\*]\s*\d+(?:\.\d+)?)?\b", lower):
         return "feature_graph"
     return "legacy"
 
@@ -89,6 +538,41 @@ def _to_mm(num_str: str, unit_str: str | None) -> float:
     return float(num_str) * UNIT_FACTOR.get((unit_str or "mm").lower(), 1.0)
 
 
+def _try_deterministic_feature_plan_with_meta(prompt: str) -> tuple[FeatureDesignSpecification, dict[str, Any]] | None:
+    text = (prompt or "").strip()
+    lower = text.lower()
+    mat = _extract_material(text)
+
+    # 0. Unsupported mechanisms
+    unsupported_reasons = detect_unsupported_features(text)
+    if unsupported_reasons:
+        return (
+            FeatureDesignSpecification(
+                status="unsupported",
+                name="Unsupported Request",
+                material=mat,
+                validation_errors=unsupported_reasons,
+                clarification_questions=[unsupported_reasons[0]],
+            ),
+            {},
+        )
+
+    # 0a. Electrical enclosure assembly (open-front cabinet, door, hinges, lock hole)
+    enc = try_plan_enclosure_prompt(text)
+    if enc is not None:
+        return enc
+
+    # 0b. Phase 3 mechanical components & assemblies (threaded nuts/bolts, screws, gears, housings, assemblies)
+    mech = try_plan_mechanical_prompt(text)
+    if mech is not None:
+        return mech
+
+    spec = _try_deterministic_feature_plan(prompt)
+    if spec is not None:
+        return spec, {}
+    return None
+
+
 def _try_deterministic_feature_plan(prompt: str) -> FeatureDesignSpecification | None:
     """
     Fast deterministic planner for strictly specified engineering feature prompts,
@@ -99,12 +583,8 @@ def _try_deterministic_feature_plan(prompt: str) -> FeatureDesignSpecification |
     lower = text.lower()
     mat = _extract_material(text)
 
-    # 0. Unsupported mechanisms / threads
+    # 0. Unsupported mechanisms
     unsupported_reasons = detect_unsupported_features(text)
-    if "thread" in lower and "do not" not in lower and "unthreaded" not in lower and "without thread" not in lower:
-        unsupported_reasons.append("True helical threads are outside the frozen Phase 2 unthreaded fastener scope.")
-    if any(w in lower for w in ("gear", "bearing", "turbine", "automobile engine", "camshaft", "turbine assembly")):
-        unsupported_reasons.append("Complex mechanical gears, bearings, and multi-part assemblies are unsupported.")
     if unsupported_reasons:
         return FeatureDesignSpecification(
             status="unsupported",
@@ -115,15 +595,20 @@ def _try_deterministic_feature_plan(prompt: str) -> FeatureDesignSpecification |
         )
 
     # 1. Ambiguous/Invalid Regression: "100 mm x 5 mm with a 10 mm diameter hole" (missing thickness & hole > width)
-    m_2d_plate = re.search(
-        r"(?:rectangular\s+)?plate[^\d-]*?(-?\d+(?:\.\d+)?)\s*(?:mm)?\s*[x×by]+\s*(-?\d+(?:\.\d+)?)\s*(?:mm)?(?:\s|$|,|\.)",
+    plate_head = re.split(
+        r"\badd\b|\bholes?\b|\bcutout\b|\bopening\b|\bslots?\b|\bwith\s+(?:ø|\d|four|three|one|two|a\b|an\b)",
         lower,
+        maxsplit=1,
+    )[0]
+    m_2d_plate = re.search(
+        r"(?:rectangular\s+|electrical\s+|control\s+|mounting\s+)?(?:plate|panel)[^\d-]*?(-?\d+(?:\.\d+)?)\s*(?:mm)?\s*(?:[x×]|\bby\b)\s*(-?\d+(?:\.\d+)?)\s*(?:mm)?(?:\s|$|,|\.)",
+        plate_head,
     )
     m_3d_plate = re.search(
-        r"(?:rectangular\s+|mounting\s+)?plate[^\d-]*?(-?\d+(?:\.\d+)?)\s*(?:mm|cm|m|in)?\s*[x×]\s*(-?\d+(?:\.\d+)?)\s*(?:mm|cm|m|in)?\s*[x×]\s*(-?\d+(?:\.\d+)?)\s*(mm|cm|m|in)?",
-        lower,
+        r"(?:rectangular\s+|mounting\s+|electrical\s+|control\s+|ventilation\s+)?(?:plate|panel)[^\d-]*?(-?\d+(?:\.\d+)?)\s*(?:mm|cm|m|in)?\s*(?:length|width)?\s*(?:[x×]|\bby\b)\s*(-?\d+(?:\.\d+)?)\s*(?:mm|cm|m|in)?\s*(?:width|height)?\s*(?:[x×]|\bby\b)\s*(-?\d+(?:\.\d+)?)\s*(mm|cm|m|in)?",
+        plate_head,
     )
-    if m_2d_plate and not m_3d_plate and "thickness" not in lower:
+    if m_2d_plate and not m_3d_plate and "thickness" not in lower and len(re.findall(r"-?\d+(?:\.\d+)?\s*(?:mm|cm|m|in)\b", plate_head)) < 3:
         l_val = float(m_2d_plate.group(1))
         w_val = float(m_2d_plate.group(2))
         errors = ["Thickness is missing (for rectangular plates, positional dimensions are Length x Width x Thickness)."]
@@ -174,7 +659,12 @@ def _try_deterministic_feature_plan(prompt: str) -> FeatureDesignSpecification |
         )
 
     # 3. Incomplete panel ("Create an electrical control panel with ventilation slots." / missing dimensions)
-    if "panel" in lower and not re.search(r"\d+(?:\.\d+)?\s*(?:mm|cm|m|in)?\s*(?:[x×]|\bby\b)\s*\d", lower) and not re.search(r"(width|length)\s*(?:of|:|=)?\s*\d", lower):
+    has_panel_dims = bool(
+        re.search(r"-?\d+(?:\.\d+)?\s*(?:mm|cm|m|in)?\s*(?:length|width)?\s*(?:[x×]|\bby\b)\s*-?\d", lower)
+        or re.search(r"(?:width|length|span)\s*(?:of|:|=)?\s*-?\d|-?\d+(?:\.\d+)?\s*(?:mm|cm|m|in)?\s*(?:width|length|span)", lower)
+        or len(re.findall(r"-?\d+(?:\.\d+)?\s*(?:mm|cm|m|in)\b", lower)) >= 3
+    )
+    if "panel" in lower and not has_panel_dims:
         missing = ["panel_width", "panel_height", "thickness", "display_width", "display_height", "slot_width", "slot_height"]
         return FeatureDesignSpecification(
             status="needs_clarification",
@@ -280,8 +770,12 @@ def _try_deterministic_feature_plan(prompt: str) -> FeatureDesignSpecification |
                 return spec
             return val.normalized_spec or spec
 
-    # 7. Open-top hollow enclosure
-    if ("enclosure" in lower or "hollow" in lower) and ("wall" in lower or "box" in lower or not re.search(r"\d", lower)):
+    # 7. Open-top hollow enclosure (simple box without door/hinge/lock assembly)
+    if (
+        ("enclosure" in lower or "hollow" in lower)
+        and ("wall" in lower or "box" in lower or not re.search(r"\d", lower))
+        and not any(w in lower for w in ("door", "hinge", "lock", "open front", "open-front"))
+    ):
         l_m = re.search(rf"length[^0-9-]*{_NUM_UNIT_PAIR}", lower)
         w_m = re.search(rf"width[^0-9-]*{_NUM_UNIT_PAIR}", lower)
         h_m = re.search(rf"height[^0-9-]*{_NUM_UNIT_PAIR}", lower)
@@ -340,101 +834,14 @@ def _try_deterministic_feature_plan(prompt: str) -> FeatureDesignSpecification |
                 return spec
             return val.normalized_spec or spec
 
-    # 8. Feature-based Panel, Mounting Plate, or Rectangular Plate (holes, cutouts, slots, chamfer, fillet)
-    if "plate" in lower or "panel" in lower or "chamfer" in lower or "fillet" in lower:
-        m_panel_trip = re.search(
-            r"(-?\d+(?:\.\d+)?)\s*(mm|cm|m|in)?\s*(?:[x×]|\bby\b)\s*(-?\d+(?:\.\d+)?)\s*(mm|cm|m|in)?\s*(?:[x×]|\bby\b)\s*(-?\d+(?:\.\d+)?)\s*(mm|cm|m|in)?",
-            lower,
-        )
-        l_m = re.search(rf"length[^0-9-]*{_NUM_UNIT_PAIR}", lower)
-        w_m = re.search(rf"width[^0-9-]*{_NUM_UNIT_PAIR}", lower)
-        t_m = re.search(rf"thickness[^0-9-]*{_NUM_UNIT_PAIR}", lower)
-        if l_m and w_m and t_m:
-            l_val = _to_mm(l_m.group(1), l_m.group(2))
-            w_val = _to_mm(w_m.group(1), w_m.group(2))
-            t_val = _to_mm(t_m.group(1), t_m.group(2))
-        elif m_panel_trip:
-            su = m_panel_trip.group(6) or m_panel_trip.group(4) or m_panel_trip.group(2)
-            l_val = _to_mm(m_panel_trip.group(1), m_panel_trip.group(2) or su)
-            w_val = _to_mm(m_panel_trip.group(3), m_panel_trip.group(4) or su)
-            t_val = _to_mm(m_panel_trip.group(5), m_panel_trip.group(6) or su)
-        else:
-            l_val = w_val = t_val = None
-
-        if l_val is not None and w_val is not None and t_val is not None:
-            params: dict[str, float] = {"length": l_val, "width": w_val, "thickness": t_val}
-            feats = [
-                FeatureDefinition(id="panel_profile", name="Base Rectangle", type="rectangle_profile", parameters={"origin": [0, 0], "length": {"parameter_ref": "length"}, "width": {"parameter_ref": "width"}}),
-                FeatureDefinition(id="panel_base", name="Base Extrusion", type="extrude", inputs={"profile": "panel_profile"}, parameters={"distance": {"parameter_ref": "thickness"}, "direction": [0, 0, 1]}),
-            ]
-            cur_id = "panel_base"
-
-            # Single center hole
-            m_single_h = re.search(rf"(?:one|1|center)\s+(-?\d+(?:\.\d+)?)\s*(mm|cm|m|in)?\s*(?:diameter\s*)?(?:center\s*)?hole", lower)
-            if m_single_h:
-                hd = _to_mm(m_single_h.group(1), m_single_h.group(2))
-                params["hole_diameter"] = hd
-                feats.append(FeatureDefinition(id="hole_center", type="hole", inputs={"body": cur_id}, parameters={"center": [l_val / 2.0, w_val / 2.0, 0.0], "diameter": {"parameter_ref": "hole_diameter"}, "through_all": True}))
-                cur_id = "hole_center"
-
-            # 4 corner mounting holes
-            hd_m = re.search(rf"(?:four|4)\s+(?:corner\s+(?:mounting\s+)?holes\s+)?(-?\d+(?:\.\d+)?)\s*(mm|cm|m|in)?\s*(?:diameter\s*)?(?:corner\s*(?:mounting\s*)?)?(?:through[- ]?)?holes?", lower)
-            if not hd_m:
-                hd_m = re.search(rf"(?:four|4)\s+(-?\d+(?:\.\d+)?)\s*(mm|cm|m|in)?", lower)
-            eo_m = re.search(rf"(?:offset[^0-9-]*{_NUM_UNIT_PAIR}|(-?\d+(?:\.\d+)?)\s*(mm|cm|m|in)?\s*(?:from\s+(?:the\s+)?(?:adjacent\s+)?edges|edge\s*offset))", lower)
-            if hd_m and eo_m:
-                hd = _to_mm(hd_m.group(1), hd_m.group(2))
-                eo_raw = eo_m.group(1) or eo_m.group(3)
-                eo_u = eo_m.group(2) or eo_m.group(4)
-                eo = _to_mm(eo_raw, eo_u)
-                params["hole_diameter"] = hd
-                params["edge_offset"] = eo
-                feats.append(FeatureDefinition(id="corner_holes", type="hole_pattern", inputs={"body": cur_id}, parameters={"layout": "four_corners", "diameter": {"parameter_ref": "hole_diameter"}, "edge_offset": {"parameter_ref": "edge_offset"}, "through_all": True}))
-                cur_id = "corner_holes"
-
-            # Rectangular cutout ("60 x 40 mm display cutout at (30, 55)")
-            m_cut = re.search(r"(\d+(?:\.\d+)?)\s*(?:mm)?\s*[x×]\s*(\d+(?:\.\d+)?)\s*(?:mm)?\s*(?:rectangular\s+|display\s+)?cutout(?:\s+at\s*\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\))?", lower)
-            if m_cut:
-                cw, ch = float(m_cut.group(1)), float(m_cut.group(2))
-                cx = float(m_cut.group(3)) if m_cut.group(3) else max(5.0, (l_val - cw) * 0.25)
-                cy = float(m_cut.group(4)) if m_cut.group(4) else max(5.0, (w_val - ch) * 0.5)
-                feats.append(FeatureDefinition(id="display_cutout", type="rectangular_cutout", inputs={"body": cur_id}, parameters={"origin": [cx, cy], "width": cw, "height": ch, "through_all": True}))
-                cur_id = "display_cutout"
-
-            # Ventilation slots ("3 ventilation slots 40 x 8 mm")
-            m_slots = re.search(r"(\d+)\s+ventilation\s+slots?\s+(\d+(?:\.\d+)?)\s*(?:mm)?\s*[x×]\s*(\d+(?:\.\d+)?)\s*(?:mm)?", lower)
-            if m_slots:
-                n_slots = min(10, max(1, int(m_slots.group(1))))
-                sl, sw = float(m_slots.group(2)), float(m_slots.group(3))
-                sx = max(10.0, l_val - sl - 25.0)
-                usable_y = max(10.0, w_val - 40.0)
-                step_y = max(sw + 6.0, usable_y / max(1, n_slots))
-                for idx in range(n_slots):
-                    sy = 20.0 + idx * step_y
-                    if sy + sw <= w_val - 5.0:
-                        sid = f"vent_slot_{idx + 1}"
-                        feats.append(FeatureDefinition(id=sid, type="slot", inputs={"body": cur_id}, parameters={"origin": [sx, sy], "length": sl, "width": sw, "axis": "x", "through_all": True}))
-                        cur_id = sid
-
-            # Chamfer / Fillet
-            m_ch = re.search(rf"(-?\d+(?:\.\d+)?)\s*(mm|cm|m|in)?\s*chamfer", lower)
-            if m_ch:
-                feats.append(FeatureDefinition(id="chamfer_top", type="chamfer", inputs={"body": cur_id}, parameters={"distance": _to_mm(m_ch.group(1), m_ch.group(2)), "edge_selector": "all_top_edges"}))
-                cur_id = "chamfer_top"
-            m_fl = re.search(rf"(-?\d+(?:\.\d+)?)\s*(mm|cm|m|in)?\s*fillet", lower)
-            if m_fl:
-                feats.append(FeatureDefinition(id="fillet_top", type="fillet", inputs={"body": cur_id}, parameters={"radius": _to_mm(m_fl.group(1), m_fl.group(2)), "edge_selector": "all_top_edges"}))
-                cur_id = "fillet_top"
-
-            spec = FeatureDesignSpecification(
-                name="Parametric Panel / Plate",
-                material=mat,
-                parameters=params,
-                features=feats,
-                output_bodies=[cur_id],
-            )
-            val = validate_feature_specification(spec)
-            return val.normalized_spec or spec
+    # 8. Feature-based Panel, Mounting Plate, or Rectangular Plate (compact compiler + strict validation)
+    if (
+        ("plate" in lower or "panel" in lower or "chamfer" in lower or "fillet" in lower)
+        and not any(w in lower for w in ("gusset", "rib", "boss", "alignment block", "stepped", "l-bracket", "flange"))
+    ):
+        panel_spec = _try_parse_compact_panel_prompt(text, lower, mat)
+        if panel_spec is not None:
+            return panel_spec
 
     # 9. Circular pattern on disc ("circular pattern of 6 holes diameter 8 mm on 80 mm bolt circle on a 110 mm diameter thickness 10 mm steel disc")
     if "circular pattern" in lower:
@@ -481,10 +888,18 @@ class FeaturePlannerService:
         if not clean:
             raise ValueError("Feature prompt cannot be empty.")
 
-        # Try deterministic strict parser first (handles reference shapes, missing dims, conflicts & exact geometry cleanly)
-        det = _try_deterministic_feature_plan(clean)
-        if det is not None:
-            return det, {"provider": "deterministic_feature_planner", "model": "rule_engine", "repair_attempts": 0}
+        # Try deterministic strict parser first (handles reference shapes, mechanical specs, missing dims & conflicts cleanly)
+        det_res = _try_deterministic_feature_plan_with_meta(clean)
+        if det_res is not None:
+            det, extra_meta = det_res
+            meta_out: dict[str, Any] = {
+                "provider": "deterministic_feature_planner",
+                "model": "rule_engine",
+                "repair_attempts": 0,
+                "response_source": "deterministic",
+            }
+            meta_out.update(extra_meta or {})
+            return det, meta_out
 
         provider = self._get_provider()
         if isinstance(provider, MockAIProvider):
@@ -495,8 +910,70 @@ class FeaturePlannerService:
                     missing_parameters=["length", "width", "thickness"],
                     clarification_questions=["Please supply explicit dimensions and allowlisted feature types."],
                 ),
-                {"provider": provider.provider_name, "model": provider.model_name, "repair_attempts": 0},
+                {"provider": provider.provider_name, "model": provider.model_name, "repair_attempts": 0, "response_source": "mock"},
             )
+
+        lower = clean.lower()
+        if any(kw in lower for kw in ("enclosure", "panel box", "cabinet", "front door", "hinge", "lock hole")):
+            enc_raw = provider.generate_structured_json(
+                prompt=build_compact_enclosure_prompt(clean),
+                system_instruction=COMPACT_ENCLOSURE_SYSTEM_INSTRUCTION,
+                response_schema=CompactEnclosureSpecification,
+            )
+            try:
+                enc_obj = parse_raw_json_object(str(enc_raw.get("raw_text", "")))
+                enc_spec = CompactEnclosureSpecification.model_validate(enc_obj)
+                compiled_enc, enc_meta = compile_enclosure_specification(enc_spec)
+                out_meta: dict[str, Any] = {
+                    "provider": provider.provider_name,
+                    "model": provider.model_name,
+                    "repair_attempts": 0,
+                    "response_source": "hybrid",
+                }
+                out_meta.update(enc_meta)
+                return compiled_enc, out_meta
+            except (JsonParseError, ValidationError, Exception) as exc:
+                logger.warning("Compact AI enclosure compilation failed (%s); falling back to bounded feature repair.", exc)
+
+        if any(kw in lower for kw in ("nut", "bolt", "screw", "gear", "bearing", "washer", "assembly", "thread")):
+            mech_raw = provider.generate_structured_json(
+                prompt=build_compact_mechanical_prompt(clean),
+                system_instruction=COMPACT_MECHANICAL_SYSTEM_INSTRUCTION,
+                response_schema=CompactMechanicalSpecification,
+            )
+            try:
+                mech_obj = parse_raw_json_object(str(mech_raw.get("raw_text", "")))
+                mech_spec = CompactMechanicalSpecification.model_validate(mech_obj)
+                compiled_mech, mech_meta = compile_mechanical_specification(mech_spec)
+                out_meta: dict[str, Any] = {
+                    "provider": provider.provider_name,
+                    "model": provider.model_name,
+                    "repair_attempts": 0,
+                    "response_source": "hybrid",
+                }
+                out_meta.update(mech_meta)
+                return compiled_mech, out_meta
+            except (JsonParseError, ValidationError, Exception) as exc:
+                logger.warning("Compact AI mechanical compilation failed (%s); falling back to bounded feature repair.", exc)
+
+        if any(kw in lower for kw in ("panel", "mounting plate", "ventilation", "display cutout", "through-cutout")):
+            compact_raw = provider.generate_structured_json(
+                prompt=build_compact_panel_prompt(clean),
+                system_instruction=COMPACT_PANEL_SYSTEM_INSTRUCTION,
+                response_schema=CompactPanelSpecification,
+            )
+            try:
+                compact_obj = parse_raw_json_object(str(compact_raw.get("raw_text", "")))
+                compact_spec = CompactPanelSpecification.model_validate(compact_obj)
+                compiled = compile_compact_panel(compact_spec)
+                return compiled, {
+                    "provider": provider.provider_name,
+                    "model": provider.model_name,
+                    "repair_attempts": 0,
+                    "response_source": "hybrid",
+                }
+            except (JsonParseError, ValidationError, Exception) as exc:
+                logger.warning("Compact AI panel compilation failed (%s); falling back to bounded feature repair.", exc)
 
         raw_result = provider.generate_structured_json(
             prompt=build_feature_plan_prompt(clean),

@@ -203,24 +203,6 @@
                     </StackPanel>
                 </Expander.Header>
                 <StackPanel>
-                    <Grid Margin="0,0,0,8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="96" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0"
-                                   Text="CAD Engine:"
-                                   Style="{StaticResource FieldLabelStyle}"
-                                   VerticalAlignment="Center" />
-                        <ComboBox x:Name="GenerationModeComboBox"
-                                  Grid.Column="1"
-                                  Style="{StaticResource DsComboBoxStyle}"
-                                  ItemsSource="{Binding GenerationModeOptions}"
-                                  DisplayMemberPath="DisplayLabel"
-                                  SelectedValuePath="Key"
-                                  SelectedValue="{Binding SelectedGenerationMode, Mode=TwoWay}"
-                                  ToolTip="Auto Detect routes standard models to v1.0 and complex multi-step parts (hex nuts, bolts, washers, panels, enclosures) to the v2.0 Feature Graph Engine." />
-                    </Grid>
                     <TextBlock Text="Design Prompt"
                                FontSize="12"
                                FontWeight="SemiBold"
@@ -295,12 +277,24 @@
                                          Background="{StaticResource DsInputBgBrush}"
                                          Foreground="{StaticResource DsPrimaryBrush}"
                                          BorderThickness="0" />
-                            <TextBlock Text="{Binding LoadingMessage}"
-                                       FontSize="11.5"
-                                       FontWeight="SemiBold"
-                                       Foreground="{StaticResource DsPrimaryTextBrush}"
-                                       TextWrapping="Wrap"
-                                       Margin="0,6,0,0" />
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0"
+                                           Text="{Binding LoadingMessage}"
+                                           FontSize="11.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{StaticResource DsPrimaryTextBrush}"
+                                           TextWrapping="Wrap" />
+                                <TextBlock Grid.Column="1"
+                                           Text="{Binding ElapsedProcessingText}"
+                                           FontSize="11"
+                                           Foreground="{StaticResource DsMutedTextBrush}"
+                                           Margin="8,0,0,0"
+                                           VerticalAlignment="Center" />
+                            </Grid>
                         </StackPanel>
                     </Border>
                 </StackPanel>
@@ -743,6 +737,77 @@
                                Style="{StaticResource SupportingTextStyle}"
                                Margin="0,0,0,8" />
 
+                    <!-- Contextual Thread Detail Preference (shown only when threaded features are active) -->
+                    <Border Style="{StaticResource SubCardStyle}"
+                            Margin="0,0,0,8"
+                            Visibility="{Binding FeatureEditor.HasThreadedFeatures, Converter={StaticResource BoolToVisibility}}">
+                        <StackPanel>
+                            <TextBlock Text="Thread Geometry Representation"
+                                       FontSize="12"
+                                       FontWeight="SemiBold"
+                                       Foreground="{StaticResource DsSectionHeadingBrush}"
+                                       Margin="0,0,0,4" />
+                            <StackPanel Orientation="Horizontal">
+                                <RadioButton Content="Simplified (Nominal)"
+                                             GroupName="ThreadDetailGroup"
+                                             IsChecked="{Binding FeatureEditor.IsSimplifiedThreadMode, Mode=TwoWay}"
+                                             Foreground="{StaticResource DsPrimaryTextBrush}"
+                                             Margin="0,0,14,0" />
+                                <RadioButton Content="Detailed (Helical 3D)"
+                                             GroupName="ThreadDetailGroup"
+                                             IsChecked="{Binding FeatureEditor.IsDetailedThreadMode, Mode=TwoWay}"
+                                             Foreground="{StaticResource DsPrimaryTextBrush}" />
+                            </StackPanel>
+                            <TextBlock Text="{Binding FeatureEditor.ThreadDetailPerformanceWarning}"
+                                       FontSize="11"
+                                       Foreground="{StaticResource DsWarningBrush}"
+                                       TextWrapping="Wrap"
+                                       Margin="0,4,0,0"
+                                       Visibility="{Binding FeatureEditor.ShowDetailedThreadPerfWarning, Converter={StaticResource BoolToVisibility}}" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Multi-Body Assembly Component Breakdown (shown only when output_bodies > 1) -->
+                    <Border Style="{StaticResource SubCardStyle}"
+                            Margin="0,0,0,8"
+                            Visibility="{Binding FeatureEditor.IsMultiBodyAssembly, Converter={StaticResource BoolToVisibility}}">
+                        <StackPanel>
+                            <TextBlock Text="{Binding FeatureEditor.AssemblyComponents.Count, StringFormat='Assembly Components ({0} independent solids)'}"
+                                       FontSize="12"
+                                       FontWeight="SemiBold"
+                                       Foreground="{StaticResource DsSectionHeadingBrush}"
+                                       Margin="0,0,0,4" />
+                            <TextBlock Text="{Binding FeatureEditor.AssemblyOverviewSummary}"
+                                       FontSize="11"
+                                       Foreground="{StaticResource DsSecondaryTextBrush}"
+                                       TextWrapping="Wrap"
+                                       Margin="0,0,0,6"
+                                       Visibility="{Binding FeatureEditor.HasEnclosureOverview, Converter={StaticResource BoolToVisibility}}" />
+                            <ItemsControl ItemsSource="{Binding FeatureEditor.AssemblyComponents}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Style="{StaticResource RevisionItemCardStyle}" Margin="0,0,0,4">
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding ComponentTitle}"
+                                                           FontSize="11.5"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{StaticResource DsPrimaryTextBrush}" />
+                                                <TextBlock FontSize="10.5"
+                                                           Foreground="{StaticResource DsMutedTextBrush}">
+                                                    <Run Text="{Binding BodyId, Mode=OneWay}" />
+                                                    <Run Text=" | Material: " />
+                                                    <Run Text="{Binding Material, Mode=OneWay}" />
+                                                    <Run Text=" | " />
+                                                    <Run Text="{Binding Summary, Mode=OneWay}" />
+                                                </TextBlock>
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
                     <TextBlock Text="Feature Sequence (Select node to inspect or edit parameters)"
                                Style="{StaticResource FieldLabelStyle}"
                                Margin="0,0,0,4" />
@@ -785,7 +850,8 @@
                                             <ColumnDefinition Width="32" />
                                         </Grid.ColumnDefinitions>
                                         <TextBlock Grid.Column="0"
-                                                   Text="{Binding Name}"
+                                                   Text="{Binding DisplayLabel}"
+                                                   ToolTip="{Binding Name}"
                                                    Style="{StaticResource FieldLabelStyle}"
                                                    TextTrimming="CharacterEllipsis" />
                                         <TextBox Grid.Column="1"
@@ -961,11 +1027,19 @@
                                        FontSize="12"
                                        Foreground="{StaticResource DsPrimaryTextBrush}"
                                        TextWrapping="Wrap"
-                                       Margin="0,0,0,8" />
+                                       Margin="0,0,0,8"
+                                       Visibility="{Binding ShowClarificationInputControls, Converter={StaticResource BoolToVisibility}}" />
+                            <TextBlock Text="{Binding ValidationErrorsText}"
+                                       FontSize="11.5"
+                                       Foreground="{StaticResource DsPrimaryTextBrush}"
+                                       TextWrapping="Wrap"
+                                       Margin="0,0,0,8"
+                                       Visibility="{Binding IsInternalExecutionError, Converter={StaticResource BoolToVisibility}}" />
                             <TextBox x:Name="ClarificationAnswerTextBox"
                                      Style="{StaticResource DsTextBoxStyle}"
                                      Height="34"
-                                     Text="{Binding ClarificationAnswerText, UpdateSourceTrigger=PropertyChanged}" />
+                                     Text="{Binding ClarificationAnswerText, UpdateSourceTrigger=PropertyChanged}"
+                                     Visibility="{Binding ShowClarificationInputControls, Converter={StaticResource BoolToVisibility}}" />
                             <Grid Margin="0,8,0,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
@@ -979,7 +1053,17 @@
                                         Height="34"
                                         ToolTip="Send your missing or corrected engineering parameters for strict validation."
                                         IsEnabled="{Binding CanGenerate}"
+                                        Visibility="{Binding ShowClarificationInputControls, Converter={StaticResource BoolToVisibility}}"
                                         Click="SubmitClarificationButton_Click" />
+                                <Button x:Name="RetryExecutionButton"
+                                        Grid.Column="0"
+                                        Content="Retry Execution"
+                                        Style="{StaticResource DsPrimaryButtonStyle}"
+                                        Height="34"
+                                        ToolTip="Re-run validated native CAD execution after inspecting feature parameters."
+                                        IsEnabled="{Binding CanExecuteFeatureGraph}"
+                                        Visibility="{Binding ShowInternalRetryButton, Converter={StaticResource BoolToVisibility}}"
+                                        Click="ExecuteFeaturesButton_Click" />
                                 <Button x:Name="CancelClarificationButton"
                                         Grid.Column="2"
                                         Content="Dismiss"

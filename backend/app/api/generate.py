@@ -42,6 +42,30 @@ _DESIGN_REVISIONS: dict[str, int] = {}
 _EPHEMERAL_IDEMPOTENCY: dict[str, tuple[str | None, dict, dict[str, str]]] = {}
 
 
+def _classify_response_source(provider_name: str | None, *, is_mock: bool = False) -> str:
+    """Trusted server-side classification of response origin (never inferred from AI output)."""
+    p = (provider_name or "").strip().lower()
+    if is_mock or p == "mock":
+        return "explicit_development_mock"
+    if p in (
+        "deterministic",
+        "deterministic_feature_planner",
+        "rule_engine",
+        "feature_modifier",
+        "clarification_service",
+        "modification_service",
+        "opencv_gate",
+    ):
+        return "deterministic"
+    if p in ("hybrid", "hybrid_ai_compiler"):
+        return "hybrid"
+    if p in ("history_restore", "stored_revision"):
+        return "stored_revision"
+    if p in ("ollama", "gemini"):
+        return "live_ai"
+    return "deterministic"
+
+
 def _compute_request_hash(payload: dict) -> str:
     """Compute a deterministic SHA-256 fingerprint for idempotency conflict checks."""
     return hashlib.sha256(
@@ -61,7 +85,11 @@ def _check_persisted_idempotency(
     try:
         cached = repo.get_idempotent_operation(design_id, operation_id, request_hash=request_hash)
         if cached is not None:
-            return JSONResponse(status_code=status.HTTP_200_OK, content=cached)
+            return JSONResponse(
+                status_code=status.HTTP_200_OK,
+                content=cached,
+                headers={"X-Response-Source": "cache"},
+            )
     except RevisionConflictError as exc:
         err = ErrorResponse(error_code="OPERATION_PAYLOAD_CONFLICT", message=str(exc), details=[])
         return JSONResponse(status_code=status.HTTP_409_CONFLICT, content=err.model_dump())
@@ -229,6 +257,12 @@ async def generate_from_text(
         return JSONResponse(status_code=status.HTTP_502_BAD_GATEWAY, content=err.model_dump())
 
     final_resp = _finalize_spec_for_response(result.specification)
+    resp_source = _classify_response_source(result.provider, is_mock=result.is_mock)
+    prov_hdrs = {
+        "X-Response-Source": resp_source,
+        "X-Provider-Name": result.provider,
+        "X-Model-Name": result.model,
+    }
     if request.design_id and final_resp.status != "invalid":
         try:
             saved = repo.create_or_append_design(
@@ -255,6 +289,7 @@ async def generate_from_text(
                 status_code=status.HTTP_200_OK,
                 content=final_resp.model_dump(),
                 headers={
+                    **prov_hdrs,
                     "X-Design-Id": saved["design"]["design_id"],
                     "X-Revision-Id": saved["revision"]["revision_id"],
                     "X-Design-Revision": str(saved["design"]["current_revision_number"]),
@@ -267,7 +302,7 @@ async def generate_from_text(
             return JSONResponse(status_code=status.HTTP_409_CONFLICT, content=err.model_dump())
         except DatabaseError:
             pass
-    return final_resp
+    return JSONResponse(status_code=status.HTTP_200_OK, content=final_resp.model_dump(), headers=prov_hdrs)
 
 
 @router.post(
@@ -510,9 +545,26 @@ async def generate_from_image(
             missing_parameters=[],
             clarification_questions=[vision_result.message],
         )
-        return DesignResponse.model_validate(unsupported_spec.model_dump())
+        return JSONResponse(
+            status_code=status.HTTP_200_OK,
+            content=DesignResponse.model_validate(unsupported_spec.model_dump()).model_dump(),
+            headers={
+                "X-Response-Source": _classify_response_source(vision_result.provider),
+                "X-Provider-Name": vision_result.provider,
+                "X-Model-Name": vision_result.model,
+            },
+        )
 
-    return _finalize_spec_for_response(vision_result.specification)
+    vis_resp = _finalize_spec_for_response(vision_result.specification)
+    return JSONResponse(
+        status_code=status.HTTP_200_OK,
+        content=vis_resp.model_dump(),
+        headers={
+            "X-Response-Source": _classify_response_source(vision_result.provider),
+            "X-Provider-Name": vision_result.provider,
+            "X-Model-Name": vision_result.model,
+        },
+    )
 
 
 @router.post(

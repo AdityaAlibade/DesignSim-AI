@@ -77,6 +77,8 @@ def _try_compute_analysis(spec: DesignSpecification | FeatureDesignSpecification
             "net_volume_mm3": vol,
             "volume_mm3": vol,
             "volume_source": out.get("volume_source", "analytical_unavailable"),
+            "assembly_component_count": out.get("assembly_component_count", 1),
+            "assembly_bodies": out.get("assembly_bodies", []),
             "material": out.get("material", spec.material),
             "material_density_kg_m3": out.get("density_kg_m3"),
             "estimated_mass_grams": out.get("mass_g"),

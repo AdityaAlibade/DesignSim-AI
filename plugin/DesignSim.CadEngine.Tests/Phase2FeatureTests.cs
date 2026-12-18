@@ -38,7 +38,7 @@ public sealed class Phase2FeatureTests
             Assert.IsTrue(FeatureTypeRegistry.IsAllowlisted(opName), $"Contract op '{opName}' missing from C# allowlist.");
             count++;
         }
-        Assert.AreEqual(25, count);
+        Assert.AreEqual(31, count);
     }
 
     [TestMethod]
@@ -118,5 +118,309 @@ public sealed class Phase2FeatureTests
 
         Assert.IsTrue(FeatureParameterResolver.TryGetDouble(spec.Features[0], "half_af", named, scale, out double halfAf, out _));
         Assert.AreEqual(8.5, halfAf, 1e-9);
+    }
+
+    [TestMethod]
+    public void RoundtripSerializeAndDeserializeAll25Operations()
+    {
+        string regPath = Path.Combine(FindRepoRoot(), "contracts", "features", "operation-registry.json");
+        using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(regPath));
+        var features = new List<FeatureDefinition>();
+        int idx = 1;
+        foreach (JsonElement entry in doc.RootElement.GetProperty("operations").EnumerateArray())
+        {
+            string opType = entry.GetProperty("type").GetString() ?? "";
+            features.Add(new FeatureDefinition
+            {
+                Id = $"op_{idx++:D3}",
+                Name = $"Op {opType}",
+                Type = opType,
+                Parameters = new Dictionary<string, JsonElement>
+                {
+                    ["sample_dim"] = JsonSerializer.SerializeToElement(10.0),
+                    ["flag"] = JsonSerializer.SerializeToElement(true)
+                }
+            });
+        }
+
+        var spec = new FeatureDesignSpecification
+        {
+            SchemaVersion = "2.0",
+            Representation = "feature_graph",
+            Status = "ready",
+            Name = "All 25 Ops Roundtrip",
+            Units = "mm",
+            Material = "steel",
+            Parameters = new Dictionary<string, double> { ["sample_dim"] = 10.0 },
+            Features = features,
+            OutputBodies = new List<string> { $"op_{features.Count:D3}" }
+        };
+
+        string json = JsonSerializer.Serialize(spec);
+        var roundtripped = JsonSerializer.Deserialize<FeatureDesignSpecification>(json);
+        Assert.IsNotNull(roundtripped);
+        Assert.AreEqual(31, roundtripped.Features.Count);
+        Assert.AreEqual("2.0", roundtripped.SchemaVersion);
+        foreach (FeatureDefinition f in roundtripped.Features)
+        {
+            Assert.IsTrue(FeatureTypeRegistry.IsAllowlisted(f.Type));
+        }
+    }
+
+    [TestMethod]
+    public void SubtractiveLinearPattern_SameBodyAndSeedFeature_PassesCSharpDependencyValidator()
+    {
+        // Reproduces exact Section 3 electrical panel structure:
+        // vent_slot_1 -> vent_pattern_1 where BOTH inputs.body and inputs.seed_feature == "vent_slot_1".
+        const string panelJson = """
+        {
+          "schema_version": "2.0",
+          "representation": "feature_graph",
+          "status": "ready",
+          "name": "Parametric Control Panel",
+          "units": "mm",
+          "material": "steel",
+          "parameters": { "width": 340, "height": 460, "thickness": 4, "button_holes_diameter": 24, "mounting_holes_diameter": 10 },
+          "features": [
+            { "id": "panel_profile", "type": "rectangle_profile", "parameters": { "origin": [0, 0], "length": { "parameter_ref": "width" }, "width": { "parameter_ref": "height" } } },
+            { "id": "panel_base", "type": "extrude", "inputs": { "profile": "panel_profile" }, "parameters": { "distance": { "parameter_ref": "thickness" }, "direction": [0, 0, 1] } },
+            { "id": "display_cutout", "type": "rectangular_cutout", "inputs": { "body": "panel_base" }, "parameters": { "origin": [75, 280], "width": 190, "height": 125, "through_all": true } },
+            { "id": "button_holes", "type": "hole_pattern", "inputs": { "body": "display_cutout" }, "parameters": { "layout": "explicit_centers", "diameter": { "parameter_ref": "button_holes_diameter" }, "centers": [[80, 220, 0], [170, 220, 0], [260, 220, 0]], "through_all": true } },
+            { "id": "mounting_holes", "type": "hole_pattern", "inputs": { "body": "button_holes" }, "parameters": { "layout": "explicit_centers", "diameter": { "parameter_ref": "mounting_holes_diameter" }, "centers": [[18, 18, 0], [322, 18, 0], [322, 442, 0], [18, 442, 0]], "through_all": true } },
+            { "id": "vent_slot_1", "type": "slot", "inputs": { "body": "mounting_holes" }, "parameters": { "origin": [100, 40], "length": 140, "width": 6, "axis": "x", "slot_kind": "rectangular", "through_all": true } },
+            { "id": "vent_pattern_1", "type": "linear_pattern", "inputs": { "body": "vent_slot_1", "seed_feature": "vent_slot_1" }, "parameters": { "direction": [0, 1, 0], "count": 7, "spacing": 15 } }
+          ],
+          "output_bodies": ["vent_pattern_1"]
+        }
+        """;
+
+        var spec = JsonSerializer.Deserialize<FeatureDesignSpecification>(panelJson);
+        Assert.IsNotNull(spec);
+        FeatureGraphPlan plan = FeatureDependencyResolver.Resolve(spec);
+        Assert.IsTrue(plan.IsValid, string.Join("; ", plan.Errors));
+        CollectionAssert.AreEqual(
+            new[] { "panel_profile", "panel_base", "display_cutout", "button_holes", "mounting_holes", "vent_slot_1", "vent_pattern_1" },
+            plan.ExecutionOrder.ToArray());
+    }
+
+    [TestMethod]
+    public void DependencyResolver_EnforcesBodyOwnershipAndSeparatesReadOnlyReferences()
+    {
+        // 1. Two DIFFERENT destructive consumers on same solid body must fail with offending feature metadata
+        var multiConsumerSpec = JsonSerializer.Deserialize<FeatureDesignSpecification>("""
+        {
+          "schema_version": "2.0",
+          "representation": "feature_graph",
+          "status": "ready",
+          "units": "mm",
+          "features": [
+            { "id": "p", "type": "rectangle_profile", "parameters": { "origin": [0, 0], "length": 100, "width": 100 } },
+            { "id": "b", "type": "extrude", "inputs": { "profile": "p" }, "parameters": { "distance": 5 } },
+            { "id": "h1", "type": "hole", "inputs": { "body": "b" }, "parameters": { "center": [20, 20], "diameter": 8 } },
+            { "id": "h2", "type": "hole", "inputs": { "body": "b" }, "parameters": { "center": [70, 70], "diameter": 8 } }
+          ],
+          "output_bodies": ["h1", "h2"]
+        }
+        """)!;
+        FeatureGraphPlan pMulti = FeatureDependencyResolver.Resolve(multiConsumerSpec);
+        Assert.IsFalse(pMulti.IsValid);
+        Assert.IsNotNull(pMulti.FailedFeatureId);
+        Assert.IsTrue(pMulti.Errors.Any(e => e.Contains("consumed/modified by multiple features")));
+
+        // 2. Boolean subtract with same solid as target AND cutter must fail
+        var sameBoolSpec = JsonSerializer.Deserialize<FeatureDesignSpecification>("""
+        {
+          "schema_version": "2.0",
+          "representation": "feature_graph",
+          "status": "ready",
+          "units": "mm",
+          "features": [
+            { "id": "b", "type": "box_solid", "parameters": { "length": 50, "width": 50, "height": 10 } },
+            { "id": "bad_sub", "type": "boolean_subtract", "inputs": { "target": "b", "cutters": ["b"] } }
+          ],
+          "output_bodies": ["bad_sub"]
+        }
+        """)!;
+        FeatureGraphPlan pBool = FeatureDependencyResolver.Resolve(sameBoolSpec);
+        Assert.IsFalse(pBool.IsValid);
+        Assert.AreEqual("bad_sub", pBool.FailedFeatureId);
+
+        // 3. Duplicate tool in cutters array must fail
+        var dupToolSpec = JsonSerializer.Deserialize<FeatureDesignSpecification>("""
+        {
+          "schema_version": "2.0",
+          "representation": "feature_graph",
+          "status": "ready",
+          "units": "mm",
+          "features": [
+            { "id": "b", "type": "box_solid", "parameters": { "length": 50, "width": 50, "height": 10 } },
+            { "id": "c", "type": "cylinder_solid", "parameters": { "origin": [25, 25, 0], "diameter": 10, "height": 10 } },
+            { "id": "dup_sub", "type": "boolean_subtract", "inputs": { "target": "b", "cutters": ["c", "c"] } }
+          ],
+          "output_bodies": ["dup_sub"]
+        }
+        """)!;
+        Assert.IsFalse(FeatureDependencyResolver.Resolve(dupToolSpec).IsValid);
+
+        // 4. Missing seed_feature and cycle must fail cleanly identifying pattern feature (never '?')
+        var missingSeedSpec = JsonSerializer.Deserialize<FeatureDesignSpecification>("""
+        {
+          "schema_version": "2.0",
+          "representation": "feature_graph",
+          "status": "ready",
+          "units": "mm",
+          "features": [
+            { "id": "b", "type": "box_solid", "parameters": { "length": 100, "width": 100, "height": 5 } },
+            { "id": "lp", "type": "linear_pattern", "inputs": { "target_body": "b", "seed_feature": "nope" }, "parameters": { "count": 3, "spacing": 10, "direction": [0, 1] } }
+          ],
+          "output_bodies": ["lp"]
+        }
+        """)!;
+        FeatureGraphPlan pSeed = FeatureDependencyResolver.Resolve(missingSeedSpec);
+        Assert.IsFalse(pSeed.IsValid);
+        Assert.AreEqual("lp", pSeed.FailedFeatureId);
+        Assert.AreEqual("linear_pattern", pSeed.FailedFeatureType);
+        Assert.AreEqual("Dependency validation", pSeed.FailureStage);
+    }
+
+    [TestMethod]
+    public void UnseenComplexPanelAndAdditivePatternContracts_ResolveTopologically()
+    {
+        // Section 19 unseen validation panel (420x520x5, 8 slots at x=120, y=50, spacing=16)
+        const string unseenPanelJson = """
+        {
+          "schema_version": "2.0",
+          "representation": "feature_graph",
+          "status": "ready",
+          "name": "Unseen Control Panel",
+          "units": "mm",
+          "material": "steel",
+          "parameters": { "width": 420, "height": 520, "thickness": 5 },
+          "features": [
+            { "id": "panel_profile", "type": "rectangle_profile", "parameters": { "origin": [0, 0], "length": { "parameter_ref": "width" }, "width": { "parameter_ref": "height" } } },
+            { "id": "panel_base", "type": "extrude", "inputs": { "profile": "panel_profile" }, "parameters": { "distance": { "parameter_ref": "thickness" }, "direction": [0, 0, 1] } },
+            { "id": "display_cutout", "type": "rectangular_cutout", "inputs": { "body": "panel_base" }, "parameters": { "origin": [100, 320], "width": 220, "height": 140, "through_all": true } },
+            { "id": "button_holes", "type": "hole_pattern", "inputs": { "body": "display_cutout" }, "parameters": { "layout": "explicit_centers", "diameter": 22, "centers": [[90, 240, 0], [170, 240, 0], [250, 240, 0], [330, 240, 0]], "through_all": true } },
+            { "id": "mounting_holes", "type": "hole_pattern", "inputs": { "body": "button_holes" }, "parameters": { "layout": "explicit_centers", "diameter": 10, "centers": [[20, 20, 0], [400, 20, 0], [400, 500, 0], [20, 500, 0]], "through_all": true } },
+            { "id": "vent_slot_1", "type": "slot", "inputs": { "body": "mounting_holes" }, "parameters": { "origin": [120, 50], "length": 180, "width": 6, "axis": "x", "slot_kind": "rectangular", "through_all": true } },
+            { "id": "vent_pattern_1", "type": "linear_pattern", "inputs": { "body": "vent_slot_1", "seed_feature": "vent_slot_1" }, "parameters": { "direction": [0, 1, 0], "count": 8, "spacing": 16 } }
+          ],
+          "output_bodies": ["vent_pattern_1"]
+        }
+        """;
+
+        var unseenSpec = JsonSerializer.Deserialize<FeatureDesignSpecification>(unseenPanelJson)!;
+        FeatureGraphPlan unseenPlan = FeatureDependencyResolver.Resolve(unseenSpec);
+        Assert.IsTrue(unseenPlan.IsValid, string.Join("; ", unseenPlan.Errors));
+        Assert.AreEqual(7, unseenPlan.ExecutionOrder.Count);
+
+        // Additive/standalone body duplication + count=1 pattern + circular & rectangular pattern target_body resolution
+        const string multiPatternJson = """
+        {
+          "schema_version": "2.0",
+          "representation": "feature_graph",
+          "status": "ready",
+          "units": "mm",
+          "features": [
+            { "id": "boss", "type": "cylinder_solid", "parameters": { "origin": [20, 20, 0], "diameter": 12, "height": 10 } },
+            { "id": "boss_lin", "type": "linear_pattern", "inputs": { "source": "boss" }, "parameters": { "direction": [1, 0, 0], "count": 3, "spacing": 25 } },
+            { "id": "plate", "type": "box_solid", "parameters": { "length": 200, "width": 200, "height": 6 } },
+            { "id": "seed_hole", "type": "hole", "inputs": { "body": "plate" }, "parameters": { "center": [40, 40], "diameter": 8, "through_all": true } },
+            { "id": "rect_pat", "type": "rectangular_pattern", "inputs": { "body": "seed_hole", "seed_feature": "seed_hole" }, "parameters": { "count_x": 1, "spacing_x": 0, "count_y": 2, "spacing_y": 40 } },
+            { "id": "circ_pat", "type": "circular_pattern", "inputs": { "body": "rect_pat", "seed_feature": "seed_hole" }, "parameters": { "center": [100, 100], "count": 4, "total_angle_deg": 360 } }
+          ],
+          "output_bodies": ["boss_lin", "circ_pat"]
+        }
+        """;
+        var mpSpec = JsonSerializer.Deserialize<FeatureDesignSpecification>(multiPatternJson)!;
+        FeatureGraphPlan mpPlan = FeatureDependencyResolver.Resolve(mpSpec);
+        Assert.IsTrue(mpPlan.IsValid, string.Join("; ", mpPlan.Errors));
+        Assert.AreEqual(6, mpPlan.ExecutionOrder.Count);
+    }
+
+    [TestMethod]
+    public void Phase3MechanicalOperations_HelixSweepThreadsGearsAndAssemblies_ResolveAndComputeAccurately()
+    {
+        // 1. ISO 68-1 M10x1.5 metric thread formulas (Sections 14, 19, 20)
+        var iso = MechanicalGeometryMath.ComputeIsoThread(10.0, 1.5);
+        Assert.AreEqual(10.0, iso.MajorDiameterMm, 1e-6);
+        Assert.AreEqual(10.0 - 0.64951905 * 1.5, iso.PitchDiameterMm, 1e-4);
+        Assert.AreEqual(10.0 - 1.08253175 * 1.5, iso.MinorDiameterMm, 1e-4);
+
+        // 2. Involute spur gear (Z=24, m=2.0, alpha=20 deg -> dp=48, do=52, db=48*cos(20))
+        List<(double X, double Y)> gearPts = MechanicalGeometryMath.ComputeInvoluteGearPoints(2.0, 24, 20.0);
+        Assert.IsTrue(gearPts.Count > 300);
+        Assert.IsTrue(gearPts.Count <= FeatureResourceLimits.MaxGearProfileVertices);
+        double maxR = gearPts.Max(p => Math.Sqrt(p.X * p.X + p.Y * p.Y));
+        double minR = gearPts.Min(p => Math.Sqrt(p.X * p.X + p.Y * p.Y));
+        Assert.AreEqual(26.0, maxR, 1e-4); // outside radius = 52 / 2
+        Assert.AreEqual(21.5, minR, 1e-4); // root radius = (2 * (24 - 2.5)) / 2
+
+        // 3. Detailed threaded bolt + sweep/helix + 4-body assembly dependency resolution
+        const string phase3GraphJson = """
+        {
+          "schema_version": "2.0",
+          "representation": "feature_graph",
+          "status": "ready",
+          "units": "mm",
+          "material": "steel",
+          "parameters": { "m": 2, "z": 24, "fw": 12, "bd": 12 },
+          "features": [
+            { "id": "gp", "type": "involute_gear_profile", "parameters": { "module": { "parameter_ref": "m" }, "tooth_count": 24, "pressure_angle_deg": 20 } },
+            { "id": "ge", "type": "extrude", "inputs": { "profile": "gp" }, "parameters": { "distance": { "parameter_ref": "fw" } } },
+            { "id": "gb", "type": "cylinder_solid", "parameters": { "origin": [0, 0, 0], "diameter": { "parameter_ref": "bd" }, "height": { "parameter_ref": "fw" } } },
+            { "id": "gear_out", "type": "boolean_subtract", "inputs": { "target": "ge", "cutters": ["gb"] } },
+            { "id": "hx", "type": "helix_path", "parameters": { "radius": 5.0, "pitch": 1.5, "height": 15.0 } },
+            { "id": "prof", "type": "circle_profile", "parameters": { "diameter": 0.8 } },
+            { "id": "sw_out", "type": "sweep", "inputs": { "profile": "prof", "path": "hx" } },
+            { "id": "bolt_cyl", "type": "cylinder_solid", "parameters": { "diameter": 10.0, "height": 40.0 } },
+            { "id": "bolt_th", "type": "external_thread", "inputs": { "body": "bolt_cyl" }, "parameters": { "nominal_diameter": 10.0, "pitch": 1.5, "threaded_length": 25.0, "detail_level": "detailed" } },
+            { "id": "bolt_xform", "type": "transform", "inputs": { "body": "bolt_th" }, "parameters": { "translation": [50, 0, 0] } }
+          ],
+          "output_bodies": ["gear_out", "sw_out", "bolt_xform"]
+        }
+        """;
+        var spec = JsonSerializer.Deserialize<FeatureDesignSpecification>(phase3GraphJson)!;
+        FeatureGraphPlan plan = FeatureDependencyResolver.Resolve(spec);
+        Assert.IsTrue(plan.IsValid, string.Join("; ", plan.Errors));
+        Assert.AreEqual(10, plan.ExecutionOrder.Count);
+    }
+
+    [TestMethod]
+    public void OpenFrontEnclosure_DirectionalHoles_AndMultiBodyPlan_ValidateTopologically()
+    {
+        const string encJson = """
+        {
+          "schema_version": "2.0",
+          "representation": "feature_graph",
+          "status": "ready",
+          "name": "Electrical Enclosure Assembly",
+          "units": "mm",
+          "material": "steel",
+          "parameters": {
+            "cabinet_width": 500, "cabinet_depth": 250, "cabinet_height": 600, "wall_thickness": 2,
+            "door_width": 490, "door_height": 590, "door_thickness": 2, "lock_hole_diameter": 22
+          },
+          "features": [
+            { "id": "enclosure_cabinet", "type": "hollow_box", "parameters": { "origin": [0,0,0], "length": { "parameter_ref": "cabinet_width" }, "width": { "parameter_ref": "cabinet_depth" }, "height": { "parameter_ref": "cabinet_height" }, "wall_thickness": { "parameter_ref": "wall_thickness" }, "open_face": "front_y", "open_top": false } },
+            { "id": "enclosure_door_blank", "type": "box_solid", "parameters": { "origin": [5,0,5], "length": { "parameter_ref": "door_width" }, "width": { "parameter_ref": "door_thickness" }, "height": { "parameter_ref": "door_height" } } },
+            { "id": "enclosure_door", "type": "hole", "inputs": { "body": "enclosure_door_blank" }, "parameters": { "center": [450, 0, 300], "diameter": { "parameter_ref": "lock_hole_diameter" }, "direction": "y", "through_all": true } },
+            { "id": "hinge_1_barrel", "type": "cylinder_solid", "parameters": { "center": [0, -5, 125], "diameter": 10, "height": 50 } },
+            { "id": "hinge_1_cabinet_leaf", "type": "box_solid", "parameters": { "origin": [-2, -5, 125], "length": 2, "width": 20, "height": 50 } },
+            { "id": "hinge_1_door_leaf", "type": "box_solid", "parameters": { "origin": [0, -2, 125], "length": 20, "width": 2, "height": 50 } },
+            { "id": "hinge_1", "type": "boolean_union", "inputs": { "target": "hinge_1_barrel", "tools": ["hinge_1_cabinet_leaf", "hinge_1_door_leaf"] } }
+          ],
+          "output_bodies": ["enclosure_cabinet", "enclosure_door", "hinge_1"]
+        }
+        """;
+        var spec = JsonSerializer.Deserialize<FeatureDesignSpecification>(encJson)!;
+        FeatureGraphPlan plan = FeatureDependencyResolver.Resolve(spec);
+        Assert.IsTrue(plan.IsValid, string.Join("; ", plan.Errors));
+        Assert.AreEqual(7, plan.ExecutionOrder.Count);
+        Assert.AreEqual(3, spec.OutputBodies.Count);
+        foreach (FeatureDefinition f in spec.Features)
+        {
+            Assert.IsTrue(FeatureTypeRegistry.IsAllowlisted(f.Type), $"Missing operation '{f.Type}'.");
+        }
     }
 }

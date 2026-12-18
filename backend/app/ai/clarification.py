@@ -338,6 +338,19 @@ def detect_semantic_conflicts(spec: DesignSpecification, source_prompt: str | No
                 conflicts.append(
                     f"Hole diameter of {params.hole_diameter:g} {spec.units} exceeds or equals the plate length of {params.length:g} {spec.units}."
                 )
+            if spec.model_type == "mounting_plate" and params.edge_offset is not None and (params.hole_count in (None, 4)):
+                if params.edge_offset <= (params.hole_diameter / 2.0) + 1e-6:
+                    conflicts.append(
+                        f"Mounting plate edge_offset ({params.edge_offset:g} {spec.units}) causes {params.hole_diameter:g} {spec.units} holes to breach plate edges."
+                    )
+                if params.length is not None and (params.length - 2.0 * params.edge_offset) <= params.hole_diameter + 1e-6:
+                    conflicts.append(
+                        f"Four {params.hole_diameter:g} {spec.units} holes at edge_offset={params.edge_offset:g} {spec.units} overlap along plate length ({params.length:g} {spec.units})."
+                    )
+                if params.width is not None and (params.width - 2.0 * params.edge_offset) <= params.hole_diameter + 1e-6:
+                    conflicts.append(
+                        f"Four {params.hole_diameter:g} {spec.units} holes at edge_offset={params.edge_offset:g} {spec.units} overlap along plate width ({params.width:g} {spec.units})."
+                    )
 
     if spec.model_type == "l_bracket":
         if params.thickness is not None and params.length is not None and params.thickness >= params.length:
@@ -469,6 +482,15 @@ def apply_missing_dimension_checks(
     had_missing_entries = bool(spec.missing_parameters)
 
     if spec.model_type == "unsupported":
+        if source_prompt:
+            unsupported_msgs = [msg for pat, msg in _UNSUPPORTED_FEATURE_PATTERNS if pat.search(source_prompt)]
+            if unsupported_msgs:
+                spec.status = "unsupported"
+                if not spec.validation_errors:
+                    spec.validation_errors = unsupported_msgs
+                if not spec.clarification_questions:
+                    spec.clarification_questions = [unsupported_msgs[0]]
+                return spec
         if spec.status == "needs_clarification" and spec.clarification_questions:
             spec.error_title = spec.error_title or "Ambiguous Geometry"
             return spec

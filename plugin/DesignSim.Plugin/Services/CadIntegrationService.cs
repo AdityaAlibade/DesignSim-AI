@@ -61,6 +61,14 @@ public interface ICadIntegrationService
         int revision,
         string? designId) =>
         new() { Succeeded = false, Status = "error", Message = "Feature CAD execution is only available inside AutoCAD." };
+
+    FeatureExecutionResult ExecuteFeatureGraph(
+        FeatureDesignSpecification specification,
+        string? expectedDocumentKey,
+        IReadOnlyList<string>? previousEntityIds,
+        int revision,
+        string? designId) =>
+        ExecuteFeatureGraph(specification, expectedDocumentKey, previousEntityIds?.FirstOrDefault(), revision, designId);
 }
 
 public enum CadOperationKind
@@ -192,21 +200,34 @@ public sealed class CadIntegrationService : ICadIntegrationService
         string? expectedDocumentKey,
         string? previousEntityId,
         int revision,
+        string? designId) =>
+        ExecuteFeatureGraph(
+            specification,
+            expectedDocumentKey,
+            string.IsNullOrWhiteSpace(previousEntityId) ? null : new[] { previousEntityId },
+            revision,
+            designId);
+
+    public FeatureExecutionResult ExecuteFeatureGraph(
+        FeatureDesignSpecification specification,
+        string? expectedDocumentKey,
+        IReadOnlyList<string>? previousEntityIds,
+        int revision,
         string? designId)
     {
         if (_uiDispatcher is not null && !_uiDispatcher.CheckAccess())
         {
             return _uiDispatcher.Invoke(() =>
-                RunFeatureGraphOnUiThread(specification, expectedDocumentKey, previousEntityId, revision, designId));
+                RunFeatureGraphOnUiThread(specification, expectedDocumentKey, previousEntityIds, revision, designId));
         }
 
-        return RunFeatureGraphOnUiThread(specification, expectedDocumentKey, previousEntityId, revision, designId);
+        return RunFeatureGraphOnUiThread(specification, expectedDocumentKey, previousEntityIds, revision, designId);
     }
 
     private FeatureExecutionResult RunFeatureGraphOnUiThread(
         FeatureDesignSpecification specification,
         string? expectedDocumentKey,
-        string? previousEntityId,
+        IReadOnlyList<string>? previousEntityIds,
         int revision,
         string? designId)
     {
@@ -244,11 +265,16 @@ public sealed class CadIntegrationService : ICadIntegrationService
             };
         }
 
-        ObjectId? resolvedPrevious = null;
-        if (!string.IsNullOrWhiteSpace(previousEntityId) &&
-            TryResolveLiveEntityId(doc, previousEntityId, out ObjectId liveId))
+        var resolvedPrevious = new List<ObjectId>();
+        if (previousEntityIds is not null)
         {
-            resolvedPrevious = liveId;
+            foreach (string rawPrev in previousEntityIds)
+            {
+                if (!string.IsNullOrWhiteSpace(rawPrev) && TryResolveLiveEntityId(doc, rawPrev, out ObjectId liveId))
+                {
+                    resolvedPrevious.Add(liveId);
+                }
+            }
         }
 
         var engine = new FeatureExecutionEngine();

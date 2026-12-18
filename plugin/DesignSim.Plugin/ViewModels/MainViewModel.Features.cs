@@ -6,39 +6,16 @@ using DesignSim.Plugin.Services;
 
 namespace DesignSim.Plugin.ViewModels;
 
-public sealed record GenerationModeOption(string Key, string DisplayLabel);
-
 /// <summary>
-/// Phase 2 Parametric Feature CAD UI state, routing (`auto | legacy | feature_graph`),
+/// Phase 2 Parametric Feature CAD UI state, automatic routing,
 /// feature-tree editing, native execution, confirmation, analysis, and revision protection.
 /// </summary>
 public sealed partial class MainViewModel
 {
-    public static IReadOnlyList<GenerationModeOption> GenerationModeOptions { get; } = new[]
-    {
-        new GenerationModeOption("auto", "Auto Detect (Recommended)"),
-        new GenerationModeOption("legacy", "Standard CAD (v1.0)"),
-        new GenerationModeOption("feature_graph", "Advanced Feature CAD (v2.0)")
-    };
-
     private bool _isFeatureGraphSectionExpanded;
-    private string _selectedGenerationMode = "auto";
     private string _featureAnalysisSummary = string.Empty;
 
     public FeatureEditorViewModel FeatureEditor { get; } = new();
-
-    public string SelectedGenerationMode
-    {
-        get => _selectedGenerationMode;
-        set
-        {
-            string normalized = string.IsNullOrWhiteSpace(value) ? "auto" : value.Trim();
-            if (SetProperty(ref _selectedGenerationMode, normalized))
-            {
-                _activeSession.GenerationMode = normalized;
-            }
-        }
-    }
 
     public bool IsFeatureGraphSectionExpanded
     {
@@ -69,7 +46,6 @@ public sealed partial class MainViewModel
 
     private void SyncFeatureEditorFromSession(DesignSessionState session)
     {
-        SetProperty(ref _selectedGenerationMode, session.GenerationMode, nameof(SelectedGenerationMode));
         FeatureEditor.LoadFeatureGraph(session.ActiveFeatureSpecification, session.LastFeatureExecutionOrder);
         if (session.LastFeatureExecution is not null)
         {
@@ -79,6 +55,7 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(HasFeatureGraph));
         OnPropertyChanged(nameof(CanExecuteFeatureGraph));
         OnPropertyChanged(nameof(CanApplyFeatureModification));
+        OnPropertyChanged(nameof(ShowInternalRetryButton));
         if (HasFeatureGraph)
         {
             IsFeatureGraphSectionExpanded = true;
@@ -88,15 +65,14 @@ public sealed partial class MainViewModel
     public Task GenerateWithFeatureRoutingAsync(string prompt)
     {
         DesignSessionState targetSession = _activeSession;
-        string requestedMode = string.IsNullOrWhiteSpace(SelectedGenerationMode) ? "auto" : SelectedGenerationMode;
 
         return ExecuteWithBusyGuardAsync(async (token, requestGenId) =>
         {
             CurrentState = SidebarState.ProcessingRequest;
             ErrorBannerTitle = string.Empty;
             ValidationErrorsText = string.Empty;
-            LoadingMessage = "Checking backend & planning CAD representation...";
-            StatusMessage = $"Planning CAD design (mode: {requestedMode})...";
+            LoadingMessage = "Checking backend availability...";
+            StatusMessage = "Analyzing design requirements...";
 
             var health = await _connectionService.RefreshAsync(token);
             if (!IsCurrentRequest(requestGenId)) return;
@@ -111,11 +87,11 @@ public sealed partial class MainViewModel
             }
 
             CurrentState = SidebarState.WaitingForAiResponse;
-            LoadingMessage = "Interpreting design prompt...";
+            LoadingMessage = "Analyzing design requirements & preparing feature specification...";
             var planReq = new FeaturePlanRequestDto
             {
                 Prompt = prompt,
-                Mode = requestedMode,
+                Mode = "auto",
                 DesignId = targetSession.DesignId,
                 Name = targetSession.DocumentName,
                 OperationId = $"plan-{Guid.NewGuid():N}"
@@ -123,6 +99,7 @@ public sealed partial class MainViewModel
 
             ApiResult<FeaturePlanResponseDto> planResult = await _apiClient.PlanFeaturesAsync(planReq, token);
             if (!IsCurrentRequest(requestGenId)) return;
+            targetSession.LastCorrelationId = planResult.CorrelationId;
 
             if (planResult.IsCancelled)
             {
@@ -132,11 +109,32 @@ public sealed partial class MainViewModel
                 return;
             }
 
-            // Backward compatibility: if server returns 404/501 (older server) fall back gracefully to /generate/text
+            // Backward compatibility: if an older backend doesn't expose /features/plan yet, fall back to /generate/text
             if (planResult.IsNotImplemented || planResult.StatusCode == HttpStatusCode.NotFound)
             {
-                IsBusy = false;
-                await ExecutePromptGenerationAsync(prompt);
+                LoadingMessage = "Routing request to legacy generation endpoint...";
+                var legacyFallback = await _apiClient.GenerateFromTextAsync(
+                    prompt,
+                    targetSession.DesignId,
+                    targetSession.DocumentName,
+                    $"gen-{Guid.NewGuid():N}",
+                    token);
+                if (!IsCurrentRequest(requestGenId)) return;
+                targetSession.LastCorrelationId = legacyFallback.CorrelationId;
+                if (!string.IsNullOrWhiteSpace(legacyFallback.DesignId))
+                    targetSession.DesignId = legacyFallback.DesignId!;
+                if (!string.IsNullOrWhiteSpace(legacyFallback.RevisionId))
+                    targetSession.PendingBackendRevisionId = legacyFallback.RevisionId;
+                if (legacyFallback.BackendRevision.HasValue)
+                    targetSession.BackendRevision = legacyFallback.BackendRevision.Value;
+                await HandleNewGenerationResultAsync(
+                    targetSession,
+                    legacyFallback,
+                    token,
+                    requestGenId,
+                    replaceExistingEntity: false,
+                    pauseForReview: false,
+                    operationLabel: "Text Generation");
                 return;
             }
 
@@ -144,6 +142,7 @@ public sealed partial class MainViewModel
             {
                 CurrentState = SidebarState.ErrorOccurred;
                 WorkflowStage = DesignWorkflowStage.FailedOperation;
+                ErrorBannerTitle = planResult.IsTimeout ? "Generation Timed Out" : "Generation Request Failed";
                 StatusMessage = planResult.ErrorMessage ?? "Feature planning failed.";
                 return;
             }
@@ -155,9 +154,12 @@ public sealed partial class MainViewModel
             if ((planResult.BackendRevision ?? planResult.Data.Revision).HasValue)
                 targetSession.BackendRevision = (planResult.BackendRevision ?? planResult.Data.Revision)!.Value;
 
+            targetSession.LastDetectedRepresentation = planResult.Data.Representation;
+
             if (string.Equals(planResult.Data.Representation, "legacy", StringComparison.OrdinalIgnoreCase) &&
                 planResult.Data.LegacySpecification is not null)
             {
+                LoadingMessage = "Validating engineering dimensions...";
                 var legacyApiResult = new ApiResult<DesignSpecification>(
                     IsSuccess: true,
                     StatusCode: planResult.StatusCode,
@@ -166,7 +168,8 @@ public sealed partial class MainViewModel
                     ErrorMessage: null,
                     BackendRevision: targetSession.BackendRevision,
                     DesignId: targetSession.DesignId,
-                    RevisionId: targetSession.PendingBackendRevisionId);
+                    RevisionId: targetSession.PendingBackendRevisionId,
+                    CorrelationId: planResult.CorrelationId);
 
                 await HandleNewGenerationResultAsync(
                     targetSession,
@@ -179,6 +182,7 @@ public sealed partial class MainViewModel
                 return;
             }
 
+            LoadingMessage = "Validating engineering dimensions...";
             await HandleFeaturePlanResultAsync(targetSession, planResult.Data, token, requestGenId);
         });
     }
@@ -234,7 +238,13 @@ public sealed partial class MainViewModel
             targetSession.LastFeatureExecutionOrder = valRes.Data.ExecutionOrder.ToList();
             SyncFeatureEditorFromSession(targetSession);
 
-            await ExecuteNativeFeatureAndAnalyzeAsync(targetSession, validatedSpec, token, requestGenId);
+            await ExecuteNativeFeatureAndAnalyzeAsync(
+                targetSession,
+                validatedSpec,
+                token,
+                requestGenId,
+                operationType: "Feature Edit",
+                instruction: "Manual feature parameter edit");
         });
     }
 
@@ -280,7 +290,13 @@ public sealed partial class MainViewModel
             if (!string.IsNullOrWhiteSpace(modRes.RevisionId ?? modRes.Data.RevisionId))
                 targetSession.PendingBackendRevisionId = modRes.RevisionId ?? modRes.Data.RevisionId;
 
-            await HandleFeaturePlanResultAsync(targetSession, modRes.Data, token, requestGenId);
+            await HandleFeaturePlanResultAsync(
+                targetSession,
+                modRes.Data,
+                token,
+                requestGenId,
+                operationType: "Feature Modification",
+                instruction: instruction);
         });
     }
 
@@ -298,7 +314,9 @@ public sealed partial class MainViewModel
         DesignSessionState targetSession,
         FeaturePlanResponseDto plan,
         CancellationToken token,
-        long requestGenId)
+        long requestGenId,
+        string operationType = "Feature Generation",
+        string? instruction = null)
     {
         FeatureDesignSpecification? featSpec = plan.FeatureSpecification;
         if (featSpec is null)
@@ -350,24 +368,36 @@ public sealed partial class MainViewModel
         IsClarificationRequired = false;
         SyncFeatureEditorFromSession(targetSession);
 
-        await ExecuteNativeFeatureAndAnalyzeAsync(targetSession, featSpec, token, requestGenId);
+        await ExecuteNativeFeatureAndAnalyzeAsync(
+            targetSession,
+            featSpec,
+            token,
+            requestGenId,
+            operationType: operationType,
+            instruction: instruction);
     }
 
     private async Task ExecuteNativeFeatureAndAnalyzeAsync(
         DesignSessionState targetSession,
         FeatureDesignSpecification spec,
         CancellationToken token,
-        long requestGenId)
+        long requestGenId,
+        string operationType = "Feature Generation",
+        string? instruction = null)
     {
         CurrentState = SidebarState.GeneratingCad;
-        LoadingMessage = $"Executing {spec.Features.Count} native AutoCAD feature(s)...";
+        LoadingMessage = $"Constructing native CAD geometry ({spec.Features.Count} operations)...";
         StatusMessage = $"Running FeatureExecutionEngine ({spec.Features.Count} operations)...";
 
         int nextRev = targetSession.Revision + 1;
+        IReadOnlyList<string>? previousIds = targetSession.TrackedEntityIds.Count > 0
+            ? targetSession.TrackedEntityIds.ToList()
+            : (!string.IsNullOrWhiteSpace(targetSession.TrackedEntityId) ? new[] { targetSession.TrackedEntityId! } : null);
+
         FeatureExecutionResult execResult = _cadService.ExecuteFeatureGraph(
             spec,
             targetSession.DocumentKey,
-            targetSession.TrackedEntityId,
+            previousIds,
             nextRev,
             targetSession.DesignId);
 
@@ -378,11 +408,22 @@ public sealed partial class MainViewModel
 
         if (!execResult.Succeeded)
         {
+            if (targetSession.LastCommittedFeatureSpecification is not null)
+            {
+                targetSession.ActiveFeatureSpecification = targetSession.LastCommittedFeatureSpecification.DeepClone();
+                SyncFeatureEditorFromSession(targetSession);
+            }
             CurrentState = SidebarState.ErrorOccurred;
             WorkflowStage = DesignWorkflowStage.FailedOperation;
+            IsClarificationRequired = false;
+            MissingParametersText = string.Empty;
+            ClarificationQuestionsText = string.Empty;
             ErrorBannerTitle = "Native Feature CAD Failure (Rolled Back)";
             ValidationErrorsText = execResult.Message;
-            StatusMessage = execResult.Message;
+            IsValidationSectionExpanded = true;
+            StatusMessage = !string.IsNullOrWhiteSpace(execResult.FailedFeatureId)
+                ? $"Feature execution rolled back at '{execResult.FailedFeatureId}' ({execResult.FailedFeatureType ?? "unknown"}). Existing geometry preserved."
+                : "Native feature CAD execution rolled back. Existing geometry preserved.";
 
             if (!string.IsNullOrWhiteSpace(targetSession.PendingBackendRevisionId))
             {
@@ -403,14 +444,25 @@ public sealed partial class MainViewModel
         }
 
         targetSession.LastCommittedFeatureSpecification = spec.DeepClone();
-        targetSession.TrackedEntityId = execResult.PrimaryEntityId;
+        targetSession.TrackedEntityIds.Clear();
+        if (execResult.OutputEntityIds.Count > 0)
+        {
+            targetSession.TrackedEntityIds.AddRange(execResult.OutputEntityIds);
+        }
+        else if (!string.IsNullOrWhiteSpace(execResult.PrimaryEntityId))
+        {
+            targetSession.TrackedEntityIds.Add(execResult.PrimaryEntityId!);
+        }
+        targetSession.TrackedEntityId = execResult.PrimaryEntityId ?? targetSession.TrackedEntityIds.FirstOrDefault();
         targetSession.TrackedDocumentKey = targetSession.DocumentKey;
         targetSession.Revision = nextRev;
         OnPropertyChanged(nameof(DesignRevision));
         OnPropertyChanged(nameof(TrackedEntityIdDisplay));
 
+        string? confirmedRevId = targetSession.PendingBackendRevisionId;
         if (!string.IsNullOrWhiteSpace(targetSession.PendingBackendRevisionId))
         {
+            LoadingMessage = "Saving design revision...";
             ApiResult<PersistenceMutationResponse> conf = await _apiClient.ConfirmRevisionAsync(
                 targetSession.DesignId,
                 targetSession.PendingBackendRevisionId,
@@ -434,13 +486,43 @@ public sealed partial class MainViewModel
             }
         }
 
+        foreach (DesignRevisionEntry oldRev in targetSession.RevisionHistory)
+        {
+            oldRev.IsCurrent = false;
+        }
+
+        string revSummary = $"{spec.Name} | {spec.OutputBodies.Count} body(s), {spec.Features.Count} ops" +
+            (execResult.MeasuredVolumeMm3.HasValue ? $" | V={execResult.MeasuredVolumeMm3.Value:F2} mm^3" : string.Empty);
+        var revEntry = new DesignRevisionEntry(
+            targetSession.Revision,
+            DateTimeOffset.Now,
+            operationType,
+            revSummary,
+            instruction,
+            new DesignSpecification { SchemaVersion = "1.0", Status = "ready", ModelType = "feature_graph", Units = spec.Units, Material = spec.Material },
+            analysis: null,
+            isCurrent: true,
+            backendRevisionId: confirmedRevId ?? targetSession.LastConfirmedRevisionId,
+            featureSpecification: spec.DeepClone(),
+            outputEntityIds: targetSession.TrackedEntityIds.ToList());
+        targetSession.RevisionHistory.Add(revEntry);
+        targetSession.SelectedRevisionNumber = revEntry.Revision;
+        if (ReferenceEquals(targetSession, _activeSession))
+        {
+            SyncRevisionCollectionFromSession(targetSession);
+        }
+
+        LoadingMessage = "Verifying generated solid and computing engineering properties...";
         ApiResult<FeatureAnalyzeResponseDto> ana = await _apiClient.AnalyzeFeaturesAsync(
             spec, execResult.MeasuredVolumeMm3, token);
         if (IsCurrentRequest(requestGenId) && ana.IsSuccess && ana.Data is not null)
         {
             targetSession.LastFeatureAnalysis = ana.Data;
             FeatureAnalysisSummary = FormatFeatureAnalysisSummary(ana.Data);
-            DisplayModelType = $"Feature Graph ({ana.Data.FeatureCount} ops)";
+            DisplayModelType = spec.OutputBodies.Count > 1
+                ? $"{spec.Name} ({spec.OutputBodies.Count} bodies)"
+                : $"Feature Graph ({ana.Data.FeatureCount} ops)";
+            DisplayMaterial = ana.Data.Material;
             DisplayValidationStatus = "Valid (Feature CAD Confirmed)";
         }
 
@@ -450,6 +532,8 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(HasFeatureGraph));
         OnPropertyChanged(nameof(CanExecuteFeatureGraph));
         OnPropertyChanged(nameof(CanApplyFeatureModification));
+        OnPropertyChanged(nameof(ShowInternalRetryButton));
+        NotifyActionStatesChanged();
     }
 
     private static string FormatFeatureAnalysisSummary(FeatureAnalyzeResponseDto? ana)
