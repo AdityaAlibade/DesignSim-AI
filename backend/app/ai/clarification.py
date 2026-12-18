@@ -131,8 +131,12 @@ _HOLE_AT_COORD_EDIT_PATTERN = re.compile(
 
 _FIELD_TOKEN = (
     r"outer[\s_]diameter|inner[\s_]diameter|bore[\s_]diameter|bolt[\s_]hole[\s_]diameter|"
-    r"bolt[\s_]circle[\s_]diameter|bolt[\s_]hole[\s_]count|hole[\s_]diameter|hole[\s_]count|"
-    r"edge[\s_]offset|length|width|side|thickness|height|radius|diameter|pcd"
+    r"(?:bolt[\s_]+)?pitch[\s_]+circle[\s_]+diameter(?:\s*\((?:pcd|bcd)\))?|"
+    r"(?:mounting[\s_]+)?hole[\s_]+circle[\s_]+diameter(?:\s*\((?:pcd|bcd)\))?|"
+    r"diameter[\s_]+of[\s_]+(?:the[\s_]+)?(?:bolt|mounting[\s_]+hole|pitch)[\s_]+circle|"
+    r"bolt[\s_]circle[\s_]diameter(?:\s*\((?:pcd|bcd)\))?|bolt[\s_]hole[\s_]count|"
+    r"hole[\s_]diameter|hole[\s_]count|"
+    r"edge[\s_]offset|length|width|side|thickness|height|radius|diameter|pcd|bcd"
 )
 _UNIT_TOKEN = r"millimetres?|millimeters?|mm|centimetres?|centimeters?|cm|metres?|meters?|m|inches?|inch|in"
 
@@ -231,8 +235,13 @@ _CONFLICT_ADVISORY_PATTERN = re.compile(
 
 
 def _canonical_param_name(raw_field: str) -> str:
-    key = re.sub(r"[\s_]+", "_", raw_field.strip().lower())
-    if key == "pcd":
+    key = re.sub(r"[\s_()]+", "_", raw_field.strip().lower()).strip("_")
+    if (
+        key in {"pcd", "bcd"}
+        or "pitch_circle" in key
+        or "hole_circle" in key
+        or "bolt_circle_diameter" in key
+    ):
         return "bolt_circle_diameter"
     if key == "inner_bore_diameter":
         return "bore_diameter"
@@ -552,11 +561,11 @@ def apply_missing_dimension_checks(
     if spec.status == "needs_clarification":
         is_vague_prompt = bool(source_prompt and _VAGUE_COMPARATIVE_PATTERN.search(source_prompt))
         has_conflict_question = any(_CONFLICT_ADVISORY_PATTERN.search(q) for q in spec.clarification_questions)
-        if (
+        if not has_conflict_question and (
             had_missing_entries
             or not spec.clarification_questions
             or (source_prompt and not is_vague_prompt)
-            or (source_prompt is None and not has_conflict_question)
+            or source_prompt is None
         ):
             spec.status = "ready"
             spec.error_title = None
@@ -926,15 +935,25 @@ class ClarificationService:
             return ambiguous, ["Clarification answer was vague; preserved existing parameters without guessing."]
         explicit_switch = _detect_explicit_model_switch(user_answer)
         if explicit_switch is not None and explicit_switch != base.model_type:
+            preserved_params = base.parameters.model_copy(deep=True)
             base = DesignSpecification(
                 schema_version=base.schema_version,
                 status="needs_clarification",
                 model_type=explicit_switch,  # type: ignore[arg-type]
                 units=base.units,
                 material=base.material,
-                parameters=DesignParameters(),
-                missing_parameters=list(REQUIRED_PARAMETERS_BY_MODEL.get(explicit_switch, ())),
+                parameters=preserved_params,
+                missing_parameters=[],
             )
+            base.missing_parameters = detect_missing_parameters(base)
+            if not base.missing_parameters:
+                checked_switched = apply_missing_dimension_checks(
+                    base, source_prompt=f"{original_prompt}\n{user_answer}"
+                )
+                if checked_switched.status == "ready" or checked_switched.missing_parameters:
+                    return checked_switched, [
+                        f"Preserved extracted dimensions while classifying geometry as '{explicit_switch}'."
+                    ]
         patch, warnings = _try_deterministic_parameter_updates(base, user_answer)
 
         if patch is not None:

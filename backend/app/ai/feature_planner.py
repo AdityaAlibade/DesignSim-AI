@@ -160,11 +160,15 @@ _CORNER_HOLES_RE = re.compile(
     r"(?:diameter\s+|ø\s*|dia\.?\s*)?(?P<dia>-?\d+(?:\.\d+)?)\s*(?P<du>mm|cm|m|in)?\s*"
     r"(?:diameter\s+)?(?:(?:corner|mounting)\s+|through[-\s]+)*holes?"
     r"|"
-    r"(?:(?:corner|mounting)\s+|through[-\s]+)*holes?\s*(?:(?:of|with)\s+(?:a\s+)?)?(?:diameter\s*(?:of\s*)?|ø\s*|dia\.?\s*)(?P<dia_s>-?\d+(?:\.\d+)?)\s*(?P<du_s>mm|cm|m|in)?"
+    r"(?:(?:corner|mounting)\s+|through[-\s]+)*holes?\s*(?:(?:of|with)\s+(?:a\s+)?)?(?:diameter\s*(?:of\s*)?|ø\s*|dia\.?\s*)?(?P<dia_s>-?\d+(?:\.\d+)?)\s*(?P<du_s>mm|cm|m|in)?(?:\s*diameter)?"
     r")"
-    r"(?:[^.;]*?(?:centers?\s+(?:are\s+)?(?P<eo1>-?\d+(?:\.\d+)?)\s*(?P<eu1>mm|cm|m|in)?\s*from\s+(?:the\s+)?(?:adjacent\s+)?(?:panel\s+)?edges?"
-    r"|edge\s*offset\s*(?:of\s*)?(?P<eo2>-?\d+(?:\.\d+)?)\s*(?P<eu2>mm|cm|m|in)?"
-    r"|offset\s*(?:by\s+|of\s+)?(?P<eo3>-?\d+(?:\.\d+)?)\s*(?P<eu3>mm|cm|m|in)?(?:\s*from\s+(?:the\s+)?(?:adjacent\s+)?(?:panel\s+)?edges?)?))?",
+    r"(?:[^.;]*?(?:"
+    r"(?:(?:hole\s+)?centers?\s+(?:are\s+)?(?:positioned|located|placed|set|inset)?|(?:corner\s+hole\s+|center\s+)?distance)\s*"
+    r"(?:of\s+|at\s+|is\s+)?(?P<eo1>-?\d+(?:\.\d+)?)\s*(?P<eu1>mm|cm|m|in)?\s*from\s+(?:the\s+)?(?:both\s+|each\s+|all\s+)?(?:adjacent\s+)?(?:panel\s+|plate\s+)?(?:edges?|sides?)"
+    r"|(?:corner\s+hole\s+|edge\s+)offset\s*(?:of\s+|by\s+|is\s+|:|=)?\s*(?P<eo2>-?\d+(?:\.\d+)?)\s*(?P<eu2>mm|cm|m|in)?"
+    r"|\boffset\s*(?:by\s+|of\s+|is\s+|:|=)?\s*(?P<eo3>-?\d+(?:\.\d+)?)\s*(?P<eu3>mm|cm|m|in)?(?:\s*from\s+(?:the\s+)?(?:both\s+|each\s+)?(?:adjacent\s+)?(?:panel\s+|plate\s+)?(?:edges?|sides?))?"
+    r"|(?P<eo4>-?\d+(?:\.\d+)?)\s*(?P<eu4>mm|cm|m|in)?\s*from\s+(?:the\s+)?(?:both\s+|each\s+)?(?:adjacent\s+)?(?:panel\s+|plate\s+)?(?:edges?|sides?)"
+    r"))?",
     re.IGNORECASE,
 )
 
@@ -353,9 +357,22 @@ def _try_parse_compact_panel_prompt(text: str, lower: str, mat: str) -> FeatureD
             continue
         used_spans.append(m_corner.span())
         hd = _to_mm(m_corner.group("dia") or m_corner.group("dia_s"), m_corner.group("du") or m_corner.group("du_s"))
-        eo_raw = m_corner.group("eo1") or m_corner.group("eo2") or m_corner.group("eo3")
-        eo_u = m_corner.group("eu1") or m_corner.group("eu2") or m_corner.group("eu3") or m_corner.group("du") or m_corner.group("du_s")
+        eo_raw = m_corner.group("eo1") or m_corner.group("eo2") or m_corner.group("eo3") or m_corner.group("eo4")
+        eo_u = m_corner.group("eu1") or m_corner.group("eu2") or m_corner.group("eu3") or m_corner.group("eu4") or m_corner.group("du") or m_corner.group("du_s")
+        if eo_raw is not None and re.search(r"\b(?:hole\s+(?:boundary|edge)|boundary\s+to\s+(?:the\s+)?edge|gap\s+(?:from|to|between))\b", m_corner.group(0)):
+            eo_raw = str(_to_mm(eo_raw, eo_u) + (hd / 2.0))
+            eo_u = "mm"
         if eo_raw is None:
+            # Also check standalone trailing sentence in prompt if user stated edge offset in next clause
+            tail_eo = re.search(
+                r"(?:(?:hole\s+)?centers?\s+(?:are\s+)?(?:positioned|located|placed|set|inset)\s+|(?:corner\s+hole\s+|center\s+)?distance\s*(?:from\s+(?:the\s+)?(?:both\s+|each\s+|adjacent\s+)?edges?\s*)?(?:of|is|:|=)?\s*)"
+                r"(-?\d+(?:\.\d+)?)\s*(mm|cm|m|in)?\s*(?:from\s+(?:the\s+)?(?:both\s+|each\s+)?(?:adjacent\s+)?edges?)?"
+                r"|\bcorner\s+hole\s+offset\s*(?:of|is|:|=)?\s*(-?\d+(?:\.\d+)?)\s*(mm|cm|m|in)?\b",
+                lower[m_corner.start():],
+            )
+            if tail_eo:
+                eo_raw = tail_eo.group(1) or tail_eo.group(3)
+                eo_u = tail_eo.group(2) or tail_eo.group(4) or eo_u
             missing_params.append("edge_offset")
             clarifications.append("Please specify the edge offset (mm) for the four corner mounting holes.")
         else:
@@ -811,18 +828,23 @@ def _try_deterministic_feature_plan(prompt: str) -> FeatureDesignSpecification |
         bh_re = re.compile(
             rf"(?P<cnt>{_COUNT_TOKEN_PATTERN})\s*(?:equally[-\s]+spaced\s+|evenly[-\s]+spaced\s+)?"
             r"(?:"
-            rf"(?:diameter\s+|ø\s*|dia\.?\s*)?(?P<dia>-?\d+(?:\.\d+)?)\s*(?P<du>mm|cm|m|in)?\s*(?:diameter\s+)?(?:bolt[\s-]*)?(?:through[\s-]*)?holes?"
+            rf"(?:diameter\s+|ø\s*|dia\.?\s*)?(?P<dia>-?\d+(?:\.\d+)?)\s*(?P<du>mm|cm|m|in)?\s*(?:diameter\s+)?(?:bolt[\s-]*|mounting[\s-]*)?(?:through[\s-]*)?holes?"
             r"|"
-            rf"(?:bolt[\s-]*)?(?:through[\s-]*)?holes?\s*(?:of\s+)?(?:diameter\s*(?:of\s*)?|ø\s*|dia\.?\s*)?(?P<dia_s>-?\d+(?:\.\d+)?)\s*(?P<du_s>mm|cm|m|in)?"
+            rf"(?:bolt[\s-]*|mounting[\s-]*)?(?:through[\s-]*)?holes?\s*(?:of\s+)?(?:diameter\s*(?:of\s*)?|ø\s*|dia\.?\s*)?(?P<dia_s>-?\d+(?:\.\d+)?)\s*(?P<du_s>mm|cm|m|in)?"
             r")",
             re.IGNORECASE,
         )
         bh_m = bh_re.search(lower)
+        _pcd_kw = (
+            r"(?:bolt\s+pitch\s+circle\s+diameter|pitch\s+circle\s+diameter|bolt\s+circle\s+diameter|"
+            r"diameter\s+of\s+(?:the\s+)?mounting\s+hole\s+circle|mounting\s+hole\s+circle\s+diameter|"
+            r"(?:pitch\s+circle|bolt\s+circle)(?!\s*radius)|\bpcd\b|\bbcd\b)"
+        )
         pcd_m = re.search(
-            rf"(?:pitch\s*circle\s*diameter|bolt\s*circle\s*diameter|pitch\s*circle|bolt\s*circle|\bpcd\b|\bbcd\b)\s*(?:is|of|=|:|to)?\s*{_NUM_UNIT_PAIR}",
+            rf"{_pcd_kw}(?:\s*\([^)]+\))?\s*(?:is|of|=|:|to)?\s*{_NUM_UNIT_PAIR}",
             lower,
         ) or re.search(
-            rf"(-?\d+(?:\.\d+)?)\s*(mm|cm|m|inches|inch|in)?\s*(?:pitch\s*circle|bolt\s*circle)(?:\s*diameter)?",
+            rf"(-?\d+(?:\.\d+)?)\s*(mm|cm|m|inches|inch|in)?\s*{_pcd_kw}",
             lower,
         )
         missing_flange: list[str] = []

@@ -619,4 +619,54 @@ public sealed class Phase2FeatureTests
         Assert.IsTrue(FeatureDependencyResolver.Resolve(flange).IsValid);
         Assert.IsTrue(FeatureDependencyResolver.Resolve(box).IsValid);
     }
+
+    [TestMethod]
+    public void PreVenue_EnclosureAndBearingHousing_FeatureGraphs_ValidateCleanly()
+    {
+        var enclosure = JsonSerializer.Deserialize<FeatureDesignSpecification>("""
+        {
+          "schema_version": "2.0",
+          "representation": "feature_graph",
+          "status": "ready",
+          "units": "mm",
+          "material": "steel",
+          "name": "Steel Electrical Enclosure Assembly",
+          "features": [
+            { "id": "cabinet_001", "type": "hollow_box", "parameters": { "origin": [0, 0, 0], "length": 500, "width": 250, "height": 600, "wall_thickness": 2, "open_front": true } },
+            { "id": "door_blank_001", "type": "box_solid", "parameters": { "origin": [5, 0, 5], "length": 490, "width": 2, "height": 590 } },
+            { "id": "door_001", "type": "hole", "inputs": { "body": "door_blank_001" }, "parameters": { "center": [40, 1, 300], "direction": [0, 1, 0], "diameter": 22, "through_all": true } },
+            { "id": "hinge_001", "type": "cylinder_solid", "parameters": { "base_center": [500, -5, 125], "axis": [0, 0, 1], "radius": 5, "height": 50 } },
+            { "id": "hinge_002", "type": "cylinder_solid", "parameters": { "base_center": [500, -5, 425], "axis": [0, 0, 1], "radius": 5, "height": 50 } }
+          ],
+          "output_bodies": ["cabinet_001", "door_001", "hinge_001", "hinge_002"]
+        }
+        """)!;
+
+        FeatureGraphPlan encPlan = FeatureDependencyResolver.Resolve(enclosure);
+        Assert.IsTrue(encPlan.IsValid, string.Join(" | ", encPlan.Errors));
+        Assert.AreEqual(5, encPlan.ExecutionOrder.Count);
+
+        var bearingHousing = JsonSerializer.Deserialize<FeatureDesignSpecification>("""
+        {
+          "schema_version": "2.0",
+          "representation": "feature_graph",
+          "status": "ready",
+          "units": "mm",
+          "material": "steel",
+          "name": "Pillow-Block Bearing Housing",
+          "features": [
+            { "id": "bh_base", "type": "box_solid", "parameters": { "origin": [0, 0, 0], "length": 140, "width": 60, "height": 12 } },
+            { "id": "bh_ring", "type": "cylinder_solid", "parameters": { "base_center": [70, 5, 42], "axis": [0, 1, 0], "radius": 35, "height": 50 } },
+            { "id": "bh_union", "type": "boolean_union", "inputs": { "target": "bh_base", "tools": ["bh_ring"] } },
+            { "id": "bh_bore", "type": "hole", "inputs": { "body": "bh_union" }, "parameters": { "start": [70, 0, 42], "direction": [0, 1, 0], "diameter": 40, "through_all": true } },
+            { "id": "bh_holes", "type": "hole_pattern", "inputs": { "body": "bh_bore" }, "parameters": { "layout": "explicit_centers", "diameter": 12, "centers": [[20, 30], [120, 30]], "through_all": true } }
+          ],
+          "output_bodies": ["bh_holes"]
+        }
+        """)!;
+
+        FeatureGraphPlan bhPlan = FeatureDependencyResolver.Resolve(bearingHousing);
+        Assert.IsTrue(bhPlan.IsValid, string.Join(" | ", bhPlan.Errors));
+        Assert.AreEqual(5, bhPlan.ExecutionOrder.Count);
+    }
 }

@@ -75,7 +75,7 @@ public interface IApiClient : IDisposable
         ModifyAsync(specification, instruction, designId, expectedRevision, cancellationToken);
     Task<ApiResult<string>> RequestReportAsync(DesignSpecification specification, CancellationToken cancellationToken = default);
     Task<ApiResult<string>> RequestReportAsync(ReportRequest request, CancellationToken cancellationToken = default) =>
-        RequestReportAsync(request.Specification ?? new DesignSpecification(), cancellationToken);
+        RequestReportAsync(request.Specification as DesignSpecification ?? new DesignSpecification(), cancellationToken);
     Task<ApiResult<PersistenceMutationResponse>> PersistHistoryAsync(HistoryCreateRequest request, CancellationToken cancellationToken = default) =>
         Task.FromResult(new ApiResult<PersistenceMutationResponse>(false, HttpStatusCode.NotImplemented, null, null, "Not implemented", IsNotImplemented: true));
     Task<ApiResult<PersistenceMutationResponse>> ConfirmRevisionAsync(string designId, string revisionId, RevisionConfirmRequest request, CancellationToken cancellationToken = default) =>
@@ -455,14 +455,57 @@ public sealed class ApiClient : IApiClient
             allowTransientRetry: true);
     }
 
-    public Task<ApiResult<DesignDetailResponse>> GetDesignAsync(
+    public async Task<ApiResult<DesignDetailResponse>> GetDesignAsync(
         string designId,
-        CancellationToken cancellationToken = default) =>
-        SendAsync<DesignDetailResponse>(
+        CancellationToken cancellationToken = default)
+    {
+        ApiResult<DesignDetailResponse> res = await SendAsync<DesignDetailResponse>(
             () => new HttpRequestMessage(HttpMethod.Get, $"designs/{Uri.EscapeDataString(designId)}"),
             cancellationToken,
             cancellationToken,
             allowTransientRetry: true);
+
+        if (res.IsSuccess && res.Data is not null && !string.IsNullOrWhiteSpace(res.RawJson))
+        {
+            HydrateFeatureSpecifications(res.Data, res.RawJson);
+        }
+
+        return res;
+    }
+
+    private static void HydrateFeatureSpecifications(DesignDetailResponse detail, string rawJson)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(rawJson);
+            JsonElement root = doc.RootElement;
+            if (root.TryGetProperty("current_specification", out JsonElement curSpec) && IsFeatureGraphElement(curSpec))
+            {
+                detail.CurrentFeatureSpecification = curSpec.Deserialize<FeatureDesignSpecification>(JsonOptions);
+            }
+            if (root.TryGetProperty("revisions", out JsonElement revsEl) && revsEl.ValueKind == JsonValueKind.Array)
+            {
+                int idx = 0;
+                foreach (JsonElement revEl in revsEl.EnumerateArray())
+                {
+                    if (idx >= detail.Revisions.Count) break;
+                    if (revEl.TryGetProperty("specification", out JsonElement specEl) && IsFeatureGraphElement(specEl))
+                    {
+                        detail.Revisions[idx].FeatureSpecification = specEl.Deserialize<FeatureDesignSpecification>(JsonOptions);
+                    }
+                    idx++;
+                }
+            }
+        }
+        catch (JsonException)
+        {
+        }
+    }
+
+    private static bool IsFeatureGraphElement(JsonElement el) =>
+        el.ValueKind == JsonValueKind.Object &&
+        ((el.TryGetProperty("schema_version", out JsonElement sv) && sv.ValueKind == JsonValueKind.String && sv.GetString() == "2.0") ||
+         (el.TryGetProperty("representation", out JsonElement rep) && rep.ValueKind == JsonValueKind.String && rep.GetString() == "feature_graph"));
 
     public Task<ApiResult<string>> RequestReportAsync(
         DesignSpecification specification,

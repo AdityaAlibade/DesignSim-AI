@@ -67,6 +67,8 @@ STRICT SCHEMA & ENUM RULES:
    - NEVER estimate or convert image pixel measurements into millimetres.
    - NEVER invent thickness, hole_diameter, edge_offset, length, width, height, hole_positions, or material.
    - Recognize standard sketch annotations: L/Length, W/Width, H/Height, t/T/thickness, Ø/D/dia/diameter, R/radius, PCD/bolt circle, quantity N×Ød or N x Dd (e.g. 4×Ø8 or 4 x D8 mm), explicit (x, y) hole centers -> `"hole_positions": [{"x": x, "y": y}, ...]`.
+   - DISTINGUISH OVERALL BOUNDARY vs INTERNAL HOLE PITCH: Read ALL views (Top/Plan view, Side/Front/Section view, and Title Block). Map the OUTERMOST overall plate/part boundary dimensions strictly to `length` (horizontal span) and `width` (vertical span), NEVER an inner hole-to-hole center pitch/spacing dimension line! For symmetric corner-hole plates, cross-check `overall = hole_center_pitch + 2 * edge_offset` (as a consistency check only; never invent unwritten values).
+   - Read Side/Front/Section view thickness callouts (`t`, `thickness`, or side elevation width) for `thickness`, and read Title Block / notes for `material` and `units`.
    - Count visible circular holes directly: when a rectangular plate shows circular mounting holes (e.g. detected_circles_count >= 2), set `"model_type": "mounting_plate"` and `"hole_count"` to the number of visible holes.
    - For L-bracket sketches, map vertical/first leg (`leg1`) -> `height` (or `length`), horizontal/second leg (`leg2`) -> `length`, `width` -> `width`, and `t`/`thickness` -> `thickness`.
    - Ignore non-dimension numbers such as revision numbers, dates, or sheet numbers.
@@ -148,6 +150,7 @@ def build_sketch_prompt(
         "Inspect the attached engineering sketch carefully (read every edge, header, center label, and hole annotation) and extract schema_version='1.0' JSON under 'parameters'.\n"
         f"Non-metric OpenCV pixel hints (do NOT convert pixels to mm): {cv_summary}\n"
         f"User note: <design_request>{notes}</design_request>\n"
+        "CAREFULLY separate OUTERMOST part boundary dimensions (length and width) from INNER hole-center pitch/spacing dimensions and edge offsets; never swap hole center-to-center pitch with overall plate width or length. "
         "Remember: allowed status is ONLY 'ready'|'needs_clarification'|'invalid'|'unsupported'|'error'; "
         "allowed model_type is ONLY 'mounting_plate'|'rectangular_plate'|'box'|'cylinder'|'l_bracket'|'circular_flange'|'unsupported'. "
         "Check if opposite edges have conflicting dimension labels (if so, mark conflicting field null and set status='needs_clarification'). "

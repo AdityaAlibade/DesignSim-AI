@@ -323,7 +323,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
     public bool CanApplyModification => !IsBusy && !IsClarificationRequired && (_activeSession.LastSuccessfulSpecification is not null || _activeSession.LastCommittedFeatureSpecification is not null);
     public bool CanUndoModification => !IsBusy && !IsClarificationRequired && _activeSession.RevisionHistory.Count >= 2;
     public bool CanRestoreSelectedRevision => !IsBusy && !IsClarificationRequired && SelectedRevisionEntry is not null && !SelectedRevisionEntry.IsCurrent;
-    public bool CanExportSpecification => !IsBusy && _activeSession.LastSuccessfulSpecification is not null;
+    public bool CanExportSpecification => !IsBusy && (_activeSession.LastSuccessfulSpecification is not null || _activeSession.LastCommittedFeatureSpecification is not null);
     public bool CanExportCadGeometry => !IsBusy && !string.IsNullOrWhiteSpace(_activeSession.TrackedEntityId);
     public bool HasPendingBackendSync => _activeSession.HasPendingBackendSync;
     public bool CanRetryBackendSync => !IsBusy && _activeSession.HasPendingBackendSync;
@@ -332,7 +332,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
     public bool HasPendingDraftEdits => _activeSession.Draft.HasPendingEdits;
     public bool IsReviewPending => _activeSession.IsReviewPending;
     public bool ReviewSketchBeforeGenerate { get => _reviewSketchBeforeGenerate; set => SetProperty(ref _reviewSketchBeforeGenerate, value); }
-    public string ValidateActionButtonLabel => _activeSession.IsReviewPending && _activeSession.LastSuccessfulSpecification is null
+    public string ValidateActionButtonLabel => _activeSession.IsReviewPending &&
+        _activeSession.LastSuccessfulSpecification is null &&
+        _activeSession.LastCommittedFeatureSpecification is null
         ? "Validate & Generate CAD"
         : "Validate & Regenerate CAD";
 
@@ -700,6 +702,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         string? additionalPrompt = PromptText;
         DesignSessionState targetSession = _activeSession;
         targetSession.InputSourceType = "sketch";
+        targetSession.OriginalPrompt = additionalPrompt?.Trim() ?? string.Empty;
 
         await ExecuteForSessionAsync(targetSession, async (token, requestGenId) =>
         {
@@ -741,14 +744,14 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
             return Task.CompletedTask;
         }
 
+        if (HasSketch)
+        {
+            return UploadSketchToBackendAsync();
+        }
+
         string trimmedPrompt = PromptText?.Trim() ?? string.Empty;
         if (string.IsNullOrWhiteSpace(trimmedPrompt))
         {
-            if (HasSketch)
-            {
-                return UploadSketchToBackendAsync();
-            }
-
             ClearClarificationAndErrors(targetSession);
             SetSessionStatus(targetSession, SidebarState.ValidationFailed, null,
                 "Please enter a design prompt (or upload a sketch) before generating CAD.");
@@ -1683,12 +1686,19 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
 
         DesignSessionState targetSession = _activeSession;
         DesignSpecification? committed = targetSession.LastSuccessfulSpecification;
-        if (committed is null || !string.Equals(committed.Status, "ready", StringComparison.OrdinalIgnoreCase))
+        FeatureDesignSpecification? committedFeature = targetSession.LastCommittedFeatureSpecification;
+        bool hasValidLegacy = committed is not null && string.Equals(committed.Status, "ready", StringComparison.OrdinalIgnoreCase);
+        bool hasValidFeature = committedFeature is not null && string.Equals(committedFeature.Status, "ready", StringComparison.OrdinalIgnoreCase);
+        if (!hasValidLegacy && !hasValidFeature)
         {
             string msg = "Generate and validate a CAD design before exporting an engineering report.";
             StatusMessage = msg;
             return (false, msg);
         }
+
+        object reportSpec = hasValidFeature && (!hasValidLegacy || targetSession.LastCommittedFeatureSpecification is not null)
+            ? (object)committedFeature!.DeepClone()
+            : committed!.DeepClone();
 
         string? resultMsg = null;
         bool ok = false;
@@ -1707,7 +1717,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
             {
                 DesignId = !string.IsNullOrWhiteSpace(targetSession.LastConfirmedRevisionId) ? targetSession.DesignId : null,
                 RevisionId = targetSession.LastConfirmedRevisionId,
-                Specification = committed.DeepClone(),
+                Specification = reportSpec,
                 Format = fmt,
                 IncludeHistory = true
             };
@@ -1720,7 +1730,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
             if (reportRes.IsNotImplemented)
             {
                 resultMsg = "Backend engineering report endpoint (POST /report) is not implemented yet (HTTP 501). Use 'Export JSON' for validated specifications.";
-                CurrentState = _activeSession.LastSuccessfulSpecification is not null
+                CurrentState = (_activeSession.LastSuccessfulSpecification is not null || _activeSession.LastCommittedFeatureSpecification is not null)
                     ? SidebarState.CadGeneratedSuccessfully
                     : SidebarState.Ready;
                 StatusMessage = resultMsg;
@@ -1779,7 +1789,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         }
 
         DesignSessionState targetSession = _activeSession;
-        if (!targetSession.HasPendingBackendSync || targetSession.PendingSyncSpecification is null)
+        if (!targetSession.HasPendingBackendSync ||
+            (targetSession.PendingSyncSpecification is null && targetSession.PendingSyncFeatureSpecification is null))
         {
             return (false, "No pending backend synchronization to retry.");
         }
@@ -1806,6 +1817,29 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
                         CadEntityId = targetSession.PendingSyncEntityId,
                         CadDocumentKey = targetSession.PendingSyncDocumentKey ?? targetSession.DocumentKey,
                         MeasuredVolumeMm3 = targetSession.PendingSyncMeasuredVolume
+                    },
+                    token);
+            }
+            else if (targetSession.PendingSyncFeatureSpecification is not null)
+            {
+                persistRes = await _apiClient.PersistFeatureHistoryAsync(
+                    new FeatureHistoryCreateRequest
+                    {
+                        DesignId = targetSession.DesignId,
+                        Name = string.IsNullOrWhiteSpace(targetSession.PendingSyncFeatureSpecification.Name)
+                            ? targetSession.DocumentName
+                            : targetSession.PendingSyncFeatureSpecification.Name,
+                        Specification = targetSession.PendingSyncFeatureSpecification.DeepClone(),
+                        OriginalPrompt = string.IsNullOrWhiteSpace(targetSession.OriginalPrompt)
+                            ? (targetSession.PendingSyncInstruction ?? targetSession.PendingSyncFeatureSpecification.Name)
+                            : targetSession.OriginalPrompt,
+                        SourceType = "feature_edit",
+                        ModificationInstruction = targetSession.PendingSyncInstruction,
+                        ExpectedRevision = targetSession.BackendRevision > 0 ? targetSession.BackendRevision : null,
+                        OperationId = targetSession.PendingSyncOperationId,
+                        CadConfirmed = true,
+                        CadEntityId = targetSession.PendingSyncEntityId,
+                        CadDocumentKey = targetSession.PendingSyncDocumentKey ?? targetSession.DocumentKey
                     },
                     token);
             }
@@ -1947,7 +1981,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
                 return;
             }
 
-            if (!detail.IsSuccess || detail.Data is null || detail.Data.CurrentSpecification is null)
+            if (!detail.IsSuccess || detail.Data is null ||
+                (detail.Data.CurrentSpecification is null && detail.Data.CurrentFeatureSpecification is null))
             {
                 CurrentState = SidebarState.ErrorOccurred;
                 StatusMessage = detail.ErrorMessage ?? $"Could not load design '{designId}'.";
@@ -1967,26 +2002,63 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
             var orderedRevs = payload.Revisions.OrderBy(r => r.RevisionNumber).ToList();
             foreach (PersistedRevisionDto rev in orderedRevs)
             {
-                if (rev.Specification is null) continue;
+                if (rev.Specification is null && rev.FeatureSpecification is null) continue;
                 bool isCur = rev.RevisionId == payload.CurrentRevision?.RevisionId;
+                DesignSpecification legacyRevSpec = rev.FeatureSpecification is not null
+                    ? new DesignSpecification
+                    {
+                        SchemaVersion = "1.0",
+                        Status = "ready",
+                        ModelType = "feature_graph",
+                        Units = rev.FeatureSpecification.Units,
+                        Material = rev.FeatureSpecification.Material
+                    }
+                    : rev.Specification!;
                 targetSession.RevisionHistory.Add(new DesignRevisionEntry(
                     rev.RevisionNumber,
                     DateTimeOffset.Now,
                     $"{rev.SourceType} ({rev.RevisionStatus})",
                     rev.ModificationInstruction ?? $"Loaded Rev {rev.RevisionNumber}",
                     rev.ModificationInstruction,
-                    rev.Specification,
+                    legacyRevSpec,
                     isCur ? payload.EngineeringAnalysis : null,
                     isCur,
-                    rev.RevisionId));
+                    rev.RevisionId,
+                    rev.FeatureSpecification));
             }
             targetSession.Revision = payload.Design.CurrentRevisionNumber;
             targetSession.SelectedRevisionNumber = payload.Design.CurrentRevisionNumber;
-            targetSession.ActiveSpecification = payload.CurrentSpecification.DeepClone();
-            targetSession.LastSuccessfulSpecification = payload.CurrentSpecification.DeepClone();
-            targetSession.IsReviewPending = true;
-
-            PopulateDesignDisplay(targetSession, payload.CurrentSpecification, rawJson: null, reloadDraft: true);
+            if (payload.CurrentFeatureSpecification is not null)
+            {
+                targetSession.ActiveSpecification = null;
+                targetSession.LastSuccessfulSpecification = null;
+                targetSession.ActiveFeatureSpecification = payload.CurrentFeatureSpecification.DeepClone();
+                targetSession.LastCommittedFeatureSpecification = payload.CurrentFeatureSpecification.DeepClone();
+                targetSession.LastFeatureExecutionOrder.Clear();
+                targetSession.IsReviewPending = true;
+                targetSession.RawJsonPreview = FormatPrettyJson(JsonSerializer.Serialize(payload.CurrentFeatureSpecification, PrettyJsonOptions));
+                if (IsSessionActive(targetSession))
+                {
+                    RawJsonPreview = targetSession.RawJsonPreview;
+                    FeatureDesignSpecification loadedFeat = targetSession.ActiveFeatureSpecification;
+                    DisplayModelType = loadedFeat.OutputBodies.Count > 1
+                        ? $"{loadedFeat.Name} ({loadedFeat.OutputBodies.Count} bodies)"
+                        : $"Feature Graph ({loadedFeat.Features.Count} ops)";
+                    DisplayMaterial = FormatMaterial(loadedFeat.Material);
+                    DisplayValidationStatus = "Loaded from SQLite";
+                }
+                SyncFeatureEditorFromSession(targetSession);
+            }
+            else
+            {
+                targetSession.ActiveFeatureSpecification = null;
+                targetSession.LastCommittedFeatureSpecification = null;
+                targetSession.ActiveSpecification = payload.CurrentSpecification!.DeepClone();
+                targetSession.LastSuccessfulSpecification = payload.CurrentSpecification.DeepClone();
+                targetSession.IsReviewPending = true;
+                PopulateDesignDisplay(targetSession, payload.CurrentSpecification, rawJson: null, reloadDraft: true);
+                SyncFeatureEditorFromSession(targetSession);
+            }
             if (payload.EngineeringAnalysis is { Valid: true } ana)
             {
                 ApplyAnalysisResult(targetSession, ana);
@@ -1996,7 +2068,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
             OnPropertyChanged(nameof(DesignRevision));
             WorkflowStage = DesignWorkflowStage.ParametersExtractedReview;
             CurrentState = SidebarState.ParametersExtracted;
-            StatusMessage = $"Loaded design '{payload.Design.Name}' (Rev {payload.Design.CurrentRevisionNumber}, {targetSession.RevisionHistory.Count} immutable revisions). Click 'Validate & Regenerate CAD' or select a revision to restore.";
+            StatusMessage = payload.CurrentFeatureSpecification is not null
+                ? $"Loaded feature design '{payload.Design.Name}' (Rev {payload.Design.CurrentRevisionNumber}, {targetSession.RevisionHistory.Count} immutable revisions). Execute features or restore a revision."
+                : $"Loaded design '{payload.Design.Name}' (Rev {payload.Design.CurrentRevisionNumber}, {targetSession.RevisionHistory.Count} immutable revisions). Click 'Validate & Regenerate CAD' or select a revision to restore.";
             NotifyActionStatesChanged();
         });
     }
@@ -2065,7 +2139,10 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         }
 
         DesignSpecification? spec = _activeSession.LastSuccessfulSpecification;
-        if (spec is null || !string.Equals(spec.Status, "ready", StringComparison.OrdinalIgnoreCase))
+        FeatureDesignSpecification? featSpec = _activeSession.LastCommittedFeatureSpecification;
+        bool hasLegacy = spec is not null && string.Equals(spec.Status, "ready", StringComparison.OrdinalIgnoreCase);
+        bool hasFeature = featSpec is not null && string.Equals(featSpec.Status, "ready", StringComparison.OrdinalIgnoreCase);
+        if (!hasLegacy && !hasFeature)
         {
             message = "Only a successfully validated design specification can be exported.";
             StatusMessage = message;
@@ -2074,9 +2151,10 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
 
         try
         {
-            // Serialize solely the clean DesignSpecification contract (never credentials, paths, or drafts).
-            DesignSpecification cleanSpec = spec.DeepClone();
-            string json = JsonSerializer.Serialize(cleanSpec, PrettyJsonOptions);
+            // Serialize solely the clean specification contract (never credentials, paths, or drafts).
+            string json = hasFeature && (!hasLegacy || _activeSession.LastCommittedFeatureSpecification is not null)
+                ? JsonSerializer.Serialize(featSpec!.DeepClone(), PrettyJsonOptions)
+                : JsonSerializer.Serialize(spec!.DeepClone(), PrettyJsonOptions);
             File.WriteAllText(filePath, json);
             message = $"Exported validated specification to '{Path.GetFileName(filePath)}'.";
             StatusMessage = message;

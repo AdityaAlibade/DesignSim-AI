@@ -68,14 +68,40 @@ def try_plan_enclosure_prompt(prompt: str) -> tuple[FeatureDesignSpecification, 
     if not (has_door_req or has_hinge_req or has_lock_req or has_open_front_req):
         return None
 
-    # Split prompt into clauses cleanly so door/hinge numbers cannot contaminate cabinet width/depth/height
+    # Split prompt into structured component sections (supporting multiline headings + bullets as well as inline prose)
+    section_map: dict[str, list[str]] = {"cabinet": [], "door": [], "hinges": [], "lock": [], "general": []}
+    active_section = "general"
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        heading_m = re.match(r"^(cabinet|door|hinges?|lock(?:\s+(?:opening|hole))?)\s*:\s*(.*)$", line, re.IGNORECASE)
+        if heading_m:
+            h_tok = heading_m.group(1).lower()
+            rest = heading_m.group(2).strip()
+            if h_tok == "cabinet":
+                active_section = "cabinet"
+            elif h_tok == "door":
+                active_section = "door"
+            elif h_tok.startswith("hinge"):
+                active_section = "hinges"
+            elif h_tok.startswith("lock"):
+                active_section = "lock"
+            if rest:
+                section_map[active_section].append(rest)
+            continue
+        section_map[active_section].append(line.lstrip("-*• ").strip())
+
     clauses = [c.strip() for c in re.split(r"[.;\n]+", text) if c.strip()]
-    cabinet_clauses = [
-        c for c in clauses
-        if not re.search(r"\b(?:door|hinges?|barrel|lock(?:\s+hole)?)\b", c, re.IGNORECASE)
-        or re.search(r"\b(?:enclosure|panel\s+box|cabinet|external\s+body|wall\s+thickness)\b", c, re.IGNORECASE)
-    ]
-    cab_text = ". ".join(cabinet_clauses)
+    if section_map["cabinet"]:
+        cab_text = ". ".join(section_map["cabinet"])
+    else:
+        cabinet_clauses = [
+            c for c in clauses
+            if not re.search(r"\b(?:door|hinges?|barrel|lock(?:\s+hole|\s+opening)?)\b", c, re.IGNORECASE)
+            or re.search(r"\b(?:enclosure|panel\s+box|cabinet|external\s+body|wall\s+thickness)\b", c, re.IGNORECASE)
+        ]
+        cab_text = ". ".join(cabinet_clauses)
 
     # Extract cabinet width (X), depth (Y), height (Z), wall_thickness
     cab_w = _extract_named_dim(cab_text, "external\\s+width", "width", "wide")
@@ -111,8 +137,11 @@ def try_plan_enclosure_prompt(prompt: str) -> tuple[FeatureDesignSpecification, 
         cab_origin = [float(m_orig.group(1)), float(m_orig.group(2)), float(m_orig.group(3))]
 
     # Door extraction strictly from door sentence(s)
-    door_clauses = [c for c in clauses if re.search(r"\bdoor\b", c, re.IGNORECASE) and not re.search(r"\b(?:hinges?|lock(?:\s+through)?[-\s]*hole|for\s+the\s+lock)\b", c, re.IGNORECASE)]
-    door_text = ". ".join(door_clauses)
+    if section_map["door"]:
+        door_text = ". ".join(section_map["door"])
+    else:
+        door_clauses = [c for c in clauses if re.search(r"\bdoor\b", c, re.IGNORECASE) and not re.search(r"\b(?:hinges?|lock(?:\s+through)?[-\s]*hole|for\s+the\s+lock)\b", c, re.IGNORECASE)]
+        door_text = ". ".join(door_clauses)
     dw = dh = dt = None
     door_origin: list[float] | None = None
     if has_door_req:
@@ -136,23 +165,36 @@ def try_plan_enclosure_prompt(prompt: str) -> tuple[FeatureDesignSpecification, 
             door_origin = [float(m_do.group(1)), float(m_do.group(2)), float(m_do.group(3))]
 
     # Hinges extraction strictly from hinge segment(s), excluding joined lock clauses
-    hinge_clauses = [
-        re.split(r"\band\s+(?:a\s+)?[^.;]*\block\b", c, flags=re.IGNORECASE)[0]
-        for c in clauses
-        if re.search(r"\b(?:hinges?|barrel)\b", c, re.IGNORECASE)
-    ]
-    hinge_text = ". ".join(hinge_clauses)
+    if section_map["hinges"]:
+        hinge_text = ". ".join(section_map["hinges"])
+    else:
+        hinge_clauses = [
+            re.split(r"\band\s+(?:a\s+)?[^.;]*\block\b", c, flags=re.IGNORECASE)[0]
+            for c in clauses
+            if re.search(r"\b(?:hinges?|barrel)\b", c, re.IGNORECASE)
+        ]
+        hinge_text = ". ".join(hinge_clauses)
     hinge_count = 0
     hinge_side: str = "right" if re.search(r"\bright\b", hinge_text, re.IGNORECASE) else "left"
+    if cab_w is not None and not re.search(r"\b(?:left|right)\b", hinge_text, re.IGNORECASE):
+        m_hx = re.search(rf"\bx\s*=\s*{_NUM_UNIT}", hinge_text, re.IGNORECASE)
+        if m_hx:
+            hx_mm = _to_mm(m_hx.group(1), m_hx.group(2))
+            if hx_mm >= cab_origin[0] + cab_w - 1.0:
+                hinge_side = "right"
     barrel_d = barrel_l = leaf_w = leaf_t = None
     z_centers: list[float] = []
     if has_hinge_req:
-        m_hcnt = re.search(r"\b(\d+|one|two|three|four|five|six)\s+(?:(?:simplified|external|left(?:\s+side|-side)?|right(?:\s+side|-side)?|side)\s+)*hinges?\b", hinge_text, re.IGNORECASE)
+        m_hcnt = re.search(
+            r"\b(\d+|one|two|three|four|five|six)\s+(?:(?:simplified|external|cylindrical|left(?:\s+side|-side)?|right(?:\s+side|-side)?|side)\s+)*(?:hinges?|hinge\s+barrels?|barrels?)\b",
+            hinge_text,
+            re.IGNORECASE,
+        )
         if m_hcnt:
             tok = m_hcnt.group(1).lower()
             hinge_count = _WORD_COUNTS[tok] if tok in _WORD_COUNTS else int(tok)
-        barrel_d = _extract_named_dim(hinge_text, "diameter", "dia\\.?")
-        barrel_l = _extract_named_dim(hinge_text, "length", "height")
+        barrel_d = _extract_named_dim(hinge_text, "barrel\\s+diameter", "diameter", "dia\\.?")
+        barrel_l = _extract_named_dim(hinge_text, "barrel\\s+length", "length", "height")
         z_matches = re.findall(rf"\bz\s*=\s*{_NUM_UNIT}", hinge_text, re.IGNORECASE)
         if z_matches:
             z_centers = [_to_mm(v, u) for v, u in z_matches]
@@ -176,12 +218,16 @@ def try_plan_enclosure_prompt(prompt: str) -> tuple[FeatureDesignSpecification, 
         for c in clauses
         if re.search(r"\block\b|\b(?:through[-\s]*)?hole\b", c, re.IGNORECASE)
     ]
-    lock_text = ". ".join(lock_clauses)
+    lock_text = ". ".join(section_map["lock"]) if section_map["lock"] else ". ".join(lock_clauses)
     lock_d = None
     lock_xz: list[float] | None = None
     lock_dir = "y"
     if has_lock_req:
         lock_d = _extract_named_dim(lock_text, "diameter", "dia\\.?")
+        if lock_d is None:
+            m_ld = re.search(rf"{_NUM_UNIT}\s*(?:diameter\s+|dia\.?\s+)?(?:through[-\s]*)?(?:lock\s*)?holes?\b", lock_text, re.IGNORECASE)
+            if m_ld:
+                lock_d = _to_mm(m_ld.group(1), m_ld.group(2))
         m_xz_eq = re.search(rf"\bx\s*=\s*{_NUM_UNIT}[^;\n]*?\bz\s*=\s*{_NUM_UNIT}", lock_text, re.IGNORECASE)
         m_xz_pair = re.search(r"\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)", lock_text)
         if m_xz_eq:

@@ -143,6 +143,12 @@ public sealed class ValidationResponse
 
     [JsonPropertyName("specification")]
     public DesignSpecification? Specification { get; set; }
+
+    [JsonPropertyName("representation")]
+    public string? Representation { get; set; }
+
+    [JsonIgnore]
+    public FeatureDesignSpecification? FeatureSpecification { get; set; }
 }
 
 public sealed class AnalysisResponse
@@ -299,7 +305,7 @@ public sealed class ReportRequest
 
     [JsonPropertyName("specification")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public DesignSpecification? Specification { get; set; }
+    public object? Specification { get; set; }
 
     [JsonPropertyName("format")]
     public string Format { get; set; } = "json";
@@ -345,6 +351,12 @@ public sealed class PersistedRevisionDto
 
     [JsonPropertyName("specification")]
     public DesignSpecification? Specification { get; set; }
+
+    [JsonPropertyName("representation")]
+    public string? Representation { get; set; }
+
+    [JsonIgnore]
+    public FeatureDesignSpecification? FeatureSpecification { get; set; }
 
     [JsonPropertyName("modification_instruction")]
     public string? ModificationInstruction { get; set; }
@@ -454,6 +466,9 @@ public sealed class DesignDetailResponse
 
     [JsonPropertyName("current_specification")]
     public DesignSpecification? CurrentSpecification { get; set; }
+
+    [JsonIgnore]
+    public FeatureDesignSpecification? CurrentFeatureSpecification { get; set; }
 
     [JsonPropertyName("engineering_analysis")]
     public AnalysisResponse? EngineeringAnalysis { get; set; }

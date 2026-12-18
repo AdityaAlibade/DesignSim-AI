@@ -2855,6 +2855,176 @@ async Task<int> RunAsync()
         await vmMd.GenerateCadAsync();
         Assert("MD22: AI provider 503 surfaces explicit error banner with zero silent mock fallback",
             vmMd.CurrentState == SidebarState.ErrorOccurred && vmMd.HasValidationErrorsText);
+
+        // =========================================================================
+        // Pre-Venue BUG-06 / BUG-08 / BUG-10 UI & Export Integration Checks
+        // =========================================================================
+        string? capturedImagePrompt = null;
+        string? capturedReportBody = null;
+        int imageCallCount = 0;
+        int featHistoryPersistCount = 0;
+        var pvHandler = new StubHttpHandler(async (req, _) =>
+        {
+            string path = req.RequestUri!.AbsolutePath;
+            if (path == "/health")
+            {
+                return JsonResp(HttpStatusCode.OK, """{"status":"ok","service":"DesignSim AI","version":"2.0.0","ai_provider":"ollama","ai_model":"gemma4:latest","ai_available":true,"database_available":true,"sqlite_ok":true,"status_detail":"Ready"}""");
+            }
+            if (path == "/generate/image")
+            {
+                imageCallCount++;
+                capturedImagePrompt = await req.Content!.ReadAsStringAsync();
+                return JsonResp(HttpStatusCode.OK, """{"schema_version":"1.0","status":"ready","model_type":"mounting_plate","units":"mm","parameters":{"length":120,"width":80,"thickness":6,"hole_count":4,"hole_diameter":10,"edge_offset":15},"material":"steel","missing_parameters":[],"validation_errors":[],"clarification_questions":[]}""");
+            }
+            if (path == "/validate")
+            {
+                string body = await req.Content!.ReadAsStringAsync();
+                return JsonResp(HttpStatusCode.OK, $"{{\"valid\":true,\"errors\":[],\"warnings\":[],\"specification\":{body}}}");
+            }
+            if (path == "/analyze")
+            {
+                return JsonResp(HttpStatusCode.OK, """{"valid":true,"model_type":"mounting_plate","units":"mm","area_mm2":9600,"area_meaning":"Footprint","gross_volume_mm3":57600,"removed_volume_mm3":1884.9556,"net_volume_mm3":55715.0444,"material":"steel","material_density_kg_m3":7850,"estimated_mass_grams":437.3631,"warnings":[],"assumptions":[]}""");
+            }
+            if (path == "/features/plan")
+            {
+                return JsonResp(HttpStatusCode.OK, """
+                {
+                  "status":"ready","representation":"feature_graph","selected_mode":"feature_graph",
+                  "design_id":"doc-pv-1","revision_id":"rev-pv-1","revision_number":1,
+                  "execution_order":["flange_base"],
+                  "feature_specification":{
+                    "schema_version":"2.0","representation":"feature_graph","status":"ready","units":"mm","material":"steel","name":"Steel Flange",
+                    "named_parameters":[{"name":"outer_diameter","value":120,"unit":"mm"}],
+                    "features":[{"id":"flange_base","type":"box_solid","parameters":{"length":120,"width":120,"height":10}}],
+                    "output_bodies":["flange_base"]
+                  }
+                }
+                """);
+            }
+            if (path == "/features/validate")
+            {
+                string body = await req.Content!.ReadAsStringAsync();
+                using var doc = JsonDocument.Parse(body);
+                return JsonResp(HttpStatusCode.OK, $"{{\"valid\":true,\"errors\":[],\"warnings\":[],\"execution_order\":[\"flange_base\"],\"specification\":{doc.RootElement.GetProperty("specification").GetRawText()}}}");
+            }
+            if (path == "/features/analyze")
+            {
+                return JsonResp(HttpStatusCode.OK, """{"valid":true,"representation":"feature_graph","units":"mm","material":"steel","material_density_kg_m3":7850,"net_volume_mm3":144000,"volume_source":"native_cad","volume_cm3":144.0,"estimated_mass_grams":1130.4,"estimated_mass_kg":1.1304,"feature_count":1,"output_bodies":["flange_base"],"warnings":[],"assumptions":[]}""");
+            }
+            if (path.EndsWith("/confirm", StringComparison.Ordinal))
+            {
+                return JsonResp(HttpStatusCode.OK, """{"idempotent_replay":false,"design":{"design_id":"doc-pv-1","name":"DrawingA.dwg","model_type":"feature_graph","current_revision_id":"rev-pv-1","current_revision_number":1,"status":"committed"},"revision":{"revision_id":"rev-pv-1","design_id":"doc-pv-1","revision_number":1,"source_type":"feature_text","revision_status":"committed"}}""");
+            }
+            if (path == "/history")
+            {
+                featHistoryPersistCount++;
+                return JsonResp(HttpStatusCode.Created, """{"idempotent_replay":false,"design":{"design_id":"doc-pv-1","name":"Steel Flange","model_type":"feature_graph","current_revision_id":"rev-pv-2","current_revision_number":2,"status":"committed"},"revision":{"revision_id":"rev-pv-2","design_id":"doc-pv-1","revision_number":2,"source_type":"feature_edit","revision_status":"committed","representation":"feature_graph"}}""");
+            }
+            if (path == "/report")
+            {
+                capturedReportBody = await req.Content!.ReadAsStringAsync();
+                return JsonResp(HttpStatusCode.OK, """{"design_id":"doc-pv-1","representation":"feature_graph","engineering_analysis":{"valid":true}}""");
+            }
+            if (path == "/designs/doc-pv-feature-saved")
+            {
+                return JsonResp(HttpStatusCode.OK, """
+                {
+                  "design":{"design_id":"doc-pv-feature-saved","name":"Saved Flange","model_type":"feature_graph","source_type":"feature_text","original_prompt":"flange","current_revision_id":"rev-sf-1","current_revision_number":1,"revision_count":1,"status":"committed","material":"steel","updated_at":"2026-12-19","created_at":"2026-12-19"},
+                  "current_revision":{"revision_id":"rev-sf-1","design_id":"doc-pv-feature-saved","revision_number":1,"representation":"feature_graph","source_type":"feature_text","revision_status":"committed"},
+                  "current_specification":{"schema_version":"2.0","representation":"feature_graph","status":"ready","units":"mm","material":"steel","name":"Saved Flange","named_parameters":[{"name":"outer_diameter","value":120,"unit":"mm"}],"features":[{"id":"flange_base","type":"box_solid","parameters":{"length":120,"width":120,"height":10}}],"output_bodies":["flange_base"]},
+                  "revisions":[{"revision_id":"rev-sf-1","design_id":"doc-pv-feature-saved","revision_number":1,"representation":"feature_graph","source_type":"feature_text","revision_status":"committed","specification":{"schema_version":"2.0","representation":"feature_graph","status":"ready","units":"mm","material":"steel","name":"Saved Flange","named_parameters":[{"name":"outer_diameter","value":120,"unit":"mm"}],"features":[{"id":"flange_base","type":"box_solid","parameters":{"length":120,"width":120,"height":10}}],"output_bodies":["flange_base"]}}]
+                }
+                """);
+            }
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+        using var pvApi = new ApiClient("http://127.0.0.1:8000", pvHandler);
+        var pvCad = new FakeCadService();
+        var pvDocs = new FakeDocumentContextProvider("doc-pv-1", "DrawingPV1.dwg");
+        using var pvVm = new MainViewModel(pvApi, pvCad, pvDocs);
+
+        // BUG-06 + BUG-08: Sketch + non-empty text prompt must call /generate/image (not /features/plan),
+        // and ReviewSketchBeforeGenerate=true pauses cleanly before CAD generation.
+        string tmpSketchPath = Path.Combine(Path.GetTempPath(), $"pv_sketch_{Guid.NewGuid():N}.png");
+        File.WriteAllBytes(tmpSketchPath, Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="));
+        try
+        {
+            pvVm.SelectSketch(tmpSketchPath);
+            pvVm.PromptText = "Generate a 3D CAD model from the uploaded sketch.";
+            pvVm.ReviewSketchBeforeGenerate = true;
+            await pvVm.GenerateCadAsync();
+            bool bug06And08ReviewOk = imageCallCount == 1 &&
+                capturedImagePrompt is not null &&
+                capturedImagePrompt.Contains("uploaded sketch", StringComparison.Ordinal) &&
+                pvVm.CurrentState == SidebarState.ParametersExtracted &&
+                pvVm.WorkflowStage == DesignWorkflowStage.ParametersExtractedReview &&
+                pvCad.CallCount == 0 &&
+                !pvVm.CanExportSpecification;
+
+            // Unchecking ReviewSketchBeforeGenerate allows immediate Generate CAD -> /generate/image -> Native CAD
+            pvVm.ReviewSketchBeforeGenerate = false;
+            await pvVm.GenerateCadAsync();
+            bool bug08AutoGenOk = imageCallCount == 2 &&
+                pvVm.CurrentState == SidebarState.CadGeneratedSuccessfully &&
+                pvVm.WorkflowStage == DesignWorkflowStage.Generated &&
+                pvCad.CallCount == 1;
+            Assert("BUG-06 & BUG-08: Sketch+Prompt routes to /generate/image and honors ReviewSketchBeforeGenerate",
+                bug06And08ReviewOk && bug08AutoGenOk);
+        }
+        finally
+        {
+            try { File.Delete(tmpSketchPath); } catch { }
+        }
+
+        // BUG-10: Feature-graph design enables Export JSON, Export Report, Feature Edit SQLite Sync, and SQLite Hydration
+        pvDocs.SwitchTo("doc-pv-2", "DrawingPV2.dwg");
+        pvVm.PromptText = "Create a steel flange 120 mm";
+        await pvVm.GenerateCadAsync();
+        string tmpFeatJson = Path.Combine(Path.GetTempPath(), $"pv_feat_{Guid.NewGuid():N}.json");
+        string tmpFeatRep = Path.Combine(Path.GetTempPath(), $"pv_rep_{Guid.NewGuid():N}.json");
+        try
+        {
+            bool canExp = pvVm.CanExportSpecification && pvVm.CanExportCadGeometry;
+            bool expJsonOk = pvVm.ExportSpecificationJson(tmpFeatJson, out _) &&
+                File.Exists(tmpFeatJson) &&
+                File.ReadAllText(tmpFeatJson).Contains("\"representation\": \"feature_graph\"", StringComparison.Ordinal);
+            var (repOk, _) = await pvVm.ExportEngineeringReportAsync(tmpFeatRep);
+            bool repFeatOk = repOk && File.Exists(tmpFeatRep) &&
+                capturedReportBody is not null &&
+                capturedReportBody.Contains("\"representation\":\"feature_graph\"", StringComparison.Ordinal);
+
+            // Manual feature edit persists via PersistFeatureHistoryAsync (no longer stays "Not synced")
+            int beforeManualPersist = featHistoryPersistCount;
+            pvVm.FeatureEditor.FeatureNodes[0].Parameters[0].ValueText = "130";
+            await pvVm.ValidateAndExecuteFeaturesAsync();
+            bool manualSyncOk = featHistoryPersistCount == beforeManualPersist + 1 &&
+                pvVm.BackendSyncStatusText.Contains("Synced (SQLite Rev 2)", StringComparison.Ordinal);
+
+            // Switching away and back preserves Export & Feature state independently
+            pvDocs.SwitchTo("doc-pv-3", "DrawingPV3.dwg");
+            bool switchEmptyOk = !pvVm.CanExportSpecification && !pvVm.HasFeatureGraph;
+            pvDocs.SwitchTo("doc-pv-2", "DrawingPV2.dwg");
+            bool switchBackOk = pvVm.CanExportSpecification && pvVm.HasFeatureGraph;
+
+            // Hydrating feature-graph design from GET /designs/{id}
+            var detail = await pvApi.GetDesignAsync("doc-pv-feature-saved");
+            bool hydrateOk = detail.IsSuccess && detail.Data?.CurrentFeatureSpecification is not null &&
+                detail.Data.CurrentFeatureSpecification.Name == "Saved Flange" &&
+                detail.Data.Revisions.Count == 1 &&
+                detail.Data.Revisions[0].FeatureSpecification is not null;
+
+            if (!(canExp && expJsonOk && repFeatOk && manualSyncOk && switchEmptyOk && switchBackOk && hydrateOk))
+            {
+                Console.WriteLine($"  [DIAG BUG-10] canExp={canExp} expJson={expJsonOk} repFeat={repFeatOk} manualSync={manualSyncOk}(syncText='{pvVm.BackendSyncStatusText}', cnt={featHistoryPersistCount}) switchEmpty={switchEmptyOk} switchBack={switchBackOk} hydrate={hydrateOk}");
+            }
+            Assert("BUG-10: Feature-graph Export JSON, Report, Manual Sync, Multi-Doc Switch & SQLite Hydration",
+                canExp && expJsonOk && repFeatOk && manualSyncOk && switchEmptyOk && switchBackOk && hydrateOk);
+        }
+        finally
+        {
+            try { File.Delete(tmpFeatJson); } catch { }
+            try { File.Delete(tmpFeatRep); } catch { }
+        }
     }
 
     Console.WriteLine($"\nSummary: {passed} passed, {failed} failed.");

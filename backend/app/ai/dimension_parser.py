@@ -72,6 +72,27 @@ _NAMED_ADJ_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+# Corner hole edge-offset phrasing ("positioned 15 mm from both adjacent edges", "18 mm from each edge")
+# Negative lookahead avoids matching hole-boundary clearance ("from the edge of the hole").
+_CORNER_EDGE_OFFSET_PATTERN = re.compile(
+    r"(?:holes?|hole\s+cent(?:er|re)s?|cent(?:er|re)s?)\s+"
+    r"(?:(?:positioned|located|placed|inset|spaced|offset|set)\s+)?(?:at\s+)?"
+    rf"(?P<val>[-+]?\d+(?:\.\d+)?)\s*(?P<unit>{_UNIT_TOKEN})?\s+"
+    r"from\s+(?:both\s+|each\s+|all\s+|every\s+|the\s+)?(?:adjacent\s+)?(?:plate\s+)?(?:edges?|sides?)(?!\s+of\b)",
+    re.IGNORECASE,
+)
+
+# Circular flange PCD aliases ("pitch circle diameter (PCD) of 75 mm", "bolt pitch circle diameter 90 mm")
+_PCD_NAMED_PATTERN = re.compile(
+    r"(?:(?:bolt[\s_-]+)?pitch[\s_-]+circle[\s_-]+diameter|"
+    r"(?:bolt|mounting[\s_-]+hole)[\s_-]+circle[\s_-]+diameter|"
+    r"diameter[\s_-]+of[\s_-]+(?:the[\s_-]+)?(?:bolt|mounting[\s_-]+hole|pitch)[\s_-]+circle|"
+    r"\b(?:pcd|bcd)\b)"
+    r"(?:\s*\((?:pcd|bcd)\))?\s*(?:is|of|=|:|to|at)?\s*"
+    rf"(?P<val>[-+]?\d+(?:\.\d+)?)(?!\s*(?:%|percent\b))\s*(?P<unit>{_UNIT_TOKEN})?\b",
+    re.IGNORECASE,
+)
+
 _SUPPORTED_SHAPE_NOUN_PATTERN = re.compile(
     r"\b(?:mounting[\s_-]+plate|rectangular[\s_-]+plate|square[\s_-]+plate|circular[\s_-]+plate|"
     r"round[\s_-]+plate|circular[\s_-]+flange|hollow[\s_-]+cylinder|hollow[\s_-]+tube|hollow[\s_-]+pipe|"
@@ -240,6 +261,19 @@ def parse_prompt_dimensions(prompt: str, fallback_unit: str = "mm") -> ParsedDim
         val_mm = _to_mm(float(m.group("val")), m.group("unit"), fallback_unit)
         named_lists.setdefault(target, []).append(val_mm)
         result.named_values_mm[target] = val_mm
+
+    for m in _CORNER_EDGE_OFFSET_PATTERN.finditer(prompt):
+        val_mm = _to_mm(float(m.group("val")), m.group("unit"), fallback_unit)
+        named_lists.setdefault("edge_offset", []).append(val_mm)
+        result.named_values_mm["edge_offset"] = val_mm
+
+    for m in _PCD_NAMED_PATTERN.finditer(prompt):
+        trailing_pcd = prompt[m.end() : m.end() + 16].lower()
+        if re.match(r"^\s*(?:radius|rad\b)", trailing_pcd):
+            continue
+        val_mm = _to_mm(float(m.group("val")), m.group("unit"), fallback_unit)
+        named_lists.setdefault("bolt_circle_diameter", []).append(val_mm)
+        result.named_values_mm["bolt_circle_diameter"] = val_mm
 
     for fname, vals in named_lists.items():
         distinct: list[float] = []

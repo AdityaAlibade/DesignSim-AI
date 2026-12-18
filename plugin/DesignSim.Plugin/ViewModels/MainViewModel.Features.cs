@@ -551,6 +551,7 @@ public sealed partial class MainViewModel
             {
                 LoadingMessage = "Saving design revision...";
             }
+            string confirmOpId = $"fconf-ok-{Guid.NewGuid():N}";
             ApiResult<PersistenceMutationResponse> conf = await _apiClient.ConfirmRevisionAsync(
                 targetSession.DesignId,
                 targetSession.PendingBackendRevisionId,
@@ -558,7 +559,7 @@ public sealed partial class MainViewModel
                 {
                     Succeeded = true,
                     ExpectedBaseRevision = targetSession.BackendRevision,
-                    OperationId = $"fconf-ok-{Guid.NewGuid():N}",
+                    OperationId = confirmOpId,
                     CadEntityId = execResult.PrimaryEntityId,
                     CadDocumentKey = targetSession.DocumentKey,
                     MeasuredVolumeMm3 = execResult.MeasuredVolumeMm3
@@ -569,9 +570,82 @@ public sealed partial class MainViewModel
                 targetSession.BackendRevision = conf.Data.Design.CurrentRevisionNumber;
                 targetSession.LastConfirmedRevisionId = targetSession.PendingBackendRevisionId;
                 targetSession.PendingBackendRevisionId = null;
+                targetSession.ClearPendingBackendSync();
                 targetSession.BackendSyncStatus = $"Synced (Rev {targetSession.BackendRevision})";
-                OnPropertyChanged(nameof(BackendSyncStatusText));
             }
+            else
+            {
+                targetSession.HasPendingBackendSync = true;
+                targetSession.PendingSyncConfirmRevisionId = confirmedRevId;
+                targetSession.PendingSyncOperationId = confirmOpId;
+                targetSession.PendingSyncEntityId = execResult.PrimaryEntityId;
+                targetSession.PendingSyncDocumentKey = targetSession.DocumentKey;
+                targetSession.PendingSyncFeatureSpecification = spec.DeepClone();
+                targetSession.PendingSyncOperationType = operationType;
+                targetSession.PendingSyncInstruction = instruction;
+                targetSession.PendingSyncMeasuredVolume = execResult.MeasuredVolumeMm3;
+                targetSession.BackendSyncStatus = $"CAD succeeded locally; backend sync pending ({conf.ErrorMessage ?? "retry sync"})";
+            }
+        }
+        else
+        {
+            if (IsSessionActive(targetSession))
+            {
+                LoadingMessage = "Saving feature design revision to SQLite...";
+            }
+            string persistOpId = $"fhist-{Guid.NewGuid():N}";
+            ApiResult<PersistenceMutationResponse> persistRes = await _apiClient.PersistFeatureHistoryAsync(
+                new FeatureHistoryCreateRequest
+                {
+                    DesignId = targetSession.DesignId,
+                    Name = string.IsNullOrWhiteSpace(spec.Name) ? targetSession.DocumentName : spec.Name,
+                    Specification = spec.DeepClone(),
+                    OriginalPrompt = string.IsNullOrWhiteSpace(targetSession.OriginalPrompt)
+                        ? (instruction ?? spec.Name)
+                        : targetSession.OriginalPrompt,
+                    SourceType = operationType.Contains("Modification", StringComparison.OrdinalIgnoreCase)
+                        ? "modification"
+                        : "feature_edit",
+                    ModificationInstruction = instruction,
+                    ExpectedRevision = targetSession.BackendRevision > 0 ? targetSession.BackendRevision : null,
+                    OperationId = persistOpId,
+                    CadConfirmed = true,
+                    CadEntityId = execResult.PrimaryEntityId,
+                    CadDocumentKey = targetSession.DocumentKey
+                },
+                token);
+            if (persistRes.IsSuccess && persistRes.Data?.Revision is not null)
+            {
+                confirmedRevId = persistRes.Data.Revision.RevisionId;
+                targetSession.LastConfirmedRevisionId = confirmedRevId;
+                targetSession.BackendRevision = persistRes.Data.Revision.RevisionNumber;
+                targetSession.ClearPendingBackendSync();
+                targetSession.BackendSyncStatus = $"Synced (SQLite Rev {targetSession.BackendRevision})";
+            }
+            else if (!persistRes.IsNotImplemented)
+            {
+                targetSession.HasPendingBackendSync = true;
+                targetSession.PendingSyncConfirmRevisionId = null;
+                targetSession.PendingSyncOperationId = persistOpId;
+                targetSession.PendingSyncEntityId = execResult.PrimaryEntityId;
+                targetSession.PendingSyncDocumentKey = targetSession.DocumentKey;
+                targetSession.PendingSyncFeatureSpecification = spec.DeepClone();
+                targetSession.PendingSyncOperationType = operationType;
+                targetSession.PendingSyncInstruction = instruction;
+                targetSession.PendingSyncMeasuredVolume = execResult.MeasuredVolumeMm3;
+                targetSession.BackendSyncStatus = $"CAD succeeded locally; backend sync pending ({persistRes.ErrorMessage ?? "retry sync"})";
+            }
+            else
+            {
+                targetSession.BackendSyncStatus = "Session-only (backend persistence endpoint unavailable)";
+            }
+        }
+
+        if (IsSessionActive(targetSession))
+        {
+            OnPropertyChanged(nameof(BackendSyncStatusText));
+            OnPropertyChanged(nameof(HasPendingBackendSync));
+            OnPropertyChanged(nameof(CanRetryBackendSync));
         }
 
         foreach (DesignRevisionEntry oldRev in targetSession.RevisionHistory)

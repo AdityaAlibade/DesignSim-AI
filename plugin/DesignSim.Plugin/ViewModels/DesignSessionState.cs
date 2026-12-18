@@ -407,6 +407,7 @@ public sealed class DesignSessionState
     public string? PendingSyncEntityId { get; set; }
     public string? PendingSyncDocumentKey { get; set; }
     public DesignSpecification? PendingSyncSpecification { get; set; }
+    public FeatureDesignSpecification? PendingSyncFeatureSpecification { get; set; }
     public string? PendingSyncOperationType { get; set; }
     public string? PendingSyncInstruction { get; set; }
     public double? PendingSyncMeasuredVolume { get; set; }
@@ -419,6 +420,7 @@ public sealed class DesignSessionState
         PendingSyncEntityId = null;
         PendingSyncDocumentKey = null;
         PendingSyncSpecification = null;
+        PendingSyncFeatureSpecification = null;
         PendingSyncOperationType = null;
         PendingSyncInstruction = null;
         PendingSyncMeasuredVolume = null;
